@@ -1,0 +1,26 @@
+name: Build AriPet
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install tools
+        run: python -m pip install --upgrade pip pyinstaller pillow pystray
+
+      - name: Build exe
+        run: python -m PyInstaller --noconfirm --onefile --windowed --hidden-import pystray._win32 --name AriPet ari_pet.pyw
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AriPet
+          path: dist/AriPet.exe
