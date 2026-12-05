@@ -9,7 +9,8 @@
 - PC를 켤 때 자동 실행 (기본 켜짐)
 
 [내 이미지로 바꾸기]
-이 파일(또는 exe)과 같은 위치에 pet_images 폴더를 만들고 아래 이름으로 PNG를 넣으세요.
+가장 쉬운 방법: 우클릭(또는 트레이) 메뉴 → 이미지 바꾸기 → 동작별로 그림 고르기. 바로 바뀌고 저장돼요.
+폴더로 넣는 방법: 이 파일(또는 exe)과 같은 위치에 pet_images 폴더를 만들고 아래 이름으로 PNG를 넣으세요.
   walk1.png, walk2.png  걷는 동작 (번갈아 표시)
   sit.png               멈춰서 쉬기
   look.png              마우스 쳐다보기
@@ -22,7 +23,7 @@
 방법 2) 우클릭 또는 트레이 메뉴의 '이름 바꾸기' (이게 우선 적용됨, 비우면 원래대로)
 """
 import tkinter as tk
-from tkinter import simpledialog
+from tkinter import simpledialog, filedialog
 import random
 import math
 import os
@@ -257,17 +258,26 @@ def read_name_file():
         return None
 
 
-def load_images(S):
-    """pet_images 폴더의 이미지를 읽어 좌/우 방향 이미지로 준비"""
-    folder = os.path.join(app_dir(), IMAGE_DIR)
-    if not os.path.isdir(folder):
-        return None, None
+SLOTS = (("walk1", "걷기 1"), ("walk2", "걷기 2"), ("sit", "쉬기"),
+         ("look", "쳐다보기"), ("cheer", "신남(클릭)"))
+USER_IMG_DIR = os.path.join(CONF_DIR, IMAGE_DIR)   # 메뉴로 고른 그림이 저장되는 곳
+
+
+def image_folders():
+    return [USER_IMG_DIR, os.path.join(app_dir(), IMAGE_DIR)]
+
+
+def load_images(S, faces_right=True):
+    """메뉴로 고른 그림 → exe 옆 pet_images 폴더 순서로 찾아서 좌/우 방향 이미지로 준비"""
     found = {}
-    for name in ("walk1", "walk2", "sit", "look", "cheer"):
-        for ext in (".png", ".webp", ".gif"):
-            p = os.path.join(folder, name + ext)
-            if os.path.exists(p):
-                found[name] = p
+    for name, _ in SLOTS:
+        for folder in image_folders():
+            for ext in (".png", ".webp", ".gif", ".jpg", ".jpeg"):
+                p = os.path.join(folder, name + ext)
+                if os.path.exists(p):
+                    found[name] = p
+                    break
+            if name in found:
                 break
     if not found:
         return None, None
@@ -286,7 +296,7 @@ def load_images(S):
             mask = im.getchannel("A").point(lambda a: 255 if a >= 128 else 0)
             flat = Image.new("RGB", im.size, KEY)
             flat.paste(im.convert("RGB"), mask=mask)
-            right = flat if IMAGES_FACE_RIGHT else ImageOps.mirror(flat)
+            right = flat if faces_right else ImageOps.mirror(flat)
             imgs[name] = {1: ImageTk.PhotoImage(right),
                           -1: ImageTk.PhotoImage(ImageOps.mirror(right)), "w": w, "h": h}
     except Exception as e:
@@ -305,17 +315,7 @@ class Pet:
         root = self.root = tk.Tk()
         self.S = S = max(1.0, root.winfo_fpixels("1i") / 96.0)
         self.conf = load_conf()
-        self.imgs, warn = load_images(S)
-        if self.imgs:
-            iw = max(v["w"] for v in self.imgs.values())
-            ih = self.imgs["walk1"]["h"]
-            self.W = int(max(280 * S, iw + 130 * S))
-            self.H = int(max(250 * S, ih + 150 * S))
-            self.head_top = ih / S
-            self.half_w = iw / 2 / S
-        else:
-            self.W, self.H = int(280 * S), int(240 * S)
-            self.head_top, self.half_w = 82, 36
+        warn = self.load_pet_images()
         self.name = self.conf.get("name") or read_name_file() or DEFAULT_NAME
         root.title(self.name)
 
@@ -363,6 +363,84 @@ class Pet:
         root.geometry(f"{self.W}x{self.H}+{int(self.x)}+{int(self.y)}")
         root.after(30, self.loop)
 
+    # ---------- 이미지 ----------
+    def load_pet_images(self):
+        S = self.S
+        faces_right = IMAGES_FACE_RIGHT != bool(self.conf.get("faces_left"))
+        self.imgs, warn = load_images(S, faces_right)
+        if self.imgs:
+            iw = max(v["w"] for v in self.imgs.values() if isinstance(v, dict))
+            ih = self.imgs["walk1"]["h"]
+            self.W = int(max(280 * S, iw + 130 * S))
+            self.H = int(max(250 * S, ih + 150 * S))
+            self.head_top = ih / S
+            self.half_w = iw / 2 / S
+        else:
+            self.W, self.H = int(280 * S), int(240 * S)
+            self.head_top, self.half_w = 82, 36
+        return warn
+
+    def reload_images(self, msg=None):
+        warn = self.load_pet_images()
+        self.cv.config(width=self.W, height=self.H)
+        self.y = self.B - self.H
+        self.x = min(max(self.L, self.x), max(self.L, self.R - self.W))
+        self.root.geometry(f"{self.W}x{self.H}+{int(self.x)}+{int(self.y)}")
+        self.say_text(warn or msg or "새 모습 어때요? 마음에 들어요?")
+
+    def say_text(self, text):
+        if self.hidden:
+            self.show()
+        self.msg, self.msg_t = text, 90 + len(text) * 3
+        self.state = "cheer"
+        if self.jump == 0:
+            self.vy = 6.5
+
+    def pick_image(self, slot):
+        if self.hidden:
+            self.show()
+        label = dict(SLOTS)[slot]
+        path = filedialog.askopenfilename(
+            parent=self.root, title=f"{label} 그림 고르기",
+            filetypes=[("그림 파일", "*.png *.webp *.gif *.jpg *.jpeg"), ("모든 파일", "*.*")])
+        if not path:
+            return
+        try:
+            from PIL import Image
+            im = Image.open(path).convert("RGBA")
+            if im.height > 600:   # 너무 큰 그림은 줄여서 저장
+                im = im.resize((max(1, round(im.width * 600 / im.height)), 600), Image.LANCZOS)
+            os.makedirs(USER_IMG_DIR, exist_ok=True)
+            for ext in (".png", ".webp", ".gif", ".jpg", ".jpeg"):
+                old = os.path.join(USER_IMG_DIR, slot + ext)
+                if os.path.exists(old):
+                    os.remove(old)
+            im.save(os.path.join(USER_IMG_DIR, slot + ".png"))
+        except Exception as e:
+            self.say_text(f"그림을 읽지 못했어요: {e}")
+            return
+        self.reload_images()
+
+    def reset_images(self):
+        try:
+            for f in os.listdir(USER_IMG_DIR):
+                os.remove(os.path.join(USER_IMG_DIR, f))
+        except Exception:
+            pass
+        self.reload_images("원래 모습으로 돌아왔어요!")
+
+    def toggle_faces(self):
+        self.conf["faces_left"] = not self.conf.get("faces_left")
+        save_conf(self.conf)
+        self.reload_images("방향을 바꿨어요!")
+
+    def open_image_folder(self):
+        try:
+            os.makedirs(USER_IMG_DIR, exist_ok=True)
+            os.startfile(USER_IMG_DIR)
+        except Exception:
+            pass
+
     # ---------- 메뉴 ----------
     def build_menu(self):
         m = self.menu
@@ -372,6 +450,16 @@ class Pet:
         m.add_command(label="안부 물어봐", command=lambda: self.say("checkin"))
         m.add_separator()
         m.add_command(label="이름 바꾸기", command=self.rename)
+        im = tk.Menu(m, tearoff=0)
+        for slot, label in SLOTS:
+            im.add_command(label=f"{label} 그림 고르기...", command=lambda s=slot: self.pick_image(s))
+        im.add_separator()
+        self.faces_var = tk.BooleanVar(value=bool(self.conf.get("faces_left")))
+        im.add_checkbutton(label="넣은 그림이 왼쪽을 보고 있어요", variable=self.faces_var,
+                           command=self.toggle_faces)
+        im.add_command(label="기본 아리 그림으로 돌아가기", command=self.reset_images)
+        im.add_command(label="그림 저장 폴더 열기", command=self.open_image_folder)
+        m.add_cascade(label="이미지 바꾸기", menu=im)
         m.add_command(label="숨기기 (트레이 아이콘으로 다시 보기)", command=self.hide)
         m.add_command(label=f"잘 가, {call_name(self.name)} (종료)", command=self.quit)
 
@@ -444,6 +532,11 @@ class Pet:
               post(self.toggle_hidden), default=True),
             M("응원해 줘", post(lambda: self.say("cheer"))),
             M("이름 바꾸기", post(self.rename)),
+            M("이미지 바꾸기", pystray.Menu(
+                *[M(f"{label} 그림 고르기...", post(lambda s=slot: self.pick_image(s)))
+                  for slot, label in SLOTS],
+                pystray.Menu.SEPARATOR,
+                M("기본 아리 그림으로 돌아가기", post(self.reset_images)))),
             pystray.Menu.SEPARATOR,
             M("PC 켤 때 자동 실행", post(self.toggle_autostart),
               checked=lambda item: self.autostart),
