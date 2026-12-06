@@ -326,6 +326,63 @@ def work_area(root):
     return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight() - 48
 
 
+def list_lean_edges(work, pet_h):
+    """스누피가 기댈 수 있는 창 모서리 목록 [(x좌표, 창 핸들), ...]
+    아래쪽(스누피가 걷는 높이)까지 내려와 있고, 그 모서리가 실제로 보이는 창만 고름"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32, dwm = ctypes.windll.user32, ctypes.windll.dwmapi
+    except Exception:
+        return []
+    L, T, R, B = work
+    own_pid = os.getpid()
+    probe_y = int(B - pet_h * 0.5)
+    edges = []
+
+    def root_at(x, y):
+        h = user32.WindowFromPoint(wintypes.POINT(int(x), int(y)))
+        return user32.GetAncestor(h, 2) if h else 0      # GA_ROOT
+
+    def cb(hwnd, lp):
+        try:
+            if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
+                return True
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value == own_pid or user32.GetWindowTextLengthW(hwnd) == 0:
+                return True
+            if user32.GetWindowLongW(hwnd, -20) & 0x80:   # 도구 창 제외
+                return True
+            cloaked = ctypes.c_int(0)
+            dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4)
+            if cloaked.value:
+                return True
+            rc = wintypes.RECT()
+            if dwm.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(rc), ctypes.sizeof(rc)) != 0:
+                user32.GetWindowRect(hwnd, ctypes.byref(rc))
+            l, t, r, b = rc.left, rc.top, rc.right, rc.bottom
+            if r - l < 200 or b - t < 150:
+                return True
+            if b < B - 6 or t > B - pet_h:                  # 스누피 높이까지 내려온 창만
+                return True
+            for x, inside in ((l, l + 3), (r, r - 3)):
+                if L + 4 < x < R - 4 and root_at(inside, probe_y) in (hwnd, 0):
+                    edges.append((x, hwnd))
+        except Exception:
+            pass
+        return True
+
+    proc = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)(cb)
+    user32.EnumWindows(proc, 0)
+    seen, out = set(), []
+    for x, h in edges:
+        if all(abs(x - sx) > 6 for sx in seen):
+            seen.add(x)
+            out.append((x, h))
+    return out
+
+
 def make_tray_image():
     """트레이 아이콘: 사용자가 넣은 스누피 이미지 우선 사용, 없으면 스누피 스타일 기본 아이콘"""
     from PIL import Image, ImageDraw, ImageOps
@@ -396,8 +453,12 @@ def load_images(S, faces_right=True):
             flat = Image.new("RGB", im.size, KEY)
             flat.paste(im.convert("RGB"), mask=mask)
             right = flat if faces_right else ImageOps.mirror(flat)
+            rmask = mask if faces_right else ImageOps.mirror(mask)
+            bb = rmask.getbbox() or (0, 0, w, h)
             imgs[name] = {1: ImageTk.PhotoImage(right),
-                          -1: ImageTk.PhotoImage(ImageOps.mirror(right)), "w": w, "h": h}
+                          -1: ImageTk.PhotoImage(ImageOps.mirror(right)), "w": w, "h": h,
+                          "back": w / 2 - bb[0],      # 오른쪽을 볼 때 몸 중심에서 등(왼쪽 끝)까지 거리(px)
+                          "front": bb[2] - w / 2}
     except Exception as e:
         return None, f"이미지를 읽지 못했어요: {e}"
     first = next(iter(imgs.values()))
@@ -436,6 +497,7 @@ class Pet:
         self.state, self.timer = "walk", random.randint(150, 400)
         self.t, self.phase, self.wag = 0, 0.0, 0.0
         self.jump, self.vy, self.squash = 0.0, 0.0, 0.0
+        self.draw_off = 0.0      # 창 가운데에서 캐릭터가 벗어난 거리 (화면 끝에 기댈 때)
         self.msg, self.msg_t = None, 0
         self.last = {}
         self.parts = []
@@ -574,9 +636,14 @@ class Pet:
                      "맛집·장소 추천, 인물·회사의 현재 상황 등)가 필요하면 반드시 검색해서 확인한 뒤 답해. "
                      "'검색 기능이 없다'거나 '찾아줄 수 없다'고 말하지 마. "
                      "장소를 추천할 때는 이름과 위치(동네)를 함께 알려 줘. ")
+        model = model or self._main_model()
+        extra = {}
+        if model == self._fast_model() and not getattr(self, "_no_thinking_cfg", False):
+            extra["thinking_config"] = types.ThinkingConfig(thinking_level="low")   # 간단한 질문은 빠르게
         return self.ai_client.chats.create(
-            model=model or self._main_model(),
+            model=model,
             config=types.GenerateContentConfig(
+                **extra,
                 system_instruction=(
                     f"너는 사용자의 데스크톱 펫 비서 '{self.name}'야. "
                     "한국어로 2~3문장 이내로 다정하고 간결하게 답해 줘. "
@@ -1011,6 +1078,64 @@ class Pet:
                 self.q.put(lambda r=reply: self.say_text(r))
 
         threading.Thread(target=worker, daemon=True).start()
+
+    # ---------- 쉬기: 열린 창 모서리에 기대기 ----------
+    LEAN_FRAMES = 900    # 약 30초 (한 프레임 33ms)
+
+    def _back_extent(self):
+        """몸 중심에서 등까지 거리(화면 px)"""
+        if self.imgs:
+            return self.imgs.get("sit", self.imgs["walk1"]).get("back", self.half_w * self.S)
+        return 34 * self.S
+
+    def _plan_lean(self):
+        """가까운 창 모서리를 골라 기대러 가기. 못 찾으면 False"""
+        if not self.conf.get("lean_windows", True):
+            return False
+        pet_h = (self.head_top + 10) * self.S
+        edges = list_lean_edges((self.L, self.T, self.R, self.B), pet_h)
+        center = self.x + self.W / 2
+        back = self._back_extent()
+        options = []
+        for ex, hwnd in edges:
+            for side in (-1, 1):            # -1: 모서리 왼쪽에 섬(왼쪽을 봄), 1: 모서리 오른쪽에 섬(오른쪽을 봄)
+                tc = ex - back + 1 if side == -1 else ex + back - 1
+                tx = tc - self.W / 2
+                if self.L <= tx <= self.R - self.W:
+                    options.append((abs(tc - center), ex, hwnd, side, tx))
+        options = [o for o in options if o[0] < 900 * self.S]
+        if options:
+            options.sort()
+            dist, ex, hwnd, side, tx = random.choice(options[:3])
+            self.lean = {"x": ex, "hwnd": hwnd, "side": side, "tx": tx, "screen": False, "off": 0}
+        else:
+            # 기댈 창이 없으면 가까운 화면 끝(왼쪽/오른쪽)을 벽 삼아 기대기
+            if center - self.L <= self.R - center:
+                ex, side = self.L, 1        # 왼쪽 벽: 벽 오른쪽에 서서 오른쪽을 봄
+                tc = ex + back - 1
+            else:
+                ex, side = self.R, -1       # 오른쪽 벽: 벽 왼쪽에 서서 왼쪽을 봄
+                tc = ex - back + 1
+            tx = min(max(tc - self.W / 2, self.L), self.R - self.W)      # 창은 화면 안에
+            self.lean = {"x": ex, "hwnd": 0, "side": side, "tx": tx, "screen": True,
+                         "off": tc - (tx + self.W / 2)}                  # 캐릭터는 창 안에서 끝쪽으로
+        self.state = "to_lean"
+        return True
+
+    def _lean_edge_still_there(self):
+        info = getattr(self, "lean", None)
+        if not info:
+            return False
+        if info.get("screen"):
+            return True     # 화면 끝은 항상 그대로
+        pet_h = (self.head_top + 10) * self.S
+        return any(abs(x - info["x"]) <= 4 for x, _ in list_lean_edges((self.L, self.T, self.R, self.B), pet_h))
+
+    def toggle_lean(self):
+        self.conf["lean_windows"] = not self.conf.get("lean_windows", True)
+        save_conf(self.conf)
+        self.build_menu()
+        self.say_text("쉴 때 창에 기댈게요!" if self.conf["lean_windows"] else "이제 그냥 앉아서 쉴게요.")
 
     # ---------- 창 위치: 스누피와 겹치지 않게 ----------
     def _place_clear_of_pet(self, win, where="center"):
@@ -1646,7 +1771,7 @@ class Pet:
 
             reqs = [(i, gmail.users().messages().get(userId="me", id=i, format="metadata",
                                                      metadataHeaders=["From", "Subject"])) for i in ids]
-            self._gmail_batch(gmail, reqs, cb)
+            self._gmail_batch(gmail, reqs, cb, size=25)
             self._last_found_ids = list(ids)
             for i in ids:
                 self._found_emails[i] = info.get(i, ("", "(제목을 불러오지 못함)"))
@@ -1719,37 +1844,69 @@ class Pet:
                   padx=10).pack(side="right", padx=6)
         self._place_clear_of_pet(win)
 
+    @staticmethod
+    def _gmail_err_kind(exc):
+        """Gmail 오류 구분: perm(권한 부족) / rate(속도 제한, 다시 하면 됨) / other"""
+        t = str(exc).lower()
+        if "insufficient" in t or "access_token_scope" in t:
+            return "perm"
+        if "ratelimit" in t or "429" in t or "too many" in t or "concurrent" in t or "backend" in t:
+            return "rate"
+        return "other"
+
     def _trash_worker(self, ids):
         creds = self.get_google_creds(interactive=False)
         if not creds:
             self.q.put(lambda: self.say_text("Google 계정 연결이 끊겼어요. 다시 로그인해 주세요."))
             return
         gmail = build("gmail", "v1", credentials=creds)
-        done, denied = [], []
+        done, perm, other = [], [], []
+        last_err = {"text": ""}
+        pending = list(ids)
+        # 1차: 20개씩 → 속도 제한 걸린 것만 10개씩(3초 쉬고) → 5개씩(8초) → 5개씩(15초)
+        for rnd, (size, wait) in enumerate(((20, 0), (10, 3), (5, 8), (5, 15))):
+            if not pending:
+                break
+            if wait:
+                self.q.put(lambda n=len(pending), w=wait: self.say_text(f"Gmail이 천천히 하래요. {w}초 쉬고 {n}개 다시 시도할게요..."))
+                time.sleep(wait)
+            retry = []
 
-        def cb(rid, resp, exc):
-            if exc is None:
-                done.append(rid)
-            elif "insufficient" in str(exc).lower() or "403" in str(exc):
-                denied.append(rid)
+            def cb(rid, resp, exc):
+                if exc is None:
+                    done.append(rid)
+                    return
+                last_err["text"] = str(exc)
+                kind = self._gmail_err_kind(exc)
+                (perm if kind == "perm" else retry if kind == "rate" else other).append(rid)
 
-        try:
-            reqs = [(i, gmail.users().messages().trash(userId="me", id=i)) for i in ids]
-            self._gmail_batch(gmail, reqs, cb)
-        except Exception as e:
-            self.q.put(lambda err=str(e)[:120]: self.say_text(f"휴지통으로 옮기다가 오류가 났어요: {err}"))
+            try:
+                reqs = [(i, gmail.users().messages().trash(userId="me", id=i)) for i in pending]
+                self._gmail_batch(gmail, reqs, cb, size=size)
+            except Exception as e:
+                last_err["text"] = str(e)
+                if self._gmail_err_kind(e) == "perm":
+                    perm.extend(i for i in pending if i not in done)
+                    break
+                retry = [i for i in pending if i not in done and i not in perm and i not in other]
+            if perm:
+                break
+            pending = retry
         for i in done:
             self._found_emails.pop(i, None)
-        if denied:
+        if last_err["text"]:
+            self._save_last_error(last_err["text"])
+        if perm:
             self.q.put(lambda: self.show_notice_card(
                 "메일 정리 권한이 필요해요",
-                "메일을 휴지통으로 옮기려면 새 권한이 필요해요.\n"
+                "Google 로그인은 되어 있지만, 메일을 휴지통으로 옮기는 권한이 없는 로그인이에요.\n"
+                "(예전 버전에서 '읽기 전용'으로 로그인한 경우예요)\n\n"
                 "우클릭 → AI 비서 설정 → Google 계정 로그인에서 한 번 다시 로그인하고,\n"
                 "'Gmail 메일 보기·수정' 권한을 체크해 주세요."))
         fail = len(ids) - len(done)
         msg = f"메일 {len(done)}개를 휴지통으로 옮겼어요! (30일 안에 되살릴 수 있어요)"
         if fail:
-            msg += f" {fail}개는 옮기지 못했어요."
+            msg += f" {fail}개는 옮기지 못했어요. 잠시 뒤 다시 부탁해 주세요."
         self.q.put(lambda m=msg: self.say_text(m))
 
     # ---------- Gemini 붐빔(503) 대비: 재시도 → 예비 모델 ----------
@@ -1816,6 +1973,11 @@ class Pet:
                     self._last_full_errors.append(f"[{m}{'' if srch else ', 검색 없이'}]\n{e}")
                     kind = self._error_kind(e)
                     if kind == "other":
+                        # 모델이 '생각 수준' 설정을 지원하지 않으면 설정을 빼고 한 번 더
+                        if "thinking" in str(e).lower() and not getattr(self, "_no_thinking_cfg", False):
+                            self._no_thinking_cfg = True
+                            self.ai_chats = {}
+                            continue
                         raise
                     if kind == "busy" and attempt == 0:
                         time.sleep(3)
@@ -2414,6 +2576,8 @@ class Pet:
         im.add_command(label="기본 그림으로 돌아가기", command=self.reset_images)
         im.add_command(label="그림 저장 폴더 열기", command=self.open_image_folder)
         m.add_cascade(label="이미지 바꾸기", menu=im)
+        self.lean_var = tk.BooleanVar(value=self.conf.get("lean_windows", True))
+        m.add_checkbutton(label="쉴 때 창에 기대기 (약 30초)", variable=self.lean_var, command=self.toggle_lean)
         m.add_command(label="숨기기 (트레이 아이콘으로 다시 보기)", command=self.hide)
         m.add_command(label=f"잘 가, {call_name(self.name)} (종료)", command=self.quit)
 
@@ -2560,7 +2724,7 @@ class Pet:
         S = self.S
         self.t += 1
         mx, my = self.root.winfo_pointerxy()
-        cx = self.x + self.W / 2
+        cx = self.x + self.W / 2 + self.draw_off
         hy = self.y + self.H - (8 + self.head_top * 0.6) * S
         near = math.hypot(mx - cx, my - hy) < 230 * S
 
@@ -2569,6 +2733,41 @@ class Pet:
             if self.msg_t <= 0 and self.jump == 0:
                 self.state = "look" if near else "walk"
                 self.timer = random.randint(120, 360)
+        elif self.state == "lean":
+            # 기대서 약 30초 쉬기 (마우스가 와도 계속 기대고 있음). 창이 움직이거나 닫히면 일어남
+            self.facing = self.lean["side"]
+            self.timer -= 1
+            if self.t % 30 == 0 and not self._lean_edge_still_there():
+                self.timer = 0
+            if self.timer <= 0:
+                self.state, self.timer = "walk", random.randint(150, 400)
+                self.facing = self.lean["side"]
+        elif self.state == "lean_slide":
+            # 창 안에서 캐릭터만 벽 쪽으로 몇 걸음 더
+            goal = self.lean.get("off", 0)
+            step = WALK_SPEED * S * 1.3
+            if abs(goal - self.draw_off) <= step:
+                self.draw_off = goal
+                self.state, self.timer = "lean", self.LEAN_FRAMES
+                self.facing = self.lean["side"]
+            else:
+                self.facing = 1 if goal > self.draw_off else -1
+                self.phase += 0.28
+                self.draw_off += self.facing * step
+        elif self.state == "to_lean" and not near:
+            # 기댈 모서리까지 걸어가기
+            dx = self.lean["tx"] - self.x
+            step = WALK_SPEED * S * 1.3
+            if abs(dx) <= step:
+                self.x = self.lean["tx"]
+                if self._lean_edge_still_there():
+                    self.state = "lean_slide"
+                else:
+                    self.state, self.timer = "walk", random.randint(120, 300)
+            else:
+                self.facing = 1 if dx > 0 else -1
+                self.phase += 0.28
+                self.x += self.facing * step
         elif near:
             self.state = "look"
             self.facing = 1 if mx >= cx else -1
@@ -2581,15 +2780,20 @@ class Pet:
                     self.state, self.timer = "walk", random.randint(150, 500)
                     if random.random() < 0.35:
                         self.facing *= -1
-                else:
+                elif not self._plan_lean():
                     self.state, self.timer = "sit", random.randint(90, 240)
-            if self.state == "walk":
+            if self.state == "walk" and abs(self.draw_off) > 0.5:
+                step = WALK_SPEED * S
+                self.facing = -1 if self.draw_off > 0 else 1
+                self.phase += 0.28
+                self.draw_off = 0 if abs(self.draw_off) <= step else self.draw_off + self.facing * step
+            elif self.state == "walk":
                 self.phase += 0.28
                 self.x += self.facing * WALK_SPEED * S
-                if self.x < self.L:
-                    self.x, self.facing = self.L, 1
-                elif self.x > self.R - self.W:
-                    self.x, self.facing = self.R - self.W, -1
+                if self.x < self.L and self.facing < 0:
+                    self.facing = 1
+                elif self.x > self.R - self.W and self.facing > 0:
+                    self.facing = -1
 
         self.wag += {"cheer": 0.5, "look": 0.25, "walk": 0.18}.get(self.state, 0.08)
         if self.vy or self.jump > 0:
@@ -2642,8 +2846,8 @@ class Pet:
     def draw(self, mx, my):
         cv, S = self.cv, self.S
         cv.delete("all")
-        self.cx, self.gy, self.f = self.W / 2, self.H - 8 * S, self.facing
-        st = self.state
+        self.cx, self.gy, self.f = self.W / 2 + self.draw_off, self.H - 8 * S, self.facing
+        st = {"lean": "sit", "to_lean": "walk", "lean_slide": "walk"}.get(self.state, self.state)
 
         if self.imgs:
             key = ("walk1" if int(self.phase / 1.6) % 2 == 0 else "walk2") if st == "walk" else st
@@ -2656,7 +2860,7 @@ class Pet:
         self.draw_extras(4)
 
     def draw_blob(self, mx, my):
-        S, st = self.S, self.state
+        S, st = self.S, {"lean": "sit", "to_lean": "walk", "lean_slide": "walk"}.get(self.state, self.state)
         lw = 2.2 * S
         happy, perk = st == "cheer", st in ("look", "cheer")
 
@@ -2748,6 +2952,17 @@ class Pet:
                 shown = shown[: max(8, int(len(shown) * 0.85))].rstrip() + "…"
                 cv.itemconfig(tid, text=shown)
                 x1, y1, x2, y2 = cv.bbox(tid)
+            # 스누피가 화면 끝에 있으면 창 일부가 화면 밖이라, 말풍선을 화면 안쪽으로 밀어 줌
+            vis_l, vis_r = max(0, self.L - self.x), min(self.W, self.R - self.x)
+            shift = 0
+            if x1 - pad < vis_l + 4:
+                shift = vis_l + 4 - (x1 - pad)
+            elif x2 + pad > vis_r - 4:
+                shift = (vis_r - 4) - (x2 + pad)
+            if shift:
+                cv.move(tid, shift, 0)
+                x1, x2 = x1 + shift, x2 + shift
+                bx += shift
             x1, y1, x2, y2 = x1 - pad, y1 - pad, x2 + pad, y2 + pad
             r = 12 * S
             cv.create_polygon([x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
