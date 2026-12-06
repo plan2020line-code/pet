@@ -84,12 +84,32 @@ APP_ID = "SnoopyPET"
 OLD_APP_IDS = ("KongiPet", "AriPet")   # 예전 버전 자동 실행 등록은 정리
 
 GEMINI_MODEL = "gemini-4-hydrogen"
-FAST_MODEL = "gemini-3.8-flash"        # '빠르게 묻기' 기본값 (무료 등급에서 사용 가능)
-DEEP_MODEL = GEMINI_MODEL               # '깊게 묻기' 기본값
+FAST_MODEL = "gemini-3.5-flash-lite"   # '빠르게 묻기' 기본값 (무료: 분당 15, 하루 500)
+FAST_BACKUP = "gemini-3.1-flash-lite"  # 빠르게 묻기 예비 (무료: 분당 15, 하루 500)
+DEEP_MODEL = GEMINI_MODEL               # '깊게 묻기' 기본값 (무료: 분당 5, 하루 20)
+DEEP_BACKUP = "gemini-3.8-flash"        # 깊게 묻기 예비 (무료: 분당 5, 하루 20)
+# 무료 등급 분당 한도 (이 횟수를 넘지 않도록 앱이 간격을 둠). 유료 등급이면 conf의 "no_throttle"로 끌 수 있음
+MODEL_RPM = {"gemini-4-hydrogen": 5, "gemini-3.8-flash": 5, "gemini-3.6-flash": 5,
+             "gemini-3.5-flash-lite": 15, "gemini-3.1-flash-lite": 15}
+MODEL_RPD = {"gemini-4-hydrogen": 20, "gemini-3.8-flash": 20, "gemini-3.6-flash": 20,
+             "gemini-3.5-flash-lite": 500, "gemini-3.1-flash-lite": 500}
 DECISION_MODEL = "gemini-decision-1"    # 예/아니오 판단 전용 (아주 저렴, 글은 못 씀)
 FALLBACK_MODEL = FAST_MODEL             # (이전 버전 호환용 이름)
 BACKGROUND_MODEL = FAST_MODEL           # 메일 요약·날씨 한마디·자동 규칙처럼 자동으로 도는 작업용
-AUTO_AI_DAILY_LIMIT = 60                # 자동 작업의 하루 AI 호출 상한 (무료 등급 기준 기본값)
+AUTO_AI_DAILY_LIMIT = 100               # 자동 작업의 하루 AI 호출 상한 (빠른 모델 하루 500번 중 일부)
+
+
+def _us_dst(d):
+    """미국 서머타임 여부 (3월 둘째 일요일 ~ 11월 첫째 일요일)"""
+    def nth_sunday(year, month, n):
+        first = datetime.date(year, month, 1)
+        return first + datetime.timedelta(days=(6 - first.weekday()) % 7 + 7 * (n - 1))
+    return nth_sunday(d.year, 3, 2) <= d < nth_sunday(d.year, 11, 1)
+
+
+def quota_reset_text():
+    """Gemini API 하루 한도가 다시 채워지는 시각 (한국 시간)"""
+    return "오후 4시" if _us_dst(datetime.date.today()) else "오후 5시"
 GMAIL_MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify"
 GOOGLE_SCOPES = [
     GMAIL_MODIFY_SCOPE,   # 메일 읽기 + 휴지통 이동 (영구 삭제는 하지 않음)
@@ -507,6 +527,35 @@ class Pet:
     def _main_model(self):
         return self._fast_model()
 
+    def _backup_for(self, model):
+        if model == self._fast_model():
+            return self.conf.get("fast_backup") or FAST_BACKUP
+        if model == self._deep_model():
+            return self.conf.get("deep_backup") or DEEP_BACKUP
+        return FAST_BACKUP
+
+    def _throttle(self, model):
+        """무료 등급 분당 한도를 넘지 않도록 필요하면 잠깐 기다림 (백그라운드 스레드에서 호출)"""
+        if self.conf.get("no_throttle"):
+            return
+        limit = MODEL_RPM.get(model)
+        if not limit:
+            return
+        lock = getattr(self, "_rate_lock", None)
+        if lock is None:
+            lock = self._rate_lock = threading.Lock()
+            self._rate_log = {}
+        while True:
+            with lock:
+                now = time.time()
+                log = [t for t in self._rate_log.get(model, []) if now - t < 60]
+                if len(log) < limit:
+                    log.append(now)
+                    self._rate_log[model] = log
+                    return
+                wait = 60 - (now - log[0]) + 0.2
+            time.sleep(min(max(wait, 0.5), 20))
+
     def _get_chat(self, model):
         chats = getattr(self, "ai_chats", None)
         if chats is None:
@@ -907,9 +956,12 @@ class Pet:
                 if kind == "quota":
                     self.q.put(lambda d=detail: self.show_notice_card(
                         "Gemini 사용 한도를 다 썼어요 (429)",
-                        "이 API 키의 Gemini 사용 한도가 찼어요. 서버가 붐비는 것과는 달라요.\n\n"
-                        "· 무료 한도라면 매일 태평양 시간 자정(한국 시간 오후 4~5시쯤)에 다시 채워져요.\n"
-                        "· 사용량은 Google AI Studio의 사용량(Usage) 화면에서 확인할 수 있어요.\n"
+                        "이 API 키의 Gemini 사용 한도가 찼어요. 서버가 붐비는 것과는 달라요.\n"
+                        "※ Gemini 앱의 '사용량 한도' 화면과는 별개예요. API 키 한도는 AI Studio에서 확인해요.\n\n"
+                        f"· 무료 한도는 매일 한국 시간 {quota_reset_text()}에 다시 채워져요.\n"
+                        "· 빠르게 묻기(하루 500번)는 깊게 묻기(하루 20번)보다 훨씬 넉넉해요.\n"
+                        "· AI Studio → Dashboard → Rate limits에서 모델별 한도를 확인하세요.\n"
+                        "  한도가 0이면 그 모델은 무료 등급에 없어서 결제 연결이 필요해요.\n"
                         "· 계속 넉넉하게 쓰려면 AI Studio에서 결제(유료 등급)를 연결하면 돼요.\n\n"
                         f"[오류 내용]\n{d}"))
                     return
@@ -1046,7 +1098,7 @@ class Pet:
         tk.Label(frame, text="물어보기에 쓸 모델", font=("맑은 고딕", 10, "bold"), anchor="w").pack(fill="x")
         tk.Label(frame, text="기본값은 무료 등급에서 쓸 수 있는 모델이에요. 목록에 없는 모델 이름도 직접 입력할 수 있어요.",
                  font=("맑은 고딕", 8), fg="#5f6368", anchor="w", wraplength=380, justify="left").pack(fill="x", pady=(2, 8))
-        names = [FAST_MODEL, DEEP_MODEL]
+        names = [FAST_MODEL, FAST_BACKUP, DEEP_MODEL, DEEP_BACKUP]
         fast_var, deep_var = tk.StringVar(value=self._fast_model()), tk.StringVar(value=self._deep_model())
         boxes = []
         for label, var in (("빠르게 묻기 (Enter)", fast_var), ("깊게 묻기", deep_var)):
@@ -1619,29 +1671,33 @@ class Pet:
         return cls._error_kind(e) in ("busy", "quota")
 
     def _send_with_retry(self, msg, with_search, model=None):
-        """고른 모델로 최대 3번 → 붐비면 다른 모델로(이 질문만). (응답, 실제로 대답한 모델) 반환"""
-        errors = []
+        """고른 모델 → 예비 모델 → (검색 켰으면) 예비 모델 검색 없이. (응답, 대답한 모델) 반환
+        · 429(한도 초과): 같은 단계 재시도 없이 바로 다음 단계
+        · 503(붐빔): 같은 단계 1번만 다시
+        · 그 밖의 오류: 바로 올려 보냄"""
         main = model or self._fast_model()
-        chat = self._get_chat(main)
-        for wait in (0, 2, 5):
-            if wait:
-                time.sleep(wait)
-            try:
-                return chat.send_message(msg), main
-            except Exception as e:
-                errors.append(f"[{main}] {str(e)[:200]}")
-                if not self._is_busy_error(e):
-                    raise
-        other = self._deep_model() if main == self._fast_model() else self._fast_model()
-        if other != main:
-            tries = [(other, with_search)]
-            if with_search:
-                tries.append((other, False))
-            for m, srch in tries:
+        backup = self._backup_for(main)
+        plan = [(main, with_search, True)]
+        if backup and backup != main:
+            plan.append((backup, with_search, False))
+        if with_search:
+            plan.append((backup or main, False, False))
+        errors = []
+        for m, srch, use_session in plan:
+            for attempt in range(2):
+                self._throttle(m)
                 try:
-                    return self._make_chat(with_search=srch, model=m).send_message(msg), m
+                    chat = self._get_chat(m) if use_session else self._make_chat(with_search=srch, model=m)
+                    return chat.send_message(msg), m
                 except Exception as e:
                     errors.append(f"[{m}{'' if srch else ', 검색 없이'}] {str(e)[:200]}")
+                    kind = self._error_kind(e)
+                    if kind == "other":
+                        raise
+                    if kind == "busy" and attempt == 0:
+                        time.sleep(3)
+                        continue
+                    break
         raise RuntimeError("\n".join(errors))
 
     # ---------- 판단 전용 모델 (Decision 1) ----------
@@ -1664,11 +1720,15 @@ class Pet:
             return None if p is None else float(p)
         except Exception as e:
             print("Decision 오류:", e)
+            if self._error_kind(e) == "quota":
+                self._ai_pause_until = time.time() + 30 * 60
             return None
 
     # ---------- 자동 작업용 AI: 하루 상한 + 가벼운 생성 ----------
     def _auto_ai_ok(self, cost=1):
         """자동 작업이 AI를 써도 되는지 (하루 상한 확인 후 사용량 기록)"""
+        if time.time() < getattr(self, "_ai_pause_until", 0):
+            return False   # 최근에 한도 초과(429)가 나서 잠시 쉬는 중
         today = datetime.date.today().isoformat()
         u = dict(self.conf.get("auto_ai_usage") or {})
         if u.get("date") != today:
@@ -1690,10 +1750,13 @@ class Pet:
     def _bg_generate(self, contents, json_mode=False):
         """자동 작업용 생성: 가벼운 모델 + 생각 수준 낮게 (지원 안 하면 기본 설정으로 다시)"""
         base = {"response_mime_type": "application/json"} if json_mode else {}
+        self._throttle(BACKGROUND_MODEL)
         try:
             cfg = types.GenerateContentConfig(thinking_config=types.ThinkingConfig(thinking_level="low"), **base)
             return self.ai_client.models.generate_content(model=BACKGROUND_MODEL, contents=contents, config=cfg)
         except Exception as e:
+            if self._error_kind(e) == "quota":
+                self._ai_pause_until = time.time() + 30 * 60   # 30분 동안 자동 AI 멈춤
             if self._is_busy_error(e):
                 raise
             cfg = types.GenerateContentConfig(**base) if base else None
@@ -2211,6 +2274,11 @@ class Pet:
         ai_m.add_command(label=f"오늘 자동 AI 사용: {used} / {self.conf.get('auto_ai_limit', AUTO_AI_DAILY_LIMIT)}번",
                          state="disabled")
         ai_m.add_command(label="자동 AI 하루 한도 바꾸기...", command=self.change_auto_limit)
+        fr, dr = MODEL_RPD.get(self._fast_model()), MODEL_RPD.get(self._deep_model())
+        if fr or dr:
+            ai_m.add_command(
+                label=f"무료 한도 참고: 빠르게 하루 {fr or '?'}번 · 깊게 하루 {dr or '?'}번 · 매일 {quota_reset_text()} 초기화",
+                state="disabled")
         m.add_cascade(label="AI 비서 설정", menu=ai_m)
         m.add_command(label="이름 바꾸기", command=self.rename)
         im = tk.Menu(m, tearoff=0)
