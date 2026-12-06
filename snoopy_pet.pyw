@@ -25,7 +25,8 @@
 방법 2) 우클릭 또는 트레이 메뉴의 '이름 바꾸기' (이게 우선 적용됨, 비우면 원래대로)
 """
 import tkinter as tk
-from tkinter import simpledialog, filedialog
+from tkinter import simpledialog, filedialog, ttk
+import hashlib
 import random
 import math
 import os
@@ -83,7 +84,12 @@ APP_ID = "SnoopyPET"
 OLD_APP_IDS = ("KongiPet", "AriPet")   # 예전 버전 자동 실행 등록은 정리
 
 GEMINI_MODEL = "gemini-4-hydrogen"
-FALLBACK_MODEL = "gemini-3.8-flash"   # 기본 모델이 붐빌 때(503) 대신 쓰는 모델
+FAST_MODEL = "gemini-3.8-flash"        # '빠르게 묻기' 기본값 (무료 등급에서 사용 가능)
+DEEP_MODEL = GEMINI_MODEL               # '깊게 묻기' 기본값
+DECISION_MODEL = "gemini-decision-1"    # 예/아니오 판단 전용 (아주 저렴, 글은 못 씀)
+FALLBACK_MODEL = FAST_MODEL             # (이전 버전 호환용 이름)
+BACKGROUND_MODEL = FAST_MODEL           # 메일 요약·날씨 한마디·자동 규칙처럼 자동으로 도는 작업용
+AUTO_AI_DAILY_LIMIT = 60                # 자동 작업의 하루 AI 호출 상한 (무료 등급 기준 기본값)
 GMAIL_MODIFY_SCOPE = "https://www.googleapis.com/auth/gmail.modify"
 GOOGLE_SCOPES = [
     GMAIL_MODIFY_SCOPE,   # 메일 읽기 + 휴지통 이동 (영구 삭제는 하지 않음)
@@ -486,10 +492,28 @@ class Pet:
             return
         try:
             self.ai_client = genai.Client(api_key=api_key)
-            self.ai_chat = self._make_chat(with_search=self.conf.get("web_search", True))
+            self.ai_chats = {}   # 모델별 대화 세션 (빠르게/깊게 따로 기억)
+            self.ai_chat = self._get_chat(self._fast_model())
         except Exception:
             self.ai_client = None
             self.ai_chat = None
+
+    def _fast_model(self):
+        return self.conf.get("fast_model") or FAST_MODEL
+
+    def _deep_model(self):
+        return self.conf.get("deep_model") or DEEP_MODEL
+
+    def _main_model(self):
+        return self._fast_model()
+
+    def _get_chat(self, model):
+        chats = getattr(self, "ai_chats", None)
+        if chats is None:
+            chats = self.ai_chats = {}
+        if model not in chats:
+            chats[model] = self._make_chat(with_search=self.conf.get("web_search", True), model=model)
+        return chats[model]
 
     def _make_chat(self, with_search=True, model=None):
         """'물어보기'용 대화 세션. with_search면 Google 실시간 검색 도구를 함께 붙임"""
@@ -502,7 +526,7 @@ class Pet:
                      "'검색 기능이 없다'거나 '찾아줄 수 없다'고 말하지 마. "
                      "장소를 추천할 때는 이름과 위치(동네)를 함께 알려 줘. ")
         return self.ai_client.chats.create(
-            model=model or GEMINI_MODEL,
+            model=model or self._main_model(),
             config=types.GenerateContentConfig(
                 system_instruction=(
                     f"너는 사용자의 데스크톱 펫 비서 '{self.name}'야. "
@@ -674,11 +698,7 @@ class Pet:
         else:
             tk.Button(btn_row, text="확인", command=win.destroy, padx=12).pack(side="right")
 
-        win.update_idletasks()
-        w, h = win.winfo_width(), win.winfo_height()
-        x = (win.winfo_screenwidth() - w) // 2
-        y = (win.winfo_screenheight() - h) // 2
-        win.geometry(f"+{x}+{y}")
+        self._place_clear_of_pet(win)
 
     def open_api_setup_dialog(self):
         if not HAS_GENAI:
@@ -846,11 +866,7 @@ class Pet:
         tk.Button(btn_row, text="나중에 하기", command=on_skip, padx=10).pack(side="left")
         save_btn.pack(side="right")
 
-        win.update_idletasks()
-        w, h = win.winfo_width(), win.winfo_height()
-        x = (win.winfo_screenwidth() - w) // 2
-        y = (win.winfo_screenheight() - h) // 2
-        win.geometry(f"+{x}+{y}")
+        self._place_clear_of_pet(win)
 
     def ask_ai(self):
         if self.hidden:
@@ -862,11 +878,7 @@ class Pet:
             self.open_api_setup_dialog()
             return
 
-        prompt = simpledialog.askstring(
-            f"{self.name}에게 물어보기",
-            "무엇을 도와드릴까요? (질문, 일정 등록 등)",
-            parent=self.root,
-        )
+        prompt, mode = self._ask_dialog()
         if not prompt or not prompt.strip():
             return
 
@@ -877,35 +889,236 @@ class Pet:
             msg = f"[현재 시각: {now_str}]\n{prompt.strip()}"
             sources = []
             no_search_note = False
+            used_model = None
             search_on = self.conf.get("web_search", True)
+            chosen = mode
+            if chosen == "auto":
+                p = self._decide(prompt, "이 질문에 제대로 답하려면 여러 단계의 깊은 추론·분석·풀이가 필요한가?",
+                                 "복잡한 분석, 긴 글 검토, 문제 풀이, 여러 조건을 따지는 결정",
+                                 "간단한 사실 확인, 검색, 일상 대화, 짧은 요약, 일정 등록")
+                chosen = "deep" if (p is not None and p >= 0.5) else "fast"
+            model = self._deep_model() if chosen == "deep" else self._fast_model()
             try:
-                res = self._send_with_retry(msg, search_on)
+                res, used_model = self._send_with_retry(msg, search_on, model)
             except Exception as e:
                 res, err = None, e
-                if self._is_busy_error(e):
-                    self.q.put(lambda: self.say_text("지금 Gemini 서버가 많이 붐벼요. 1~2분 뒤에 다시 물어봐 줘!"))
+                kind = self._error_kind(e)
+                detail = str(e)[:700]
+                if kind == "quota":
+                    self.q.put(lambda d=detail: self.show_notice_card(
+                        "Gemini 사용 한도를 다 썼어요 (429)",
+                        "이 API 키의 Gemini 사용 한도가 찼어요. 서버가 붐비는 것과는 달라요.\n\n"
+                        "· 무료 한도라면 매일 태평양 시간 자정(한국 시간 오후 4~5시쯤)에 다시 채워져요.\n"
+                        "· 사용량은 Google AI Studio의 사용량(Usage) 화면에서 확인할 수 있어요.\n"
+                        "· 계속 넉넉하게 쓰려면 AI Studio에서 결제(유료 등급)를 연결하면 돼요.\n\n"
+                        f"[오류 내용]\n{d}"))
+                    return
+                if kind == "busy":
+                    self.q.put(lambda d=detail: self.show_notice_card(
+                        "지금 Gemini 서버가 붐벼요 (503)",
+                        "기본 모델과 예비 모델이 모두 붐벼서 대답하지 못했어요. 1~2분 뒤에 다시 물어봐 주세요.\n\n"
+                        f"[오류 내용]\n{d}"))
                     return
                 if search_on:
                     # 검색+도구 조합이 실패한 경우: '이번 질문만' 검색 없이 한 번 더
                     # (대화 세션은 바꾸지 않으므로 다음 질문은 다시 검색을 씀)
                     try:
-                        res = self._make_chat(with_search=False).send_message(msg)
+                        res = self._make_chat(with_search=False, model=model).send_message(msg)
+                        used_model = model
                         no_search_note = True
                     except Exception as e2:
                         err = e2
                 if res is None:
-                    self.q.put(lambda m=f"오류가 났어: {err}": self.say_text(m))
+                    self.q.put(lambda d=str(err)[:300]: self.show_notice_card(
+                        "대답하다가 오류가 났어요", f"아래 내용을 알려 주면 원인을 찾을 수 있어요.\n\n[오류 내용]\n{d}"))
                     return
             reply = (res.text or "응답이 비어 있어요.").strip()
             if no_search_note:
                 reply += "\n\n(이번 답변은 검색 없이 했어요. 다시 물어보면 검색을 써 볼게요.)"
             sources = self._extract_sources(res)
+            if used_model and (sources or len(reply) > 120):
+                reply += f"\n\n· {used_model} 모델로 대답했어요"
             if sources or len(reply) > 120:
                 self.q.put(lambda r=reply, s=sources: self.show_notice_card(f"{self.name}의 답변", r, s))
             else:
                 self.q.put(lambda r=reply: self.say_text(r))
 
         threading.Thread(target=worker, daemon=True).start()
+
+    # ---------- 창 위치: 스누피와 겹치지 않게 ----------
+    def _place_clear_of_pet(self, win, where="center"):
+        """창을 스누피가 걸어다니는 아래쪽 띠보다 위에 놓기"""
+        try:
+            win.update_idletasks()
+            w, h = win.winfo_reqwidth(), win.winfo_reqheight()
+            L, T, R, B = self.L, self.T, self.R, self.B
+            limit = self.y - 12          # 스누피 창 윗선보다 위
+            x = (R - w - 24) if where == "right" else (L + (R - L - w) // 2)
+            y = (limit - h) if where == "right" else (T + (B - T - h) // 2)
+            if y + h > limit:
+                y = limit - h
+            y = max(T + 8, y)
+            win.geometry(f"+{int(x)}+{int(y)}")
+            win.attributes("-topmost", True)
+            win.lift()
+        except Exception:
+            pass
+
+    def _ask_dialog(self):
+        """물어보기 입력창. (질문, 'fast'|'deep'|'auto') 반환, 취소면 (None, None)"""
+        win = tk.Toplevel(self.root)
+        win.title(f"{self.name}에게 물어보기")
+        win.resizable(False, False)
+        frame = tk.Frame(win, padx=16, pady=14)
+        frame.pack(fill="both", expand=True)
+        tk.Label(frame, text="무엇을 도와드릴까요? (질문, 검색, 일정 등록, 메일 정리 등)",
+                 font=("맑은 고딕", 10, "bold"), anchor="w").pack(fill="x")
+        txt = tk.Text(frame, width=52, height=4, font=("맑은 고딕", 10), wrap="word")
+        txt.pack(fill="x", pady=(6, 4))
+        tk.Label(frame, text="Enter: 빠르게 묻기   ·   Shift+Enter: 줄바꿈", font=("맑은 고딕", 8),
+                 fg="#5f6368", anchor="w").pack(fill="x")
+        out = {"text": None, "mode": None}
+
+        def send(mode):
+            out["text"] = txt.get("1.0", "end").strip()
+            out["mode"] = mode
+            win.destroy()
+
+        def on_enter(e):
+            if e.state & 0x0001:      # Shift+Enter → 줄바꿈
+                return None
+            send("fast")
+            return "break"
+
+        txt.bind("<Return>", on_enter)
+        win.bind("<Escape>", lambda e: win.destroy())
+        row = tk.Frame(frame)
+        row.pack(fill="x", pady=(10, 0))
+        tk.Button(row, text="취소", command=win.destroy, padx=8).pack(side="right")
+        tk.Button(row, text=f"깊게 묻기 ({self._deep_model()})", command=lambda: send("deep"),
+                  padx=8).pack(side="right", padx=4)
+        tk.Button(row, text="자동", command=lambda: send("auto"), padx=8).pack(side="right")
+        tk.Button(row, text=f"빠르게 묻기 ({self._fast_model()})", command=lambda: send("fast"),
+                  bg="#1a73e8", fg="white", padx=8).pack(side="left")
+        self._place_clear_of_pet(win)
+        txt.focus_force()
+        win.grab_set()
+        self.root.wait_window(win)
+        return out["text"], out["mode"]
+
+    def _ask_text(self, title, prompt, initial=""):
+        """한 줄 입력창 (스누피와 겹치지 않는 위치). 취소면 None"""
+        win = tk.Toplevel(self.root)
+        win.title(title)
+        win.resizable(False, False)
+        frame = tk.Frame(win, padx=16, pady=14)
+        frame.pack(fill="both", expand=True)
+        tk.Label(frame, text=prompt, font=("맑은 고딕", 10), anchor="w").pack(fill="x")
+        var = tk.StringVar(value=initial)
+        ent = tk.Entry(frame, textvariable=var, width=36, font=("맑은 고딕", 10))
+        ent.pack(fill="x", pady=(6, 10))
+        out = {"v": None}
+
+        def ok(e=None):
+            out["v"] = var.get()
+            win.destroy()
+
+        ent.bind("<Return>", ok)
+        win.bind("<Escape>", lambda e: win.destroy())
+        row = tk.Frame(frame)
+        row.pack(fill="x")
+        tk.Button(row, text="취소", command=win.destroy, padx=8).pack(side="right")
+        tk.Button(row, text="확인", command=ok, bg="#1a73e8", fg="white", padx=8).pack(side="right", padx=4)
+        self._place_clear_of_pet(win)
+        ent.focus_force()
+        ent.select_range(0, "end")
+        win.grab_set()
+        self.root.wait_window(win)
+        return out["v"]
+
+    def open_model_settings(self):
+        """빠르게/깊게 묻기에 쓸 모델 고르기 (유료 사용자는 상위 모델도 선택 가능)"""
+        win = tk.Toplevel(self.root)
+        win.title(f"{self.name} - 모델 설정")
+        win.resizable(False, False)
+        frame = tk.Frame(win, padx=16, pady=14)
+        frame.pack(fill="both", expand=True)
+        tk.Label(frame, text="물어보기에 쓸 모델", font=("맑은 고딕", 10, "bold"), anchor="w").pack(fill="x")
+        tk.Label(frame, text="기본값은 무료 등급에서 쓸 수 있는 모델이에요. 목록에 없는 모델 이름도 직접 입력할 수 있어요.",
+                 font=("맑은 고딕", 8), fg="#5f6368", anchor="w", wraplength=380, justify="left").pack(fill="x", pady=(2, 8))
+        names = [FAST_MODEL, DEEP_MODEL]
+        fast_var, deep_var = tk.StringVar(value=self._fast_model()), tk.StringVar(value=self._deep_model())
+        boxes = []
+        for label, var in (("빠르게 묻기 (Enter)", fast_var), ("깊게 묻기", deep_var)):
+            r = tk.Frame(frame)
+            r.pack(fill="x", pady=3)
+            tk.Label(r, text=label, width=16, anchor="w", font=("맑은 고딕", 9)).pack(side="left")
+            cb = ttk.Combobox(r, textvariable=var, values=names, width=30)
+            cb.pack(side="left")
+            boxes.append(cb)
+        status = tk.Label(frame, text="", font=("맑은 고딕", 8), fg="#5f6368", anchor="w")
+        status.pack(fill="x", pady=(6, 0))
+
+        def load_models():
+            if not self.ai_client:
+                status.config(text="먼저 Gemini API 키를 설정해 주세요.")
+                return
+            status.config(text="내 키로 쓸 수 있는 모델을 불러오는 중...")
+
+            def worker():
+                try:
+                    found = []
+                    for m in self.ai_client.models.list():
+                        nm = (getattr(m, "name", "") or "").replace("models/", "")
+                        acts = getattr(m, "supported_actions", None) or []
+                        if nm.startswith("gemini") and ("generateContent" in acts or not acts):
+                            found.append(nm)
+                    found = sorted(set(found))
+                    def done():
+                        if not win.winfo_exists():
+                            return
+                        for cb in boxes:
+                            cb.config(values=found or names)
+                        status.config(text=f"모델 {len(found)}개를 불러왔어요. 목록에서 고르세요.")
+                    self.q.put(done)
+                except Exception as e:
+                    self.q.put(lambda err=str(e)[:120]: win.winfo_exists() and status.config(text=f"불러오기 실패: {err}"))
+            threading.Thread(target=worker, daemon=True).start()
+
+        def save():
+            self.conf["fast_model"] = fast_var.get().strip() or FAST_MODEL
+            self.conf["deep_model"] = deep_var.get().strip() or DEEP_MODEL
+            save_conf(self.conf)
+            win.destroy()
+            self._init_gemini()
+            self.build_menu()
+            self.say_text("모델 설정을 바꿨어요!")
+
+        def reset():
+            fast_var.set(FAST_MODEL)
+            deep_var.set(DEEP_MODEL)
+
+        row = tk.Frame(frame)
+        row.pack(fill="x", pady=(10, 0))
+        tk.Button(row, text="내 키로 쓸 수 있는 모델 불러오기", command=load_models, padx=8).pack(side="left")
+        tk.Button(row, text="저장", command=save, bg="#1a73e8", fg="white", padx=10).pack(side="right")
+        tk.Button(row, text="기본값", command=reset, padx=8).pack(side="right", padx=4)
+        self._place_clear_of_pet(win)
+
+    def change_auto_limit(self):
+        v = self._ask_text("자동 AI 하루 한도", "메일 판단·요약, 날씨 한마디, 자동 규칙에 쓰는 하루 최대 횟수:",
+                           str(self.conf.get("auto_ai_limit", AUTO_AI_DAILY_LIMIT)))
+        if v is None:
+            return
+        try:
+            n = max(0, int(v.strip()))
+        except ValueError:
+            self.say_text("숫자로 입력해 주세요!")
+            return
+        self.conf["auto_ai_limit"] = n
+        save_conf(self.conf)
+        self.build_menu()
+        self.say_text(f"자동 AI 하루 한도를 {n}번으로 바꿨어요!")
 
     def show_notice_card(self, title, body, sources=None):
         self.say_text(title)
@@ -934,10 +1147,7 @@ class Pet:
             tk.Frame(frame, height=8, bg="#ffffff").pack()
         tk.Button(frame, text="확인", command=card.destroy, padx=10).pack(anchor="e")
 
-        card.update_idletasks()
-        sw, sh = card.winfo_screenwidth(), card.winfo_screenheight()
-        w, h = card.winfo_width(), card.winfo_height()
-        card.geometry(f"+{sw - w - 24}+{sh - h - 60}")
+        self._place_clear_of_pet(card, where="right")
 
     # ---------- Google 계정 연동 (Gmail / Calendar) ----------
     def _find_credentials_path(self):
@@ -1186,11 +1396,7 @@ class Pet:
 
         refresh_status()
 
-        win.update_idletasks()
-        w, h = win.winfo_width(), win.winfo_height()
-        x = (win.winfo_screenwidth() - w) // 2
-        y = (win.winfo_screenheight() - h) // 2
-        win.geometry(f"+{x}+{y}")
+        self._place_clear_of_pet(win)
 
     def _summarize_email(self, sender, subject, body):
         prompt = (
@@ -1199,19 +1405,18 @@ class Pet:
             f"내용:\n{body}\n\n"
             "위 이메일의 핵심 용건과 내가 해야 할 행동(답장/확인 등)을 한국어로 2~3줄로 아주 간결하게 요약해 줘."
         )
-        res = self.ai_client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=prompt,
-        )
+        res = self._bg_generate(prompt)
         return f"보낸사람: {sender}\n\n{(res.text or '').strip()}"
 
     def check_gmail_api(self):
         creds = self.get_google_creds(interactive=False)
-        if not creds or not self.ai_client:
+        if not creds:
             return
         try:
             gmail = build("gmail", "v1", credentials=creds)
-            res = gmail.users().messages().list(userId="me", q="is:unread in:inbox", maxResults=5).execute()
+            # 기본(Primary) 탭만: 광고·소셜·업데이트 메일에는 AI를 쓰지 않음
+            res = gmail.users().messages().list(userId="me", q="is:unread in:inbox category:primary",
+                                                maxResults=5).execute()
             messages = res.get("messages", [])
             if not messages:
                 return
@@ -1234,9 +1439,21 @@ class Pet:
                 sender = headers.get("From", "")
                 snippet = detail.get("snippet", "")
 
-                summary = self._summarize_email(sender, subject, snippet)
-                self.q.put(lambda t=f"새 메일: {subject[:20]}", s=summary: self.show_notice_card(t, s))
                 seen_ids.add(m["id"])
+                important = None
+                if self.ai_client and self._auto_ai_ok():
+                    p = self._decide(f"보낸이: {sender}\n제목: {subject}\n내용: {snippet}",
+                                     "이 메일이 사용자가 곧 확인하거나 답해야 하는 중요한 메일인가?",
+                                     "업무·약속·결제·보안·가족이나 지인의 개인적 용건처럼 바로 확인할 필요가 있음",
+                                     "광고·뉴스레터·자동 발송 알림·홍보·단순 정보성 메일")
+                    important = True if p is None else (p >= 0.5)
+                if important and self._auto_ai_ok():
+                    summary = self._summarize_email(sender, subject, snippet)
+                    self.q.put(lambda t=f"새 메일: {subject[:20]}", s=summary: self.show_notice_card(t, s))
+                else:
+                    # 중요하지 않거나 오늘 한도를 다 쓰면 AI 없이 제목만
+                    who = re.sub(r"\s*<[^>]+>", "", sender)[:20]
+                    self.q.put(lambda t=f"새 메일 · {who}\n{subject[:40]}": self.say_text(t))
 
             self.conf["seen_gmail_ids"] = list(seen_ids)[-50:]
             save_conf(self.conf)
@@ -1361,6 +1578,7 @@ class Pet:
         tk.Button(row, text="취소", command=win.destroy, padx=10).pack(side="right")
         tk.Button(row, text="휴지통으로 이동", command=do_trash, bg="#d93025", fg="white",
                   padx=10).pack(side="right", padx=6)
+        self._place_clear_of_pet(win)
 
     def _trash_worker(self, ids):
         creds = self.get_google_creds(interactive=False)
@@ -1388,27 +1606,98 @@ class Pet:
 
     # ---------- Gemini 붐빔(503) 대비: 재시도 → 예비 모델 ----------
     @staticmethod
-    def _is_busy_error(e):
+    def _error_kind(e):
         t = str(e).lower()
-        return any(k in t for k in ("503", "unavailable", "overloaded", "high demand",
-                                     "429", "resource_exhausted"))
+        if any(k in t for k in ("429", "resource_exhausted", "quota", "rate limit")):
+            return "quota"
+        if any(k in t for k in ("503", "unavailable", "overloaded", "high demand")):
+            return "busy"
+        return "other"
 
-    def _send_with_retry(self, msg, with_search):
-        last = None
+    @classmethod
+    def _is_busy_error(cls, e):
+        return cls._error_kind(e) in ("busy", "quota")
+
+    def _send_with_retry(self, msg, with_search, model=None):
+        """고른 모델로 최대 3번 → 붐비면 다른 모델로(이 질문만). (응답, 실제로 대답한 모델) 반환"""
+        errors = []
+        main = model or self._fast_model()
+        chat = self._get_chat(main)
         for wait in (0, 2, 5):
             if wait:
                 time.sleep(wait)
             try:
-                return self.ai_chat.send_message(msg)
+                return chat.send_message(msg), main
             except Exception as e:
-                last = e
+                errors.append(f"[{main}] {str(e)[:200]}")
                 if not self._is_busy_error(e):
                     raise
-        # 계속 붐비면 예비 모델로 한 번 (이 질문만)
+        other = self._deep_model() if main == self._fast_model() else self._fast_model()
+        if other != main:
+            tries = [(other, with_search)]
+            if with_search:
+                tries.append((other, False))
+            for m, srch in tries:
+                try:
+                    return self._make_chat(with_search=srch, model=m).send_message(msg), m
+                except Exception as e:
+                    errors.append(f"[{m}{'' if srch else ', 검색 없이'}] {str(e)[:200]}")
+        raise RuntimeError("\n".join(errors))
+
+    # ---------- 판단 전용 모델 (Decision 1) ----------
+    def _decide(self, text, instructions, true_desc="", false_desc=""):
+        """예/아니오 확률(0~1)을 돌려줌. 실패하면 None (호출한 쪽에서 기존 방식으로 처리)"""
+        key = self._get_active_api_key()
+        if not (HAS_GENAI and key):
+            return None
         try:
-            return self._make_chat(with_search=with_search, model=FALLBACK_MODEL).send_message(msg)
-        except Exception:
-            raise last
+            if getattr(self, "_dec_key", None) != key:
+                self._dec_client = genai.Client(api_key=key, http_options={"api_version": "v1beta"})
+                self._dec_key = key
+            q = {"type": "noul", "instructions": instructions}
+            if true_desc or false_desc:
+                q["criteria"] = {"true_description": true_desc, "false_description": false_desc}
+            r = self._dec_client.decisions.create(model=DECISION_MODEL, input=text[:20000], questions={"q": q})
+            answers = r.answers if hasattr(r, "answers") else r["answers"]
+            ans = answers["q"]
+            p = ans.get("noul") if isinstance(ans, dict) else getattr(ans, "noul", None)
+            return None if p is None else float(p)
+        except Exception as e:
+            print("Decision 오류:", e)
+            return None
+
+    # ---------- 자동 작업용 AI: 하루 상한 + 가벼운 생성 ----------
+    def _auto_ai_ok(self, cost=1):
+        """자동 작업이 AI를 써도 되는지 (하루 상한 확인 후 사용량 기록)"""
+        today = datetime.date.today().isoformat()
+        u = dict(self.conf.get("auto_ai_usage") or {})
+        if u.get("date") != today:
+            u = {"date": today, "n": 0}
+        limit = int(self.conf.get("auto_ai_limit", AUTO_AI_DAILY_LIMIT))
+        if u["n"] + cost > limit:
+            if not u.get("warned"):
+                u["warned"] = True
+                self.q.put(lambda l=limit: self.say_text(
+                    f"오늘 자동 AI 사용 {l}번을 다 썼어요. 메일은 내일까지 제목만 알려 줄게요!"))
+            self.conf["auto_ai_usage"] = u
+            save_conf(self.conf)
+            return False
+        u["n"] += cost
+        self.conf["auto_ai_usage"] = u
+        save_conf(self.conf)
+        return True
+
+    def _bg_generate(self, contents, json_mode=False):
+        """자동 작업용 생성: 가벼운 모델 + 생각 수준 낮게 (지원 안 하면 기본 설정으로 다시)"""
+        base = {"response_mime_type": "application/json"} if json_mode else {}
+        try:
+            cfg = types.GenerateContentConfig(thinking_config=types.ThinkingConfig(thinking_level="low"), **base)
+            return self.ai_client.models.generate_content(model=BACKGROUND_MODEL, contents=contents, config=cfg)
+        except Exception as e:
+            if self._is_busy_error(e):
+                raise
+            cfg = types.GenerateContentConfig(**base) if base else None
+            return self.ai_client.models.generate_content(model=BACKGROUND_MODEL, contents=contents, config=cfg)
 
     def add_calendar_event(self, title: str, start_iso: str, end_iso: str, description: str = "") -> str:
         """구글 캘린더에 새 일정을 등록합니다. start_iso/end_iso 예: '2026-12-07T15:00:00+09:00'"""
@@ -1497,12 +1786,10 @@ class Pet:
             save_conf(self.conf)
 
             body = f"⚠️ {', '.join(alerts)}\n\n{summary_line}"
-            if self.ai_client:
+            if self.ai_client and self._auto_ai_ok():
                 try:
-                    res = self.ai_client.models.generate_content(
-                        model=GEMINI_MODEL,
-                        contents=f"다음 기상 상황에 대해 데스크톱 펫 '{self.name}' 말투로 사용자에게 따뜻한 한 줄 대비 조언을 해 줘:\n{body}",
-                    )
+                    res = self._bg_generate(
+                        f"다음 기상 상황에 대해 데스크톱 펫 '{self.name}' 말투로 사용자에게 따뜻한 한 줄 대비 조언을 해 줘:\n{body}")
                     tip = (res.text or "").strip()
                     if tip:
                         body += f"\n\n💬 {tip}"
@@ -1674,11 +1961,7 @@ class Pet:
             "위 데이터가 알림 조건에 맞는지 판단하고, 조건에 맞으면 한국어로 2~3줄 핵심 요약을 작성해.\n"
             '반드시 JSON으로만 답해: {"notify": true 또는 false, "title": "짧은 제목", "summary": "요약 내용"}'
         )
-        res = self.ai_client.models.generate_content(
-            model=GEMINI_MODEL,
-            contents=prompt,
-            config=types.GenerateContentConfig(response_mime_type="application/json"),
-        )
+        res = self._bg_generate(prompt, json_mode=True)
         return json.loads(res.text)
 
     def _collect_rule_data(self, rule):
@@ -1750,6 +2033,26 @@ class Pet:
                     self.q.put(lambda: self.say_text("먼저 Gemini API 키를 설정해 주세요."))
                 return
             raw_data = self._collect_rule_data(rule)
+            if raw_data == "수집된 데이터가 없습니다.":
+                if is_test:
+                    self.q.put(lambda: self.say_text(f"'{rule['name']}': 확인할 데이터가 없어요"))
+                return
+            # 지난번과 데이터가 같으면 AI를 부르지 않음 (테스트 실행은 예외)
+            h = hashlib.sha1(raw_data.encode("utf-8")).hexdigest()
+            hashes = self.conf.setdefault("rule_hashes", {})
+            if not is_test and hashes.get(rule["id"]) == h:
+                return
+            hashes[rule["id"]] = h
+            save_conf(self.conf)
+            if not is_test and not self._auto_ai_ok():
+                return
+            p = self._decide(raw_data, f"이 데이터가 다음 알림 조건에 해당하는가? 조건: {rule['condition']}")
+            if p is not None and p < 0.5:
+                if is_test:
+                    self.q.put(lambda pp=p: self.say_text(f"'{rule['name']}': 조건에 해당 없음 (판단 {pp:.0%})"))
+                return
+            if not is_test and not self._auto_ai_ok():
+                return
             result = self.evaluate_with_gemini(rule["name"], raw_data, rule["condition"])
             if not result:
                 return
@@ -1900,6 +2203,14 @@ class Pet:
         self.search_var = tk.BooleanVar(value=self.conf.get("web_search", True))
         ai_m.add_checkbutton(label="실시간 검색 사용 (Google, 물어보기에서만)",
                              variable=self.search_var, command=self.toggle_web_search)
+        ai_m.add_command(label=f"모델 설정 (빠르게: {self._fast_model()} / 깊게: {self._deep_model()})...",
+                         command=self.open_model_settings)
+        ai_m.add_separator()
+        u = self.conf.get("auto_ai_usage") or {}
+        used = u.get("n", 0) if u.get("date") == datetime.date.today().isoformat() else 0
+        ai_m.add_command(label=f"오늘 자동 AI 사용: {used} / {self.conf.get('auto_ai_limit', AUTO_AI_DAILY_LIMIT)}번",
+                         state="disabled")
+        ai_m.add_command(label="자동 AI 하루 한도 바꾸기...", command=self.change_auto_limit)
         m.add_cascade(label="AI 비서 설정", menu=ai_m)
         m.add_command(label="이름 바꾸기", command=self.rename)
         im = tk.Menu(m, tearoff=0)
@@ -1916,6 +2227,7 @@ class Pet:
         m.add_command(label=f"잘 가, {call_name(self.name)} (종료)", command=self.quit)
 
     def popup(self, e):
+        self.build_menu()
         self.menu.tk_popup(e.x_root, e.y_root)
 
     # ---------- 말하기 ----------
@@ -1946,9 +2258,7 @@ class Pet:
     def rename(self):
         if self.hidden:
             self.show()
-        new = simpledialog.askstring(
-            "이름 바꾸기", "새 이름을 입력하세요 (비우면 원래대로):",
-            initialvalue=self.name, parent=self.root)
+        new = self._ask_text("이름 바꾸기", "새 이름을 입력하세요 (비우면 원래대로):", self.name)
         if new is None:
             return
         new = new.strip()[:12]
