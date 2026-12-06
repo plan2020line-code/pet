@@ -415,12 +415,37 @@ class Pet:
         root.after(800, self.check_first_ai_setup)
 
     # ---------- AI 비서 (Gemini + Google OAuth + 규칙) ----------
+    def _current_email(self):
+        return self.conf.get("current_google_email", "")
+
+    def _get_active_api_key(self):
+        email = self._current_email()
+        account_keys = self.conf.get("account_keys", {})
+        if email and account_keys.get(email):
+            return account_keys[email]
+        return self.conf.get("gemini_api_key") or os.environ.get("GEMINI_API_KEY") or ""
+
+    def _save_active_api_key(self, key):
+        email = self._current_email()
+        if email:
+            self.conf.setdefault("account_keys", {})[email] = key
+        else:
+            self.conf["gemini_api_key"] = key
+        self.conf["ai_setup_skipped"] = False
+        save_conf(self.conf)
+
+    def _token_path_for(self, email=""):
+        if email:
+            safe = re.sub(r"[^a-zA-Z0-9_.-]", "_", email)
+            return os.path.join(CONF_DIR, f"google_token_{safe}.json")
+        return os.path.join(CONF_DIR, "google_token.json")
+
     def _init_gemini(self):
         if not HAS_GENAI:
             self.ai_client = None
             self.ai_chat = None
             return
-        api_key = self.conf.get("gemini_api_key") or os.environ.get("GEMINI_API_KEY")
+        api_key = self._get_active_api_key()
         if not api_key:
             self.ai_client = None
             self.ai_chat = None
@@ -447,7 +472,7 @@ class Pet:
             if not self.conf.get("ai_setup_skipped", False):
                 self.open_package_install_dialog(GENAI_ERR)
             return
-        has_key = bool(self.conf.get("gemini_api_key") or os.environ.get("GEMINI_API_KEY"))
+        has_key = bool(self._get_active_api_key())
         skipped = self.conf.get("ai_setup_skipped", False)
         if not has_key and not skipped:
             self.open_api_setup_dialog()
@@ -602,6 +627,12 @@ class Pet:
             text=f"안녕! {self.name}에게 Gemini AI 두뇌를 연결할 수 있어요.",
             font=("맑은 고딕", 11, "bold"),
             anchor="w",
+        ).pack(fill="x", pady=(0, 4))
+
+        cur_email = self._current_email()
+        acct_txt = f"현재 Google 계정: {cur_email}" if cur_email else "현재 계정: 기본(공용) — Google 로그인 시 계정별 키가 분리 저장됩니다."
+        tk.Label(
+            frame, text=acct_txt, font=("맑은 고딕", 8), fg="#1a73e8" if cur_email else "#5f6368", anchor="w"
         ).pack(fill="x", pady=(0, 8))
 
         guide = (
@@ -628,7 +659,7 @@ class Pet:
         input_row = tk.Frame(frame)
         input_row.pack(fill="x", pady=(0, 6))
 
-        key_var = tk.StringVar(value=self.conf.get("gemini_api_key", ""))
+        key_var = tk.StringVar(value=self._get_active_api_key())
         entry = tk.Entry(input_row, textvariable=key_var, show="*", width=36, font=("맑은 고딕", 9))
         entry.pack(side="left", fill="x", expand=True)
         entry.focus_set()
@@ -697,9 +728,7 @@ class Pet:
                     if not win.winfo_exists():
                         return
                     if ok:
-                        self.conf["gemini_api_key"] = key
-                        self.conf["ai_setup_skipped"] = False
-                        save_conf(self.conf)
+                        self._save_active_api_key(key)
                         self._init_gemini()
                         win.destroy()
                         self.say_text("Gemini 연결 확인 완료! 우클릭으로 말을 걸어봐!")
@@ -794,14 +823,17 @@ class Pet:
             return p2
         return None
 
-    def get_google_creds(self, interactive=False):
+    def get_google_creds(self, interactive=False, force_new=False):
         if not HAS_GOOGLE_AUTH:
             return None
-        token_path = os.path.join(CONF_DIR, "google_token.json")
+        email = self._current_email()
+        token_path = self._token_path_for(email)
+        if not os.path.exists(token_path) and email:
+            token_path = self._token_path_for("")
         cred_path = self._find_credentials_path()
         creds = None
 
-        if os.path.exists(token_path):
+        if not force_new and os.path.exists(token_path):
             try:
                 creds = Credentials.from_authorized_user_file(token_path, GOOGLE_SCOPES)
             except Exception:
@@ -816,30 +848,51 @@ class Pet:
             except Exception:
                 creds = None
 
-        if not creds or not creds.valid:
+        if force_new or not creds or not creds.valid:
             if not interactive or not cred_path:
                 return None
             flow = InstalledAppFlow.from_client_secrets_file(cred_path, GOOGLE_SCOPES)
-            creds = flow.run_local_server(port=0)
+            creds = flow.run_local_server(port=0, prompt="select_account")
+            try:
+                gmail = build("gmail", "v1", credentials=creds)
+                profile = gmail.users().getProfile(userId="me").execute()
+                email = profile.get("emailAddress", "")
+            except Exception:
+                email = ""
+            if email:
+                self.conf["current_google_email"] = email
+                save_conf(self.conf)
+            save_path = self._token_path_for(email)
             os.makedirs(CONF_DIR, exist_ok=True)
-            with open(token_path, "w", encoding="utf-8") as f:
+            with open(save_path, "w", encoding="utf-8") as f:
                 f.write(creds.to_json())
 
         return creds
 
-    def login_google_async(self):
-        self.say_text("브라우저에서 Google 로그인을 진행해 줘!")
+    def login_google_async(self, force_new=True):
+        self.say_text("브라우저에서 Google 계정 로그인을 진행해 줘!")
 
         def worker():
             try:
-                creds = self.get_google_creds(interactive=True)
+                creds = self.get_google_creds(interactive=True, force_new=force_new)
                 ok = creds is not None
             except Exception:
                 ok = False
-            if ok:
-                self.root.after(0, lambda: self.say_text("Google 계정 연결 완료!"))
-            else:
-                self.root.after(0, lambda: self.say_text("Google 로그인에 실패했어."))
+
+            def after_login():
+                if not ok:
+                    self.say_text("Google 로그인에 실패했어.")
+                    return
+                self._init_gemini()
+                self.build_menu()
+                email = self._current_email()
+                if self._get_active_api_key():
+                    self.say_text(f"{email or 'Google'} 계정 연결 완료!")
+                else:
+                    self.say_text(f"{email or 'Google'} 계정의 Gemini API 키를 입력해 줘!")
+                    self.open_api_setup_dialog()
+
+            self.root.after(0, after_login)
 
         threading.Thread(target=worker, daemon=True).start()
 
@@ -1379,8 +1432,12 @@ class Pet:
         m.add_command(label="안부 물어봐", command=lambda: self.say("checkin"))
         m.add_separator()
         ai_m = tk.Menu(m, tearoff=0)
+        cur_email = self._current_email()
+        if cur_email:
+            ai_m.add_command(label=f"로그인됨: {cur_email}", state="disabled")
+            ai_m.add_separator()
         ai_m.add_command(label="1단계: Gemini API 키 설정", command=self.open_api_setup_dialog)
-        ai_m.add_command(label="2단계: Google 계정 연동 (Gmail/캘린더)", command=self.open_google_setup_dialog)
+        ai_m.add_command(label="2단계: Google 계정 로그인 / 전환", command=self.open_google_setup_dialog)
         m.add_cascade(label="AI 비서 설정", menu=ai_m)
         m.add_command(label="이름 바꾸기", command=self.rename)
         im = tk.Menu(m, tearoff=0)
