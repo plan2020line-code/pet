@@ -467,11 +467,13 @@ def load_images(S, faces_right=True):
     except Exception as e:
         return None, f"이미지를 읽지 못했어요: {e}"
     first = next(iter(imgs.values()))
-    imgs.setdefault("walk1", imgs.get("walk2", first))
+    has = dict(imgs)
+    imgs.setdefault("walk1", has.get("walk2", first))
     imgs.setdefault("walk2", imgs["walk1"])
-    imgs.setdefault("look", imgs["walk1"])
+    # 쳐다보기·신남 그림이 없으면 서로 대신하고, 둘 다 없으면 쉬기 그림 (걷다 멈춘 모습은 피함)
+    imgs.setdefault("look", has.get("cheer") or has.get("sit") or imgs["walk1"])
+    imgs.setdefault("cheer", has.get("look") or has.get("sit") or imgs["walk1"])
     imgs.setdefault("sit", imgs["walk1"])
-    imgs.setdefault("cheer", imgs["look"])
     return imgs, None
 
 
@@ -2867,7 +2869,7 @@ class Pet:
                 if abs(dx) <= 45 * S:
                     # 도착: 제자리에서 한 번 폴짝 + 하트, 그리고 마우스를 올려다봄
                     self._greeted = True
-                    self.state, self.timer = "look", random.randint(120, 300)
+                    self.state, self.timer = "look", random.randint(60, 90)
                     self.facing = 1 if dx >= 0 else -1
                     if self.jump == 0:
                         self.vy = 4.5
@@ -2907,7 +2909,7 @@ class Pet:
                 self.facing = 1 if goal > self.draw_off else -1
                 self.phase += 0.28
                 self.draw_off += self.facing * step
-        elif self.state == "to_lean" and not near:
+        elif self.state == "to_lean" and (self.conf.get("greet_mouse", True) or not near):
             # 기댈 모서리까지 걸어가기
             dx = self.lean["tx"] - self.x
             step = WALK_SPEED * S * 1.3
@@ -2921,12 +2923,18 @@ class Pet:
                 self.facing = 1 if dx > 0 else -1
                 self.phase += 0.28
                 self.x += self.facing * step
-        elif near:
+        elif near and not self.conf.get("greet_mouse", True):
+            # '반갑게 다가오기'를 끈 경우: 예전처럼 그 자리에서 쳐다보기
             self.state = "look"
             self.facing = 1 if mx >= cx else -1
+        elif self.state == "look":
+            # 반긴 뒤 잠깐(2~3초) 올려다보다가, 쉬러(벽·모퉁이) 감
+            if near:
+                self.facing = 1 if mx >= cx else -1
+            self.timer -= 1
+            if self.timer <= 0 and not self._plan_lean():
+                self.state, self.timer = "walk", random.randint(*self._act()["walk"])
         else:
-            if self.state == "look":
-                self.state, self.timer = "walk", random.randint(120, 360)
             self.timer -= 1
             if self.timer <= 0:
                 a = self._act()
@@ -2935,9 +2943,9 @@ class Pet:
                     self.state, self.timer = "walk", random.randint(*a["walk"])
                     if random.random() < 0.35:
                         self.facing *= -1
-                elif r < a["walk_p"] + a["stand_p"] or not self._plan_lean():
-                    # 그 자리에 가만히 서서 쉬기 (허공에 기대는 대신)
-                    self.state, self.timer = "stand", random.randint(*a["stand"])
+                elif not self._plan_lean():
+                    # 쉬기 = 창에 기대기 또는 화면 끝(모퉁이)에 기대기. '창에 기대기'를 끈 경우에만 제자리 쉬기
+                    self.state, self.timer = "sit", random.randint(90, 240)
             if self.state == "walk" and abs(self.draw_off) > 0.5:
                 step = WALK_SPEED * S
                 self.facing = -1 if self.draw_off > 0 else 1
