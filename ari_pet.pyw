@@ -1,10 +1,12 @@
 # -*- coding: utf-8 -*-
 """
-데스크톱 펫 '아리' — 눈이 달린 작은 주황색 덩어리
+데스크톱 펫 '아리' — 눈이 달린 작은 주황색 덩어리 + Gemini AI 비서
 - 다른 창 위에 항상 떠서 화면 아래(작업표시줄 바로 위)를 따라 걸어다님
 - 마우스가 가까이 오면 마우스를 쳐다봄
-- 클릭하면 폴짝 뛰면서 응원 한마디 (문구는 Claude가 썼어요)
-- 우클릭 메뉴: 응원해 줘 / 웃긴 말 해 줘 / 안부 물어봐 / 이름 바꾸기 / 숨기기 / 종료
+- 클릭하면 폴짝 뛰면서 응원 한마디
+- 우클릭 메뉴:
+  - AI 비서: 아리에게 물어보기 / 매일·매주 알림 규칙 관리 / Gemini API 키 설정 / Google 계정 연동
+  - 기본 기능: 응원해 줘 / 웃긴 말 해 줘 / 안부 물어봐 / 이름 바꾸기 / 이미지 바꾸기 / 숨기기 / 종료
 - 작업표시줄 트레이 아이콘: 숨기기·보이기 / 이름 바꾸기 / 자동 실행 켜고 끄기 / 종료
 - PC를 켤 때 자동 실행 (기본 켜짐)
 
@@ -32,6 +34,33 @@ import json
 import time
 import queue
 import threading
+import datetime
+import re
+import shutil
+import urllib.request
+import webbrowser
+
+try:
+    from google import genai
+    from google.genai import types
+    HAS_GENAI = True
+except Exception:
+    genai = None
+    types = None
+    HAS_GENAI = False
+
+try:
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+    from google_auth_oauthlib.flow import InstalledAppFlow
+    from googleapiclient.discovery import build
+    HAS_GOOGLE_AUTH = True
+except Exception:
+    Request = None
+    Credentials = None
+    InstalledAppFlow = None
+    build = None
+    HAS_GOOGLE_AUTH = False
 
 try:  # 고해상도 모니터에서 흐릿해지지 않도록
     import ctypes
@@ -48,13 +77,20 @@ WALK_SPEED = 1.5              # 걷는 속도
 APP_ID = "AriPet"
 OLD_APP_IDS = ("KongiPet",)   # 예전 버전 자동 실행 등록은 정리
 
+GEMINI_MODEL = "gemini-4-hydrogen"
+GOOGLE_SCOPES = [
+    "https://www.googleapis.com/auth/gmail.readonly",
+    "https://www.googleapis.com/auth/calendar",
+]
+WEEKDAYS_KR = ["월", "화", "수", "목", "금", "토", "일"]
+
 KEY = "#ff00fe"  # 투명 처리용 색 (화면에 안 보이고 클릭도 통과)
 ORANGE, ORANGE_D, LINE = "#FF9A3C", "#E8772A", "#7A3A10"
 SHINE, LEAF, LEAF_D = "#FFD3A1", "#6CC46F", "#2F7A3A"
 BLUSH, MOUTH = "#FF7A7A", "#B23A2A"
 HEART, SPARK = "#FF6B8A", "#FFC23C"
 
-# ===== 대사 (Claude가 쓴 문구) =====
+# ===== 대사 =====
 CHEERS = [
     "오늘도 여기까지 온 거, 진짜 대단해요!",
     "천천히 가도 괜찮아요. 멈추지만 않으면 돼요.",
@@ -176,7 +212,7 @@ def save_conf(conf):
     try:
         os.makedirs(CONF_DIR, exist_ok=True)
         with open(CONF_FILE, "w", encoding="utf-8") as f:
-            json.dump(conf, f, ensure_ascii=False)
+            json.dump(conf, f, ensure_ascii=False, indent=2)
     except Exception:
         pass
 
@@ -342,6 +378,13 @@ class Pet:
         self.parts = []
         self.blink = 0
 
+        self.ai_client = None
+        self.ai_chat = None
+        self._api_win = None
+        self._google_win = None
+        self._rules_win = None
+        self._init_gemini()
+
         self.cv.bind("<Button-1>", lambda e: self.say("cheer"))
         self.cv.bind("<Button-3>", self.popup)
         self.menu = tk.Menu(root, tearoff=0)
@@ -356,12 +399,760 @@ class Pet:
         self.q = queue.Queue()
         self.tray = None
         self.start_tray()
+        self.start_assistant_loop()
         root.protocol("WM_DELETE_WINDOW", self.quit)
 
         if warn:
             self.msg, self.msg_t = warn, 300
         root.geometry(f"{self.W}x{self.H}+{int(self.x)}+{int(self.y)}")
         root.after(30, self.loop)
+        root.after(800, self.check_first_ai_setup)
+
+    # ---------- AI 비서 (Gemini + Google OAuth + 규칙) ----------
+    def _init_gemini(self):
+        if not HAS_GENAI:
+            self.ai_client = None
+            self.ai_chat = None
+            return
+        api_key = self.conf.get("gemini_api_key") or os.environ.get("GEMINI_API_KEY")
+        if not api_key:
+            self.ai_client = None
+            self.ai_chat = None
+            return
+        try:
+            self.ai_client = genai.Client(api_key=api_key)
+            self.ai_chat = self.ai_client.chats.create(
+                model=GEMINI_MODEL,
+                config=types.GenerateContentConfig(
+                    system_instruction=(
+                        f"너는 사용자의 데스크톱 펫 비서 '{self.name}'야. "
+                        "한국어로 2~3문장 이내로 다정하고 간결하게 답해 줘. "
+                        "사용자가 일정 등록을 요청하면 add_calendar_event 도구를 사용해."
+                    ),
+                    tools=[self.add_calendar_event],
+                ),
+            )
+        except Exception:
+            self.ai_client = None
+            self.ai_chat = None
+
+    def check_first_ai_setup(self):
+        if not HAS_GENAI:
+            return
+        has_key = bool(self.conf.get("gemini_api_key") or os.environ.get("GEMINI_API_KEY"))
+        skipped = self.conf.get("ai_setup_skipped", False)
+        if not has_key and not skipped:
+            self.open_api_setup_dialog()
+
+    def open_api_setup_dialog(self):
+        if not HAS_GENAI:
+            self.say_text("google-genai 패키지가 설치되지 않았어요.")
+            return
+        if self._api_win and self._api_win.winfo_exists():
+            self._api_win.lift()
+            self._api_win.focus_force()
+            return
+
+        win = tk.Toplevel(self.root)
+        self._api_win = win
+        win.title(f"{self.name} AI 비서 설정 (1단계)")
+        win.resizable(False, False)
+        win.attributes("-topmost", True)
+
+        frame = tk.Frame(win, padx=18, pady=16)
+        frame.pack(fill="both", expand=True)
+
+        tk.Label(
+            frame,
+            text=f"안녕! {self.name}에게 Gemini AI 두뇌를 연결할 수 있어요.",
+            font=("맑은 고딕", 11, "bold"),
+            anchor="w",
+        ).pack(fill="x", pady=(0, 8))
+
+        guide = (
+            "1. 아래 파란 링크를 눌러 Google 계정으로 로그인하세요.\n"
+            "2. 'API 키 만들기'를 누르고 생성된 키를 복사하세요.\n"
+            "3. 아래 입력칸에 붙여넣고 저장하면 바로 대화할 수 있어요."
+        )
+        tk.Label(
+            frame, text=guide, font=("맑은 고딕", 9), justify="left", anchor="w"
+        ).pack(fill="x", pady=(0, 10))
+
+        url = "https://aistudio.google.com/apikey"
+        link = tk.Label(
+            frame,
+            text="👉 Google AI Studio에서 무료 API 키 발급받기",
+            fg="#1a73e8",
+            cursor="hand2",
+            font=("맑은 고딕", 9, "underline"),
+            anchor="w",
+        )
+        link.pack(fill="x", pady=(0, 12))
+        link.bind("<Button-1>", lambda e: webbrowser.open(url))
+
+        input_row = tk.Frame(frame)
+        input_row.pack(fill="x", pady=(0, 6))
+
+        key_var = tk.StringVar(value=self.conf.get("gemini_api_key", ""))
+        entry = tk.Entry(input_row, textvariable=key_var, show="*", width=36, font=("맑은 고딕", 9))
+        entry.pack(side="left", fill="x", expand=True)
+        entry.focus_set()
+
+        def paste_clipboard():
+            try:
+                text = win.clipboard_get().strip()
+                key_var.set(text)
+            except tk.TclError:
+                pass
+
+        tk.Button(input_row, text="붙여넣기", command=paste_clipboard, padx=8).pack(
+            side="left", padx=(6, 0)
+        )
+
+        show_var = tk.BooleanVar(value=False)
+        tk.Checkbutton(
+            frame,
+            text="입력한 키 보이기",
+            variable=show_var,
+            command=lambda: entry.config(show="" if show_var.get() else "*"),
+            anchor="w",
+        ).pack(fill="x", pady=(0, 10))
+
+        status_lbl = tk.Label(frame, text="", fg="#d93025", font=("맑은 고딕", 8), anchor="w")
+        status_lbl.pack(fill="x", pady=(0, 8))
+
+        btn_row = tk.Frame(frame)
+        btn_row.pack(fill="x")
+
+        save_btn = tk.Button(
+            btn_row,
+            text="저장하고 시작하기",
+            bg="#1a73e8",
+            fg="white",
+            padx=12,
+        )
+
+        def on_skip():
+            self.conf["ai_setup_skipped"] = True
+            save_conf(self.conf)
+            win.destroy()
+
+        def on_save():
+            key = key_var.get().strip()
+            if not key:
+                status_lbl.config(text="API 키를 입력해 주세요.", fg="#d93025")
+                return
+
+            save_btn.config(state="disabled", text="연결 확인 중...")
+            status_lbl.config(text="Gemini API 키가 정상 작동하는지 확인하고 있어요...", fg="#5f6368")
+
+            def verify_worker():
+                try:
+                    test_client = genai.Client(api_key=key)
+                    test_client.models.generate_content(
+                        model=GEMINI_MODEL,
+                        contents="안녕",
+                        config=types.GenerateContentConfig(max_output_tokens=1),
+                    )
+                    ok, err_msg = True, ""
+                except Exception as e:
+                    ok, err_msg = False, str(e)
+
+                def finish():
+                    if not win.winfo_exists():
+                        return
+                    if ok:
+                        self.conf["gemini_api_key"] = key
+                        self.conf["ai_setup_skipped"] = False
+                        save_conf(self.conf)
+                        self._init_gemini()
+                        win.destroy()
+                        self.say_text("Gemini 연결 확인 완료! 우클릭으로 말을 걸어봐!")
+                    else:
+                        save_btn.config(state="normal", text="저장하고 시작하기")
+                        lower = err_msg.lower()
+                        if "api_key_invalid" in lower or "api key not valid" in lower or "400" in lower or "403" in lower:
+                            msg = "유효하지 않은 API 키입니다. 복사한 키를 다시 확인해 주세요."
+                        elif "429" in lower or "quota" in lower or "resource_exhausted" in lower:
+                            msg = "사용량 한도(Quota)에 도달한 키입니다. 잠시 후 다시 시도해 주세요."
+                        else:
+                            msg = f"연결에 실패했어요: {err_msg[:80]}"
+                        status_lbl.config(text=msg, fg="#d93025")
+
+                self.root.after(0, finish)
+
+            threading.Thread(target=verify_worker, daemon=True).start()
+
+        save_btn.config(command=on_save)
+        tk.Button(btn_row, text="나중에 하기", command=on_skip, padx=10).pack(side="left")
+        save_btn.pack(side="right")
+
+        win.update_idletasks()
+        w, h = win.winfo_width(), win.winfo_height()
+        x = (win.winfo_screenwidth() - w) // 2
+        y = (win.winfo_screenheight() - h) // 2
+        win.geometry(f"+{x}+{y}")
+
+    def ask_ai(self):
+        if self.hidden:
+            self.show()
+        if not HAS_GENAI:
+            self.say_text("google-genai 패키지가 필요해요.")
+            return
+        if self.ai_chat is None:
+            self.open_api_setup_dialog()
+            return
+
+        prompt = simpledialog.askstring(
+            f"{self.name}에게 물어보기",
+            "무엇을 도와드릴까요? (질문, 일정 등록 등)",
+            parent=self.root,
+        )
+        if not prompt or not prompt.strip():
+            return
+
+        self.say_text("생각 중이야...")
+
+        def worker():
+            try:
+                now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M (%A)")
+                res = self.ai_chat.send_message(f"[현재 시각: {now_str}]\n{prompt.strip()}")
+                reply = (res.text or "응답이 비어 있어요.").strip()
+            except Exception as e:
+                reply = f"오류가 났어: {e}"
+            if len(reply) > 120:
+                self.root.after(0, lambda r=reply: self.show_notice_card(f"{self.name}의 답변", r))
+            else:
+                self.root.after(0, lambda r=reply: self.say_text(r))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def show_notice_card(self, title, body):
+        self.say_text(title)
+        card = tk.Toplevel(self.root)
+        card.title(title)
+        card.attributes("-topmost", True)
+        card.resizable(False, False)
+
+        frame = tk.Frame(card, bg="#ffffff", padx=14, pady=12, bd=1, relief="solid")
+        frame.pack(fill="both", expand=True)
+
+        tk.Label(frame, text=f"🔔 {title}", font=("맑은 고딕", 10, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        tk.Label(
+            frame, text=body, font=("맑은 고딕", 9), bg="#ffffff",
+            justify="left", wraplength=300, anchor="w"
+        ).pack(fill="x", pady=(6, 10))
+        tk.Button(frame, text="확인", command=card.destroy, padx=10).pack(anchor="e")
+
+        card.update_idletasks()
+        sw, sh = card.winfo_screenwidth(), card.winfo_screenheight()
+        w, h = card.winfo_width(), card.winfo_height()
+        card.geometry(f"+{sw - w - 24}+{sh - h - 60}")
+
+    # ---------- Google 계정 연동 (Gmail / Calendar) ----------
+    def _find_credentials_path(self):
+        p1 = os.path.join(CONF_DIR, "credentials.json")
+        if os.path.exists(p1):
+            return p1
+        p2 = os.path.join(app_dir(), "credentials.json")
+        if os.path.exists(p2):
+            return p2
+        return None
+
+    def get_google_creds(self, interactive=False):
+        if not HAS_GOOGLE_AUTH:
+            return None
+        token_path = os.path.join(CONF_DIR, "google_token.json")
+        cred_path = self._find_credentials_path()
+        creds = None
+
+        if os.path.exists(token_path):
+            try:
+                creds = Credentials.from_authorized_user_file(token_path, GOOGLE_SCOPES)
+            except Exception:
+                creds = None
+
+        if creds and creds.expired and creds.refresh_token:
+            try:
+                creds.refresh(Request())
+                os.makedirs(CONF_DIR, exist_ok=True)
+                with open(token_path, "w", encoding="utf-8") as f:
+                    f.write(creds.to_json())
+            except Exception:
+                creds = None
+
+        if not creds or not creds.valid:
+            if not interactive or not cred_path:
+                return None
+            flow = InstalledAppFlow.from_client_secrets_file(cred_path, GOOGLE_SCOPES)
+            creds = flow.run_local_server(port=0)
+            os.makedirs(CONF_DIR, exist_ok=True)
+            with open(token_path, "w", encoding="utf-8") as f:
+                f.write(creds.to_json())
+
+        return creds
+
+    def login_google_async(self):
+        self.say_text("브라우저에서 Google 로그인을 진행해 줘!")
+
+        def worker():
+            try:
+                creds = self.get_google_creds(interactive=True)
+                ok = creds is not None
+            except Exception:
+                ok = False
+            if ok:
+                self.root.after(0, lambda: self.say_text("Google 계정 연결 완료!"))
+            else:
+                self.root.after(0, lambda: self.say_text("Google 로그인에 실패했어."))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def open_google_setup_dialog(self):
+        if not HAS_GOOGLE_AUTH:
+            self.say_text("Google 연동 패키지가 설치되지 않았어요.")
+            return
+        if self._google_win and self._google_win.winfo_exists():
+            self._google_win.lift()
+            self._google_win.focus_force()
+            return
+
+        win = tk.Toplevel(self.root)
+        self._google_win = win
+        win.title(f"{self.name} - Google 계정 연동 (2단계)")
+        win.resizable(False, False)
+        win.attributes("-topmost", True)
+
+        frame = tk.Frame(win, padx=18, pady=16)
+        frame.pack(fill="both", expand=True)
+
+        tk.Label(
+            frame,
+            text="Gmail 요약 · 캘린더 알림을 위한 Google 연동",
+            font=("맑은 고딕", 11, "bold"),
+            anchor="w",
+        ).pack(fill="x", pady=(0, 8))
+
+        why_text = (
+            "Gemini API 키만으로는 개인 이메일과 일정에 접근할 수 없어,\n"
+            "Google 로그인용 앱 인증 파일(credentials.json)이 1회 필요합니다.\n"
+            "(개발자가 1번만 등록해 배포하면 친구는 로그인 버튼만 누르면 됩니다.)"
+        )
+        tk.Label(
+            frame, text=why_text, font=("맑은 고딕", 9),
+            justify="left", fg="#3c4043", anchor="w"
+        ).pack(fill="x", pady=(0, 10))
+
+        console_url = "https://console.cloud.google.com/apis/credentials"
+        link = tk.Label(
+            frame,
+            text="👉 Google Cloud Console 열기 (Gmail · Calendar API 켜고 데스크톱 OAuth JSON 받기)",
+            fg="#1a73e8",
+            cursor="hand2",
+            font=("맑은 고딕", 9, "underline"),
+            anchor="w",
+        )
+        link.pack(fill="x", pady=(0, 12))
+        link.bind("<Button-1>", lambda e: webbrowser.open(console_url))
+
+        cred_dest = os.path.join(CONF_DIR, "credentials.json")
+        status_lbl = tk.Label(frame, font=("맑은 고딕", 9), anchor="w")
+        status_lbl.pack(fill="x", pady=(0, 10))
+
+        login_btn = tk.Button(
+            frame,
+            text="Google 계정으로 로그인",
+            bg="#1a73e8",
+            fg="white",
+            padx=12,
+        )
+
+        def refresh_status():
+            if self._find_credentials_path():
+                status_lbl.config(text="✅ 앱 인증 파일(credentials.json) 준비 완료!", fg="#188038")
+                login_btn.config(state="normal")
+            else:
+                status_lbl.config(text="⚠️ 아직 credentials.json 파일이 없습니다.", fg="#d93025")
+                login_btn.config(state="disabled")
+
+        def pick_credentials():
+            path = filedialog.askopenfilename(
+                title="credentials.json 파일 선택",
+                filetypes=[("JSON 파일", "*.json")],
+                parent=win,
+            )
+            if not path:
+                return
+            os.makedirs(CONF_DIR, exist_ok=True)
+            shutil.copy2(path, cred_dest)
+            refresh_status()
+
+        def do_login():
+            win.destroy()
+            self.login_google_async()
+
+        login_btn.config(command=do_login)
+
+        btn_row = tk.Frame(frame)
+        btn_row.pack(fill="x")
+        tk.Button(btn_row, text="credentials.json 불러오기", command=pick_credentials, padx=10).pack(side="left")
+        login_btn.pack(side="right")
+
+        refresh_status()
+
+        win.update_idletasks()
+        w, h = win.winfo_width(), win.winfo_height()
+        x = (win.winfo_screenwidth() - w) // 2
+        y = (win.winfo_screenheight() - h) // 2
+        win.geometry(f"+{x}+{y}")
+
+    def _summarize_email(self, sender, subject, body):
+        prompt = (
+            f"발신자: {sender}\n"
+            f"제목: {subject}\n"
+            f"내용:\n{body}\n\n"
+            "위 이메일의 핵심 용건과 내가 해야 할 행동(답장/확인 등)을 한국어로 2~3줄로 아주 간결하게 요약해 줘."
+        )
+        res = self.ai_client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=prompt,
+        )
+        return f"보낸사람: {sender}\n\n{(res.text or '').strip()}"
+
+    def check_gmail_api(self):
+        creds = self.get_google_creds(interactive=False)
+        if not creds or not self.ai_client:
+            return
+        try:
+            gmail = build("gmail", "v1", credentials=creds)
+            res = gmail.users().messages().list(userId="me", q="is:unread in:inbox", maxResults=5).execute()
+            messages = res.get("messages", [])
+            if not messages:
+                return
+
+            # 최초 실행 시 기존 안 읽은 메일은 기준점으로 기록만 하고 알림 생략
+            if "seen_gmail_ids" not in self.conf:
+                self.conf["seen_gmail_ids"] = [m["id"] for m in messages]
+                save_conf(self.conf)
+                return
+
+            seen_ids = set(self.conf.get("seen_gmail_ids", []))
+            new_msgs = [m for m in messages if m["id"] not in seen_ids]
+            if not new_msgs:
+                return
+
+            for m in new_msgs[:3]:
+                detail = gmail.users().messages().get(userId="me", id=m["id"], format="full").execute()
+                headers = {h["name"]: h["value"] for h in detail["payload"].get("headers", [])}
+                subject = headers.get("Subject", "(제목 없음)")
+                sender = headers.get("From", "")
+                snippet = detail.get("snippet", "")
+
+                summary = self._summarize_email(sender, subject, snippet)
+                self.root.after(0, lambda t=f"새 메일: {subject[:20]}", s=summary: self.show_notice_card(t, s))
+                seen_ids.add(m["id"])
+
+            self.conf["seen_gmail_ids"] = list(seen_ids)[-50:]
+            save_conf(self.conf)
+        except Exception as e:
+            print("Gmail API 오류:", e)
+
+    def check_calendar_upcoming(self):
+        creds = self.get_google_creds(interactive=False)
+        if not creds:
+            return
+        try:
+            cal = build("calendar", "v3", credentials=creds)
+            now = datetime.datetime.now(datetime.timezone.utc)
+            end = now + datetime.timedelta(minutes=12)
+            events = (
+                cal.events()
+                .list(
+                    calendarId="primary",
+                    timeMin=now.isoformat(),
+                    timeMax=end.isoformat(),
+                    singleEvents=True,
+                    orderBy="startTime",
+                )
+                .execute()
+                .get("items", [])
+            )
+
+            alerted = set(self.conf.get("alerted_event_ids", []))
+            for ev in events:
+                ev_id = ev["id"]
+                if ev_id in alerted:
+                    continue
+                start_str = ev["start"].get("dateTime")
+                if not start_str:
+                    continue
+                start_dt = datetime.datetime.fromisoformat(start_str)
+                diff_min = int((start_dt - datetime.datetime.now(start_dt.tzinfo)).total_seconds() // 60)
+                if 0 <= diff_min <= 10:
+                    title = ev.get("summary", "일정")
+                    msg = f"'{title}' 시작 {diff_min}분 전이에요!\n시간: {start_dt.strftime('%H:%M')}"
+                    self.root.after(0, lambda t=f"회의 알림: {title}", b=msg: self.show_notice_card(t, b))
+                    alerted.add(ev_id)
+
+            self.conf["alerted_event_ids"] = list(alerted)[-100:]
+            save_conf(self.conf)
+        except Exception as e:
+            print("캘린더 조회 오류:", e)
+
+    def add_calendar_event(self, title: str, start_iso: str, end_iso: str, description: str = "") -> str:
+        """구글 캘린더에 새 일정을 등록합니다. start_iso/end_iso 예: '2026-12-07T15:00:00+09:00'"""
+        creds = self.get_google_creds(interactive=False)
+        if not creds:
+            return "Google 계정이 로그인되어 있지 않습니다. 메뉴에서 Google 계정 연동을 먼저 진행해 주세요."
+        try:
+            cal = build("calendar", "v3", credentials=creds)
+            body = {
+                "summary": title,
+                "description": description,
+                "start": {"dateTime": start_iso, "timeZone": "Asia/Seoul"},
+                "end": {"dateTime": end_iso, "timeZone": "Asia/Seoul"},
+            }
+            created = cal.events().insert(calendarId="primary", body=body).execute()
+            return f"'{created.get('summary')}' 일정을 캘린더에 등록했습니다."
+        except Exception as e:
+            return f"캘린더 등록 중 오류가 발생했습니다: {e}"
+
+    # ---------- 매일/매주 조건부 실행 규칙 ----------
+    def open_rules_dialog(self):
+        if self._rules_win and self._rules_win.winfo_exists():
+            self._rules_win.lift()
+            self._rules_win.focus_force()
+            return
+
+        win = tk.Toplevel(self.root)
+        self._rules_win = win
+        win.title(f"{self.name} - 매일/매주 조건부 알림 규칙 (3단계)")
+        win.resizable(False, False)
+        win.attributes("-topmost", True)
+
+        frame = tk.Frame(win, padx=16, pady=14)
+        frame.pack(fill="both", expand=True)
+
+        tk.Label(frame, text="등록된 자동 실행 규칙", font=("맑은 고딕", 10, "bold"), anchor="w").pack(fill="x")
+
+        listbox = tk.Listbox(frame, width=56, height=6, font=("맑은 고딕", 9))
+        listbox.pack(fill="x", pady=(4, 6))
+
+        def refresh_list():
+            listbox.delete(0, "end")
+            for r in self.conf.get("auto_rules", []):
+                state = "ON" if r.get("enabled", True) else "OFF"
+                when = f"매일 {r['time']}" if r["cadence"] == "daily" else f"매주 {WEEKDAYS_KR[r['weekday']]} {r['time']}"
+                listbox.insert("end", f"[{state}] {when} | {r['name']}")
+
+        ctrl_row = tk.Frame(frame)
+        ctrl_row.pack(fill="x", pady=(0, 12))
+
+        def toggle_rule():
+            sel = listbox.curselection()
+            if not sel:
+                return
+            idx = sel[0]
+            rules = self.conf.get("auto_rules", [])
+            rules[idx]["enabled"] = not rules[idx].get("enabled", True)
+            save_conf(self.conf)
+            refresh_list()
+
+        def delete_rule():
+            sel = listbox.curselection()
+            if not sel:
+                return
+            rules = self.conf.get("auto_rules", [])
+            rules.pop(sel[0])
+            save_conf(self.conf)
+            refresh_list()
+
+        def test_rule():
+            sel = listbox.curselection()
+            if not sel:
+                return
+            rule = self.conf["auto_rules"][sel[0]]
+            self.say_text(f"'{rule['name']}' 테스트 중...")
+            threading.Thread(target=self.execute_auto_rule, args=(rule, True), daemon=True).start()
+
+        tk.Button(ctrl_row, text="켜기/끄기", command=toggle_rule, padx=8).pack(side="left")
+        tk.Button(ctrl_row, text="삭제", command=delete_rule, padx=8).pack(side="left", padx=6)
+        tk.Button(ctrl_row, text="지금 테스트 실행", command=test_rule, padx=8).pack(side="right")
+
+        tk.Label(frame, text="새 규칙 추가", font=("맑은 고딕", 10, "bold"), anchor="w").pack(fill="x", pady=(4, 4))
+
+        name_var = tk.StringVar()
+        cadence_var = tk.StringVar(value="daily")
+        weekday_var = tk.StringVar(value="월")
+        time_var = tk.StringVar(value="09:00")
+        source_var = tk.StringVar(value="gmail_and_calendar")
+        url_var = tk.StringVar()
+        cond_var = tk.StringVar(value="긴급한 메일이나 오늘 중요 일정이 있을 때만 알려줘")
+
+        tk.Label(frame, text="규칙 이름", font=("맑은 고딕", 9), anchor="w").pack(fill="x")
+        tk.Entry(frame, textvariable=name_var).pack(fill="x", pady=(0, 6))
+
+        when_row = tk.Frame(frame)
+        when_row.pack(fill="x", pady=(0, 6))
+        tk.Radiobutton(when_row, text="매일", variable=cadence_var, value="daily").pack(side="left")
+        tk.Radiobutton(when_row, text="매주", variable=cadence_var, value="weekly").pack(side="left")
+        tk.OptionMenu(when_row, weekday_var, *WEEKDAYS_KR).pack(side="left", padx=4)
+        tk.Label(when_row, text="시각(HH:MM):").pack(side="left", padx=(8, 2))
+        tk.Entry(when_row, textvariable=time_var, width=7).pack(side="left")
+
+        src_row = tk.Frame(frame)
+        src_row.pack(fill="x", pady=(0, 6))
+        tk.Label(src_row, text="정보 출처:", font=("맑은 고딕", 9)).pack(side="left")
+        for label_t, val in [("Gmail+캘린더", "gmail_and_calendar"), ("Gmail만", "gmail"), ("캘린더만", "calendar"), ("웹URL", "url")]:
+            tk.Radiobutton(src_row, text=label_t, variable=source_var, value=val).pack(side="left")
+
+        tk.Label(frame, text="웹 URL (출처가 웹URL일 때만 입력)", font=("맑은 고딕", 8), fg="#5f6368", anchor="w").pack(fill="x")
+        tk.Entry(frame, textvariable=url_var).pack(fill="x", pady=(0, 6))
+
+        tk.Label(frame, text="알림 조건 (Gemini가 이 조건에 맞을 때만 알림을 띄웁니다)", font=("맑은 고딕", 9), anchor="w").pack(fill="x")
+        tk.Entry(frame, textvariable=cond_var).pack(fill="x", pady=(0, 10))
+
+        def add_rule():
+            name = name_var.get().strip()
+            hhmm = time_var.get().strip()
+            cond = cond_var.get().strip()
+            if not (name and hhmm and cond):
+                return
+            rules = self.conf.setdefault("auto_rules", [])
+            rules.append({
+                "id": str(int(time.time() * 1000)),
+                "name": name,
+                "cadence": cadence_var.get(),
+                "weekday": WEEKDAYS_KR.index(weekday_var.get()),
+                "time": hhmm,
+                "source": source_var.get(),
+                "url": url_var.get().strip(),
+                "condition": cond,
+                "enabled": True,
+            })
+            save_conf(self.conf)
+            name_var.set("")
+            refresh_list()
+
+        tk.Button(frame, text="규칙 추가", command=add_rule, bg="#1a73e8", fg="white", padx=12).pack(anchor="e")
+        refresh_list()
+
+    def evaluate_with_gemini(self, task_name, raw_data, condition_rule):
+        if not self.ai_client:
+            return None
+        prompt = (
+            f"작업명: {task_name}\n"
+            f"알림 조건: {condition_rule}\n"
+            f"수집된 데이터:\n{raw_data}\n\n"
+            "위 데이터가 알림 조건에 맞는지 판단하고, 조건에 맞으면 한국어로 2~3줄 핵심 요약을 작성해.\n"
+            '반드시 JSON으로만 답해: {"notify": true 또는 false, "title": "짧은 제목", "summary": "요약 내용"}'
+        )
+        res = self.ai_client.models.generate_content(
+            model=GEMINI_MODEL,
+            contents=prompt,
+            config=types.GenerateContentConfig(response_mime_type="application/json"),
+        )
+        return json.loads(res.text)
+
+    def _collect_rule_data(self, rule):
+        src = rule.get("source", "gmail_and_calendar")
+        chunks = []
+
+        if src in ("gmail", "gmail_and_calendar"):
+            creds = self.get_google_creds(interactive=False)
+            if creds:
+                gmail = build("gmail", "v1", credentials=creds)
+                res = gmail.users().messages().list(userId="me", q="is:unread", maxResults=5).execute()
+                for m in res.get("messages", []):
+                    d = gmail.users().messages().get(
+                        userId="me", id=m["id"], format="metadata",
+                        metadataHeaders=["From", "Subject"],
+                    ).execute()
+                    hdrs = {h["name"]: h["value"] for h in d["payload"].get("headers", [])}
+                    chunks.append(
+                        f"[메일] 보낸이:{hdrs.get('From', '')} / 제목:{hdrs.get('Subject', '')} / 요약:{d.get('snippet', '')}"
+                    )
+
+        if src in ("calendar", "gmail_and_calendar"):
+            creds = self.get_google_creds(interactive=False)
+            if creds:
+                cal = build("calendar", "v3", credentials=creds)
+                now = datetime.datetime.now(datetime.timezone.utc)
+                end = now + datetime.timedelta(days=1)
+                evs = (
+                    cal.events()
+                    .list(
+                        calendarId="primary",
+                        timeMin=now.isoformat(),
+                        timeMax=end.isoformat(),
+                        singleEvents=True,
+                        orderBy="startTime",
+                        maxResults=10,
+                    )
+                    .execute()
+                    .get("items", [])
+                )
+                for ev in evs:
+                    st = ev["start"].get("dateTime") or ev["start"].get("date")
+                    chunks.append(f"[일정] {st} - {ev.get('summary', '제목 없음')}")
+
+        if src == "url" and rule.get("url"):
+            req = urllib.request.Request(rule["url"], headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                clean = re.sub(r"<[^>]+>", " ", raw)
+                chunks.append(re.sub(r"\s+", " ", clean)[:3000])
+
+        return "\n".join(chunks) if chunks else "수집된 데이터가 없습니다."
+
+    def execute_auto_rule(self, rule, is_test=False):
+        try:
+            if not self.ai_client:
+                if is_test:
+                    self.root.after(0, lambda: self.say_text("먼저 Gemini API 키를 설정해 주세요."))
+                return
+            raw_data = self._collect_rule_data(rule)
+            result = self.evaluate_with_gemini(rule["name"], raw_data, rule["condition"])
+            if not result:
+                return
+            if result.get("notify"):
+                self.root.after(0, lambda r=result: self.show_notice_card(r["title"], r["summary"]))
+            elif is_test:
+                self.root.after(0, lambda: self.say_text(f"'{rule['name']}': 조건에 해당 없음"))
+        except Exception as e:
+            if is_test:
+                self.root.after(0, lambda err=e: self.say_text(f"규칙 실행 오류: {err}"))
+
+    def start_assistant_loop(self):
+        def loop_worker():
+            last_run = {}
+            tick = 0
+            while self.alive:
+                now = datetime.datetime.now()
+                today_str = now.strftime("%Y-%m-%d")
+                hhmm = now.strftime("%H:%M")
+
+                if tick % 2 == 0:
+                    self.check_gmail_api()
+                    self.check_calendar_upcoming()
+
+                for rule in list(self.conf.get("auto_rules", [])):
+                    if not rule.get("enabled", True):
+                        continue
+                    if rule.get("time") != hhmm:
+                        continue
+                    if rule.get("cadence") == "weekly" and rule.get("weekday") != now.weekday():
+                        continue
+                    if last_run.get(rule["id"]) == today_str:
+                        continue
+
+                    last_run[rule["id"]] = today_str
+                    threading.Thread(target=self.execute_auto_rule, args=(rule,), daemon=True).start()
+
+                tick += 1
+                time.sleep(30)
+
+        threading.Thread(target=loop_worker, daemon=True).start()
 
     # ---------- 이미지 ----------
     def load_pet_images(self):
@@ -445,10 +1236,17 @@ class Pet:
     def build_menu(self):
         m = self.menu
         m.delete(0, "end")
+        m.add_command(label="아리에게 물어보기 (AI)", command=self.ask_ai)
+        m.add_command(label="매일/매주 알림 규칙 관리", command=self.open_rules_dialog)
+        m.add_separator()
         m.add_command(label="응원해 줘", command=lambda: self.say("cheer"))
         m.add_command(label="웃긴 말 해 줘", command=lambda: self.say("joke"))
         m.add_command(label="안부 물어봐", command=lambda: self.say("checkin"))
         m.add_separator()
+        ai_m = tk.Menu(m, tearoff=0)
+        ai_m.add_command(label="1단계: Gemini API 키 설정", command=self.open_api_setup_dialog)
+        ai_m.add_command(label="2단계: Google 계정 연동 (Gmail/캘린더)", command=self.open_google_setup_dialog)
+        m.add_cascade(label="AI 비서 설정", menu=ai_m)
         m.add_command(label="이름 바꾸기", command=self.rename)
         im = tk.Menu(m, tearoff=0)
         for slot, label in SLOTS:
@@ -530,6 +1328,7 @@ class Pet:
         menu = pystray.Menu(
             M(lambda item: f"{self.name} 보이기" if self.hidden else f"{self.name} 숨기기",
               post(self.toggle_hidden), default=True),
+            M("아리에게 물어보기 (AI)", post(self.ask_ai)),
             M("응원해 줘", post(lambda: self.say("cheer"))),
             M("이름 바꾸기", post(self.rename)),
             M("이미지 바꾸기", pystray.Menu(
@@ -705,23 +1504,20 @@ class Pet:
         lw = 2.2 * S
         happy, perk = st == "cheer", st in ("look", "cheer")
 
-        # 말랑한 몸 크기 (걸을 때 출렁, 착지 때 납작, 쉴 때 숨쉬기)
         wob = math.sin(self.phase * 2) * 0.05 if st == "walk" else 0
         breathe = math.sin(self.t * 0.08) * 0.025 if st == "sit" else 0
         sx = 1 + wob + self.squash * 0.7 - breathe
         sy = 1 - wob - self.squash + breathe
-        if self.jump > 0:                  # 공중에선 살짝 길쭉
+        if self.jump > 0:
             sx, sy = sx * 0.95, sy * 1.06
         lift = abs(math.sin(self.phase)) * 3 if st == "walk" else 0
         rx, ry = 34 * sx, 30 * sy
         cy = -4 - ry - lift
 
-        # 발 (몸 뒤에 먼저)
         for fx, off in ((-13, 0), (12, math.pi)):
             fl = max(0, math.sin(self.phase + off)) * 4 if st == "walk" else 0
             self.oval(fx - 8, -8 - fl, fx + 8, 0 - fl, fill=ORANGE_D, outline=LINE, width=lw)
 
-        # 몸 (아래쪽이 살짝 평평한 덩어리)
         body = []
         for i in range(24):
             a = 2 * math.pi * i / 24
@@ -733,7 +1529,6 @@ class Pet:
         self.poly(body, fill=ORANGE, outline=LINE, width=lw, smooth=True)
         self.oval(-24 * sx, cy - ry * 0.75, -11 * sx, cy - ry * 0.38, fill=SHINE, outline="")
 
-        # 머리 위 새싹 (기분에 따라 살랑살랑)
         top = cy - ry + 1
         sway = math.sin(self.wag) * (4 if perk else 2)
         self.line([-2, top, -1 + sway * 0.4, top - 7], fill=LEAF_D, width=2.5 * S, smooth=True)
@@ -741,7 +1536,6 @@ class Pet:
         self.poly([lx, ly, lx + 6 + sway, ly - 9, lx + 15 + sway, ly - 7, lx + 8, ly - 1],
                   fill=LEAF, outline=LEAF_D, width=lw * 0.8, smooth=True)
 
-        # 눈 (마우스를 따라감)
         ey = cy - 4 * sy
         eyes = (3 * sx, 20 * sx)
         for ex in eyes:
@@ -768,7 +1562,6 @@ class Pet:
             self.oval(px - 4.3, py - 4.8, px + 4.3, py + 4.8, fill="#1E1410", outline="")
             self.oval(px - 1, py - 3.6, px + 1.6, py - 1, fill="white", outline="")
 
-        # 볼터치와 입
         mx0 = (eyes[0] + eyes[1]) / 2
         if perk or st == "sit":
             self.oval(eyes[0] - 13, ey + 8, eyes[0] - 4, ey + 13, fill=BLUSH, outline="")
@@ -781,13 +1574,11 @@ class Pet:
 
     def draw_extras(self, hx):
         cv, S, lw = self.cv, self.S, 2 * self.S
-        # 하트·반짝이
         for px, py, ph, life, ch, col in self.parts:
             size = -int((12 + min(life, 20) * 0.3) * S)
             cv.create_text(self.cx + (px + math.sin(ph) * 5) * S, self.gy - py * S,
                            text=ch, fill=col, font=("Segoe UI Symbol", size))
 
-        # 말풍선
         if self.msg and self.msg_t > 0:
             bx, pad = self.W / 2, 11 * S
             bottom = self.gy - (self.head_top + 30) * S
