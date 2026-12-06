@@ -326,9 +326,9 @@ def work_area(root):
     return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight() - 48
 
 
-def list_lean_edges(work, pet_h):
+def list_lean_edges(work, pet_h, hand_h=None):
     """스누피가 기댈 수 있는 창 모서리 목록 [(x좌표, 창 핸들), ...]
-    아래쪽(스누피가 걷는 높이)까지 내려와 있고, 그 모서리가 실제로 보이는 창만 고름"""
+    창의 세로 모서리가 스누피 손 높이를 지나가고, 그 부분이 실제로 보이는 창만 고름"""
     try:
         import ctypes
         from ctypes import wintypes
@@ -337,7 +337,8 @@ def list_lean_edges(work, pet_h):
         return []
     L, T, R, B = work
     own_pid = os.getpid()
-    probe_y = int(B - pet_h * 0.5)
+    hand_y = int(B - (hand_h if hand_h else pet_h * 0.5))   # 화면에서 손이 닿는 높이
+    probe_y = hand_y
     edges = []
 
     def root_at(x, y):
@@ -362,9 +363,9 @@ def list_lean_edges(work, pet_h):
             if dwm.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(rc), ctypes.sizeof(rc)) != 0:
                 user32.GetWindowRect(hwnd, ctypes.byref(rc))
             l, t, r, b = rc.left, rc.top, rc.right, rc.bottom
-            if r - l < 200 or b - t < 150:
+            if r - l < 150 or b - t < 80:
                 return True
-            if b < B - 6 or t > B - pet_h:                  # 스누피 높이까지 내려온 창만
+            if t > hand_y - 8 or b < hand_y + 8:            # 손 높이에 모서리가 걸쳐 있는 창만
                 return True
             for x, inside in ((l, l + 3), (r, r - 3)):
                 if L + 4 < x < R - 4 and root_at(inside, probe_y) in (hwnd, 0):
@@ -455,10 +456,14 @@ def load_images(S, faces_right=True):
             right = flat if faces_right else ImageOps.mirror(flat)
             rmask = mask if faces_right else ImageOps.mirror(mask)
             bb = rmask.getbbox() or (0, 0, w, h)
+            # 등 쪽(왼쪽) 끝에서 가장 튀어나온 부분(예: 뻗은 팔)의 높이 = 창에 닿는 높이
+            col = rmask.crop((bb[0], 0, min(bb[0] + 3, w), h)).getbbox()
+            hand = h - (col[1] + col[3]) / 2 if col else h / 2
             imgs[name] = {1: ImageTk.PhotoImage(right),
                           -1: ImageTk.PhotoImage(ImageOps.mirror(right)), "w": w, "h": h,
                           "back": w / 2 - bb[0],      # 오른쪽을 볼 때 몸 중심에서 등(왼쪽 끝)까지 거리(px)
-                          "front": bb[2] - w / 2}
+                          "front": bb[2] - w / 2,
+                          "hand": hand}               # 바닥에서 창에 닿는 지점까지 높이(px)
     except Exception as e:
         return None, f"이미지를 읽지 못했어요: {e}"
     first = next(iter(imgs.values()))
@@ -1079,6 +1084,34 @@ class Pet:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    # ---------- 화면 크기 변화 대응 ----------
+    def _refresh_screen(self, force=False):
+        """해상도·배율·모니터·작업표시줄이 바뀌었으면 걷는 바닥과 위치를 다시 맞춤"""
+        try:
+            area = work_area(self.root)
+        except Exception:
+            return
+        if not force and area == (self.L, self.T, self.R, self.B):
+            return
+        self.L, self.T, self.R, self.B = area
+        self.y = self.B - self.H
+        if self.state in ("lean", "to_lean", "lean_slide"):
+            self.state, self.timer = "walk", random.randint(120, 300)
+        self.x = min(max(self.x, self.L), max(self.L, self.R - self.W))
+        self.root.geometry(f"+{int(self.x)}+{int(self.y)}")
+
+    def bring_back(self):
+        """스누피가 안 보일 때: 화면 가운데 바닥으로 데려오기"""
+        if self.hidden:
+            self.show()
+        self._refresh_screen(force=True)
+        self.draw_off = 0.0
+        self.x = self.L + (self.R - self.L - self.W) / 2
+        self.state, self.timer = "walk", random.randint(150, 300)
+        self.root.geometry(f"+{int(self.x)}+{int(self.y)}")
+        self.root.attributes("-topmost", True)
+        self.say_text("저 여기 있어요!")
+
     # ---------- 쉬기: 열린 창 모서리에 기대기 ----------
     LEAN_FRAMES = 900    # 약 30초 (한 프레임 33ms)
 
@@ -1088,18 +1121,55 @@ class Pet:
             return self.imgs.get("sit", self.imgs["walk1"]).get("back", self.half_w * self.S)
         return 34 * self.S
 
+    LEAN_OVERLAP_DEFAULT = 8    # 기본: 팔이 창 모서리 안쪽으로 8px 걸침
+
+    def _lean_overlap(self):
+        """팔이 창 모서리를 넘어 걸치는 정도 (화면 px, 배율 반영)"""
+        try:
+            v = int(self.conf.get("lean_overlap", self.LEAN_OVERLAP_DEFAULT))
+        except (TypeError, ValueError):
+            v = self.LEAN_OVERLAP_DEFAULT
+        return max(0, min(v, 60)) * self.S
+
+    def change_lean_overlap(self):
+        v = self._ask_text("팔 걸치는 정도",
+                           "창 모서리에 팔이 얼마나 걸칠지 픽셀로 입력하세요 (0 = 딱 닿기, 기본 8, 최대 60):",
+                           str(self.conf.get("lean_overlap", self.LEAN_OVERLAP_DEFAULT)))
+        if v is None:
+            return
+        try:
+            n = max(0, min(int(v.strip()), 60))
+        except ValueError:
+            self.say_text("숫자로 입력해 주세요!")
+            return
+        self.conf["lean_overlap"] = n
+        save_conf(self.conf)
+        self.build_menu()
+        if self.state == "lean":
+            self.state, self.timer = "walk", random.randint(30, 60)   # 다음에 기댈 때부터 바로 반영
+        self.say_text(f"이제 팔을 {n}px 걸칠게요!")
+
+    def _hand_height(self):
+        """바닥(작업표시줄 위)에서 창에 닿는 지점까지 높이(화면 px)"""
+        S = self.S
+        if self.imgs:
+            im = self.imgs.get("sit", self.imgs["walk1"])
+            return 8 * S + im.get("hand", im["h"] / 2)
+        return 8 * S + 36 * S
+
     def _plan_lean(self):
         """가까운 창 모서리를 골라 기대러 가기. 못 찾으면 False"""
         if not self.conf.get("lean_windows", True):
             return False
         pet_h = (self.head_top + 10) * self.S
-        edges = list_lean_edges((self.L, self.T, self.R, self.B), pet_h)
+        edges = list_lean_edges((self.L, self.T, self.R, self.B), pet_h, self._hand_height())
         center = self.x + self.W / 2
         back = self._back_extent()
+        ov = self._lean_overlap()           # 팔이 창 안으로 걸치는 정도(px)
         options = []
         for ex, hwnd in edges:
             for side in (-1, 1):            # -1: 모서리 왼쪽에 섬(왼쪽을 봄), 1: 모서리 오른쪽에 섬(오른쪽을 봄)
-                tc = ex - back + 1 if side == -1 else ex + back - 1
+                tc = ex - back + ov if side == -1 else ex + back - ov
                 tx = tc - self.W / 2
                 if self.L <= tx <= self.R - self.W:
                     options.append((abs(tc - center), ex, hwnd, side, tx))
@@ -1129,7 +1199,8 @@ class Pet:
         if info.get("screen"):
             return True     # 화면 끝은 항상 그대로
         pet_h = (self.head_top + 10) * self.S
-        return any(abs(x - info["x"]) <= 4 for x, _ in list_lean_edges((self.L, self.T, self.R, self.B), pet_h))
+        return any(abs(x - info["x"]) <= 4
+                   for x, _ in list_lean_edges((self.L, self.T, self.R, self.B), pet_h, self._hand_height()))
 
     def toggle_lean(self):
         self.conf["lean_windows"] = not self.conf.get("lean_windows", True)
@@ -2578,6 +2649,8 @@ class Pet:
         m.add_cascade(label="이미지 바꾸기", menu=im)
         self.lean_var = tk.BooleanVar(value=self.conf.get("lean_windows", True))
         m.add_checkbutton(label="쉴 때 창에 기대기 (약 30초)", variable=self.lean_var, command=self.toggle_lean)
+        m.add_command(label=f"팔 걸치는 정도 조절... (지금 {self.conf.get('lean_overlap', self.LEAN_OVERLAP_DEFAULT)}px)",
+                      command=self.change_lean_overlap)
         m.add_command(label="숨기기 (트레이 아이콘으로 다시 보기)", command=self.hide)
         m.add_command(label=f"잘 가, {call_name(self.name)} (종료)", command=self.quit)
 
@@ -2650,6 +2723,7 @@ class Pet:
               post(self.toggle_hidden), default=True),
             M(f"{self.name}에게 물어보기 (AI)", post(self.ask_ai)),
             M("응원해 줘", post(lambda: self.say("cheer"))),
+            M("화면 가운데로 데려오기", post(self.bring_back)),
             M("이름 바꾸기", post(self.rename)),
             M("이미지 바꾸기", pystray.Menu(
                 *[M(f"{label} 그림 고르기...", post(lambda s=slot: self.pick_image(s)))
@@ -2723,6 +2797,8 @@ class Pet:
             return
         S = self.S
         self.t += 1
+        if self.t % 150 == 0:
+            self._refresh_screen()
         mx, my = self.root.winfo_pointerxy()
         cx = self.x + self.W / 2 + self.draw_off
         hy = self.y + self.H - (8 + self.head_top * 0.6) * S
