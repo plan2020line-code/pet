@@ -877,16 +877,17 @@ class Pet:
             status_lbl.config(text="Gemini API 키가 정상 작동하는지 확인하고 있어요...", fg="#5f6368")
 
             def verify_worker():
+                # 키 확인은 '모델 목록 조회'로 함: 대답 생성을 하지 않아서 하루 사용량을 쓰지 않음
                 try:
                     test_client = genai.Client(api_key=key)
-                    test_client.models.generate_content(
-                        model=GEMINI_MODEL,
-                        contents="안녕",
-                        config=types.GenerateContentConfig(max_output_tokens=1),
-                    )
+                    next(iter(test_client.models.list()), None)
                     ok, err_msg = True, ""
                 except Exception as e:
                     ok, err_msg = False, str(e)
+                    low = err_msg.lower()
+                    # 한도 초과(429)는 '키는 정상'이라는 뜻 → 저장은 해 줌
+                    if "429" in low or "resource_exhausted" in low or "quota" in low:
+                        ok, err_msg = True, "quota"
 
                 def finish():
                     if not win.winfo_exists():
@@ -895,7 +896,10 @@ class Pet:
                         self._save_active_api_key(key)
                         self._init_gemini()
                         win.destroy()
-                        self.say_text("Gemini 연결 확인 완료! 우클릭으로 말을 걸어봐!")
+                        if err_msg == "quota":
+                            self.say_text(f"키를 저장했어요! 다만 오늘 한도가 찼어요. {quota_reset_text()}에 다시 채워져요.")
+                        else:
+                            self.say_text("Gemini 연결 확인 완료! 우클릭으로 말을 걸어봐!")
                     else:
                         save_btn.config(state="normal", text="저장하고 시작하기")
                         lower = err_msg.lower()
@@ -952,9 +956,13 @@ class Pet:
             except Exception as e:
                 res, err = None, e
                 kind = self._error_kind(e)
-                detail = str(e)[:700]
+                full = "\n\n".join(getattr(self, "_last_full_errors", []) or [str(e)])
+                self._save_last_error(full)
+                hints = self._quota_hints(full)
+                hint_txt = ("[걸린 한도 정보]\n" + "\n".join(hints[:8]) + "\n\n") if hints else ""
+                detail = hint_txt + str(e)[:500]
                 if kind == "quota":
-                    self.q.put(lambda d=detail: self.show_notice_card(
+                    self.q.put(lambda d=detail, f=full: self.show_notice_card(
                         "Gemini 사용 한도를 다 썼어요 (429)",
                         "이 API 키의 Gemini 사용 한도가 찼어요. 서버가 붐비는 것과는 달라요.\n"
                         "※ Gemini 앱의 '사용량 한도' 화면과는 별개예요. API 키 한도는 AI Studio에서 확인해요.\n\n"
@@ -963,7 +971,7 @@ class Pet:
                         "· AI Studio → Dashboard → Rate limits에서 모델별 한도를 확인하세요.\n"
                         "  한도가 0이면 그 모델은 무료 등급에 없어서 결제 연결이 필요해요.\n"
                         "· 계속 넉넉하게 쓰려면 AI Studio에서 결제(유료 등급)를 연결하면 돼요.\n\n"
-                        f"[오류 내용]\n{d}"))
+                        f"[오류 내용]\n{d}", copy_text=f))
                     return
                 if kind == "busy":
                     self.q.put(lambda d=detail: self.show_notice_card(
@@ -1172,7 +1180,7 @@ class Pet:
         self.build_menu()
         self.say_text(f"자동 AI 하루 한도를 {n}번으로 바꿨어요!")
 
-    def show_notice_card(self, title, body, sources=None):
+    def show_notice_card(self, title, body, sources=None, copy_text=None):
         self.say_text(title)
         card = tk.Toplevel(self.root)
         card.title(title)
@@ -1197,7 +1205,15 @@ class Pet:
                 lk.pack(fill="x")
                 lk.bind("<Button-1>", lambda e, url=u: webbrowser.open(url))
             tk.Frame(frame, height=8, bg="#ffffff").pack()
-        tk.Button(frame, text="확인", command=card.destroy, padx=10).pack(anchor="e")
+        btns = tk.Frame(frame, bg="#ffffff")
+        btns.pack(fill="x")
+        tk.Button(btns, text="확인", command=card.destroy, padx=10).pack(side="right")
+        if copy_text:
+            def do_copy():
+                self.root.clipboard_clear()
+                self.root.clipboard_append(copy_text)
+                self.say_text("오류 전문을 복사했어요! 채팅에 붙여 넣어 주세요.")
+            tk.Button(btns, text="오류 전문 복사", command=do_copy, padx=8).pack(side="right", padx=6)
 
         self._place_clear_of_pet(card, where="right")
 
@@ -1658,6 +1674,29 @@ class Pet:
 
     # ---------- Gemini 붐빔(503) 대비: 재시도 → 예비 모델 ----------
     @staticmethod
+    def _quota_hints(text):
+        """429 오류 전문에서 걸린 한도 정보만 뽑기 (예: quotaId, 한도 값, 모델)"""
+        hints = []
+        for key in ("quotaId", "quotaMetric", "quotaValue", "model"):
+            for v in re.findall(r"['\"]" + key + r"['\"]\s*:\s*['\"]([^'\"]+)['\"]", text):
+                item = f"{key}: {v}"
+                if item not in hints:
+                    hints.append(item)
+        if "search" in text.lower() or "grounding" in text.lower():
+            hints.append("→ 오류에 '검색(search/grounding)'이 언급돼요: 실시간 검색 한도일 수 있어요")
+        return hints
+
+    def _save_last_error(self, text):
+        try:
+            os.makedirs(CONF_DIR, exist_ok=True)
+            path = os.path.join(CONF_DIR, "last_error.txt")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(f"{datetime.datetime.now():%Y-%m-%d %H:%M:%S}\n\n{text}")
+            return path
+        except Exception:
+            return None
+
+    @staticmethod
     def _error_kind(e):
         t = str(e).lower()
         if any(k in t for k in ("429", "resource_exhausted", "quota", "rate limit")):
@@ -1683,6 +1722,7 @@ class Pet:
         if with_search:
             plan.append((backup or main, False, False))
         errors = []
+        self._last_full_errors = []
         for m, srch, use_session in plan:
             for attempt in range(2):
                 self._throttle(m)
@@ -1691,6 +1731,7 @@ class Pet:
                     return chat.send_message(msg), m
                 except Exception as e:
                     errors.append(f"[{m}{'' if srch else ', 검색 없이'}] {str(e)[:200]}")
+                    self._last_full_errors.append(f"[{m}{'' if srch else ', 검색 없이'}]\n{e}")
                     kind = self._error_kind(e)
                     if kind == "other":
                         raise
