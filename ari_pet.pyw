@@ -39,28 +39,33 @@ import re
 import shutil
 import urllib.request
 import webbrowser
+import subprocess
 
+GENAI_ERR = ""
 try:
     from google import genai
     from google.genai import types
     HAS_GENAI = True
-except Exception:
+except Exception as e:
     genai = None
     types = None
     HAS_GENAI = False
+    GENAI_ERR = str(e)
 
+GOOGLE_AUTH_ERR = ""
 try:
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
     from google_auth_oauthlib.flow import InstalledAppFlow
     from googleapiclient.discovery import build
     HAS_GOOGLE_AUTH = True
-except Exception:
+except Exception as e:
     Request = None
     Credentials = None
     InstalledAppFlow = None
     build = None
     HAS_GOOGLE_AUTH = False
+    GOOGLE_AUTH_ERR = str(e)
 
 try:  # 고해상도 모니터에서 흐릿해지지 않도록
     import ctypes
@@ -383,6 +388,7 @@ class Pet:
         self._api_win = None
         self._google_win = None
         self._rules_win = None
+        self._pkg_win = None
         self._init_gemini()
 
         self.cv.bind("<Button-1>", lambda e: self.say("cheer"))
@@ -438,15 +444,144 @@ class Pet:
 
     def check_first_ai_setup(self):
         if not HAS_GENAI:
+            if not self.conf.get("ai_setup_skipped", False):
+                self.open_package_install_dialog(GENAI_ERR)
             return
         has_key = bool(self.conf.get("gemini_api_key") or os.environ.get("GEMINI_API_KEY"))
         skipped = self.conf.get("ai_setup_skipped", False)
         if not has_key and not skipped:
             self.open_api_setup_dialog()
 
+    def open_package_install_dialog(self, err_detail=""):
+        if self._pkg_win and self._pkg_win.winfo_exists():
+            self._pkg_win.lift()
+            self._pkg_win.focus_force()
+            return
+
+        win = tk.Toplevel(self.root)
+        self._pkg_win = win
+        win.title(f"{self.name} - AI 패키지 설치 안내")
+        win.resizable(False, False)
+        win.attributes("-topmost", True)
+
+        frame = tk.Frame(win, padx=18, pady=16)
+        frame.pack(fill="both", expand=True)
+
+        tk.Label(
+            frame,
+            text="AI 비서 기능을 쓰려면 패키지가 필요해요!",
+            font=("맑은 고딕", 11, "bold"),
+            anchor="w",
+        ).pack(fill="x", pady=(0, 8))
+
+        is_exe = getattr(sys, "frozen", False)
+        if is_exe:
+            desc = (
+                "현재 실행 파일(.exe) 안에 AI 패키지가 포함되지 않았어요.\n"
+                "GitHub의 build.yml을 최신 버전으로 바꾼 뒤 다시 빌드해 주세요."
+            )
+        else:
+            desc = (
+                "아래 '자동으로 설치하기' 버튼을 누르거나,\n"
+                "명령 프롬프트(cmd)에 아래 명령어를 붙여넣어 설치하세요."
+            )
+        tk.Label(frame, text=desc, font=("맑은 고딕", 9), justify="left", anchor="w").pack(fill="x", pady=(0, 8))
+
+        if err_detail:
+            tk.Label(
+                frame, text=f"상세 원인: {err_detail}", font=("맑은 고딕", 8),
+                fg="#5f6368", anchor="w", wraplength=380, justify="left"
+            ).pack(fill="x", pady=(0, 8))
+
+        cmd = "python -m pip install -U google-genai google-api-python-client google-auth-httplib2 google-auth-oauthlib"
+        cmd_row = tk.Frame(frame)
+        cmd_row.pack(fill="x", pady=(0, 8))
+
+        cmd_entry = tk.Entry(cmd_row, width=48, font=("Consolas", 8))
+        cmd_entry.insert(0, cmd)
+        cmd_entry.config(state="readonly")
+        cmd_entry.pack(side="left", fill="x", expand=True)
+
+        status_lbl = tk.Label(frame, text="", font=("맑은 고딕", 8), fg="#188038", anchor="w")
+        status_lbl.pack(fill="x", pady=(0, 8))
+
+        def copy_cmd():
+            win.clipboard_clear()
+            win.clipboard_append(cmd)
+            status_lbl.config(text="✅ 명령어를 클립보드에 복사했어요!", fg="#188038")
+
+        tk.Button(cmd_row, text="복사", command=copy_cmd, padx=8).pack(side="left", padx=(6, 0))
+
+        btn_row = tk.Frame(frame)
+        btn_row.pack(fill="x")
+
+        def on_skip():
+            self.conf["ai_setup_skipped"] = True
+            save_conf(self.conf)
+            win.destroy()
+
+        tk.Button(btn_row, text="나중에 하기", command=on_skip, padx=10).pack(side="left")
+
+        if not is_exe:
+            install_btn = tk.Button(
+                btn_row, text="자동으로 지금 설치하기", bg="#1a73e8", fg="white", padx=12
+            )
+
+            def auto_install():
+                install_btn.config(state="disabled", text="설치 중... (1분 정도 걸려요)")
+                status_lbl.config(text="패키지를 다운로드하고 설치 중입니다...", fg="#5f6368")
+
+                def worker():
+                    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+                    pkgs = [
+                        "google-genai",
+                        "google-api-python-client",
+                        "google-auth-httplib2",
+                        "google-auth-oauthlib",
+                    ]
+                    try:
+                        proc = subprocess.run(
+                            [sys.executable, "-m", "pip", "install", "-U", *pkgs],
+                            capture_output=True, text=True, creationflags=flags
+                        )
+                        ok = proc.returncode == 0
+                        err = proc.stderr.strip()[-120:] if not ok else ""
+                    except Exception as e:
+                        ok, err = False, str(e)
+
+                    def done():
+                        if not win.winfo_exists():
+                            return
+                        if ok:
+                            status_lbl.config(
+                                text="✅ 설치 완료! 아리를 껐다 다시 실행하면 바로 쓸 수 있어요.",
+                                fg="#188038",
+                            )
+                            install_btn.config(
+                                state="normal", text="설치 완료 (창 닫기)", command=win.destroy
+                            )
+                        else:
+                            status_lbl.config(text=f"설치 실패: {err}", fg="#d93025")
+                            install_btn.config(state="normal", text="다시 시도")
+
+                    self.root.after(0, done)
+
+                threading.Thread(target=worker, daemon=True).start()
+
+            install_btn.config(command=auto_install)
+            install_btn.pack(side="right")
+        else:
+            tk.Button(btn_row, text="확인", command=win.destroy, padx=12).pack(side="right")
+
+        win.update_idletasks()
+        w, h = win.winfo_width(), win.winfo_height()
+        x = (win.winfo_screenwidth() - w) // 2
+        y = (win.winfo_screenheight() - h) // 2
+        win.geometry(f"+{x}+{y}")
+
     def open_api_setup_dialog(self):
         if not HAS_GENAI:
-            self.say_text("google-genai 패키지가 설치되지 않았어요.")
+            self.open_package_install_dialog(GENAI_ERR)
             return
         if self._api_win and self._api_win.winfo_exists():
             self._api_win.lift()
@@ -597,7 +732,7 @@ class Pet:
         if self.hidden:
             self.show()
         if not HAS_GENAI:
-            self.say_text("google-genai 패키지가 필요해요.")
+            self.open_package_install_dialog(GENAI_ERR)
             return
         if self.ai_chat is None:
             self.open_api_setup_dialog()
@@ -710,7 +845,7 @@ class Pet:
 
     def open_google_setup_dialog(self):
         if not HAS_GOOGLE_AUTH:
-            self.say_text("Google 연동 패키지가 설치되지 않았어요.")
+            self.open_package_install_dialog(GOOGLE_AUTH_ERR)
             return
         if self._google_win and self._google_win.winfo_exists():
             self._google_win.lift()
