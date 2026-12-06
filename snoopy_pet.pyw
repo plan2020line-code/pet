@@ -566,7 +566,7 @@ class Pet:
 
     def _make_chat(self, with_search=True, model=None):
         """'물어보기'용 대화 세션. with_search면 Google 실시간 검색 도구를 함께 붙임"""
-        tools = [self.add_calendar_event, self.find_emails, self.request_trash_emails]
+        tools = [self.add_calendar_event, self.find_emails, self.request_trash_emails, self.get_weather]
         guide = ""
         if with_search:
             tools.append(types.Tool(google_search=types.GoogleSearch()))
@@ -581,10 +581,14 @@ class Pet:
                     f"너는 사용자의 데스크톱 펫 비서 '{self.name}'야. "
                     "한국어로 2~3문장 이내로 다정하고 간결하게 답해 줘. "
                     + guide +
+                    "날씨를 물으면 검색하지 말고 get_weather 도구로 확인해서 답해(지역을 말하지 않으면 city는 비워). "
                     "사용자가 일정 등록을 요청하면 add_calendar_event 도구를 사용해. "
                     "스팸·광고 메일 정리나 메일 삭제를 요청하면 먼저 find_emails로 메일을 찾고"
                     "(스팸함은 'in:spam', 받은편지함 광고는 'in:inbox category:promotions' 같은 Gmail 검색어), "
                     "지울 메일의 id로 request_trash_emails를 호출해 사용자 확인 창을 띄워. "
+                    "사용자가 '전부', '스팸함 비워 줘'처럼 모두 지우길 원하면 find_emails의 max_results를 500으로 찾고 "
+                    "request_trash_emails(all_found=True)로 찾은 메일 전체에 대해 확인 창을 띄워. "
+                    "개수를 말하면 그 개수를 max_results로 써(최대 500). "
                     "메일은 사용자가 확인 창에서 승인해야 휴지통으로 옮겨지니, 이미 지웠다고 말하지 말고 "
                     "'확인 창을 띄웠어요'라고 말해."
                 ),
@@ -993,12 +997,15 @@ class Pet:
                         "대답하다가 오류가 났어요", f"아래 내용을 알려 주면 원인을 찾을 수 있어요.\n\n[오류 내용]\n{d}"))
                     return
             reply = (res.text or "응답이 비어 있어요.").strip()
+            if getattr(self, "_answered_without_search", False):
+                self._answered_without_search = False
+                reply += "\n\n(실시간 검색 한도에 막혀서 이번엔 검색 없이 대답했어요.)"
             if no_search_note:
                 reply += "\n\n(이번 답변은 검색 없이 했어요. 다시 물어보면 검색을 써 볼게요.)"
             sources = self._extract_sources(res)
-            if used_model and (sources or len(reply) > 120):
+            if used_model and (sources or len(reply) > 60):
                 reply += f"\n\n· {used_model} 모델로 대답했어요"
-            if sources or len(reply) > 120:
+            if sources or len(reply) > 60:
                 self.q.put(lambda r=reply, s=sources: self.show_notice_card(f"{self.name}의 답변", r, s))
             else:
                 self.q.put(lambda r=reply: self.say_text(r))
@@ -1570,35 +1577,92 @@ class Pet:
         except Exception as e:
             print("캘린더 조회 오류:", e)
 
-    # ---------- 메일 정리 (스팸 등 → 휴지통, 사용자 확인 후) ----------
+    # ---------- 날씨 도구 (무료, 검색 한도와 무관) ----------
+    WEATHER_TEXT = {0: "맑음", 1: "대체로 맑음", 2: "구름 조금", 3: "흐림", 45: "안개", 48: "안개",
+                    51: "약한 이슬비", 53: "이슬비", 55: "강한 이슬비", 61: "약한 비", 63: "비", 65: "강한 비",
+                    66: "어는 비", 67: "어는 비", 71: "약한 눈", 73: "눈", 75: "많은 눈", 77: "싸락눈",
+                    80: "약한 소나기", 81: "소나기", 82: "강한 소나기", 85: "약한 소낙눈", 86: "소낙눈",
+                    95: "뇌우", 96: "우박 동반 뇌우", 99: "강한 우박 뇌우"}
+
+    def get_weather(self, city: str = "") -> str:
+        """현재 날씨와 오늘·내일 예보를 알려 줍니다.
+        city: 서울, 인천, 수원, 대전, 대구, 광주, 부산, 울산, 제주 중 하나 (비우면 사용자가 설정한 지역)"""
+        try:
+            name, data = self._fetch_weather_data(city if city in WEATHER_CITIES else None)
+            cur, d = data.get("current", {}), data.get("daily", {})
+            desc = lambda c: self.WEATHER_TEXT.get(c, f"코드 {c}")
+            def at(key, i, default="?"):
+                v = d.get(key) or []
+                return v[i] if len(v) > i else default
+            return (f"[{name}] 지금 {cur.get('temperature_2m')}°C (체감 {cur.get('apparent_temperature')}°C), "
+                    f"{desc(cur.get('weather_code'))}, 바람 {cur.get('wind_speed_10m')}km/h. "
+                    f"오늘 최저 {at('temperature_2m_min', 0)}°C / 최고 {at('temperature_2m_max', 0)}°C, "
+                    f"강수확률 {at('precipitation_probability_max', 0)}%, {desc(at('weather_code', 0))}. "
+                    f"내일 최저 {at('temperature_2m_min', 1)}°C / 최고 {at('temperature_2m_max', 1)}°C, "
+                    f"강수확률 {at('precipitation_probability_max', 1)}%, {desc(at('weather_code', 1))}.")
+        except Exception as e:
+            return f"날씨를 가져오지 못했어요: {e}"
+
+    # ---------- 메일 정리 (스팸 등 → 휴지통, 사용자 확인 후, 한 번에 최대 500개) ----------
+    MAIL_MAX = 500
+
+    def _gmail_batch(self, gmail, requests, callback, size=50):
+        """Gmail 요청 여러 개를 50개씩 묶어서 보냄 (속도·한도 보호). requests: [(id, 요청), ...]"""
+        for i in range(0, len(requests), size):
+            batch = gmail.new_batch_http_request(callback=callback)
+            for key, req in requests[i:i + size]:
+                batch.add(req, request_id=key)
+            batch.execute()
+            if i + size < len(requests):
+                time.sleep(1.0)
+
     def find_emails(self, query: str = "in:spam", max_results: int = 20) -> str:
-        """Gmail 검색어로 메일을 찾아 id·보낸이·제목 목록을 돌려줍니다.
-        예: 스팸함 'in:spam', 받은편지함 광고 'in:inbox category:promotions', 특정 발신자 'from:abc@example.com'"""
+        """Gmail 검색어로 메일을 찾아 개수와 일부 목록을 돌려줍니다. 찾은 메일 전체는 앱이 기억합니다.
+        query 예: 스팸함 'in:spam', 받은편지함 광고 'in:inbox category:promotions', 특정 발신자 'from:abc@example.com'
+        max_results: 찾을 최대 개수 (1~500). '전부'를 원하면 500."""
         creds = self.get_google_creds(interactive=False)
         if not creds:
             return "Google 계정이 연결되어 있지 않아요. 메뉴에서 Google 계정 로그인을 먼저 해 주세요."
         try:
-            n = min(max(int(max_results), 1), 50)
+            n = min(max(int(max_results), 1), self.MAIL_MAX)
             gmail = build("gmail", "v1", credentials=creds)
-            msgs = gmail.users().messages().list(userId="me", q=query, maxResults=n).execute().get("messages", [])
-            if not msgs:
+            ids, token = [], None
+            while len(ids) < n:
+                r = gmail.users().messages().list(userId="me", q=query, maxResults=min(500, n - len(ids)),
+                                                  pageToken=token).execute()
+                ids += [m["id"] for m in r.get("messages", [])]
+                token = r.get("nextPageToken")
+                if not token:
+                    break
+            if not ids:
+                self._last_found_ids = []
                 return f"'{query}'에 해당하는 메일이 없어요."
-            lines = []
-            for m in msgs:
-                d = gmail.users().messages().get(userId="me", id=m["id"], format="metadata",
-                                                 metadataHeaders=["From", "Subject"]).execute()
-                h = {x["name"]: x["value"] for x in d["payload"].get("headers", [])}
-                sender, subject = h.get("From", "")[:60], h.get("Subject", "(제목 없음)")[:80]
-                self._found_emails[m["id"]] = (sender, subject)
-                lines.append(f"- id={m['id']} | 보낸이: {sender} | 제목: {subject}")
-            return f"'{query}' 검색 결과 {len(msgs)}개:\n" + "\n".join(lines)
+            info = {}
+
+            def cb(rid, resp, exc):
+                if exc is None and resp:
+                    h = {x["name"]: x["value"] for x in resp.get("payload", {}).get("headers", [])}
+                    info[rid] = (h.get("From", "")[:60], h.get("Subject", "(제목 없음)")[:80])
+
+            reqs = [(i, gmail.users().messages().get(userId="me", id=i, format="metadata",
+                                                     metadataHeaders=["From", "Subject"])) for i in ids]
+            self._gmail_batch(gmail, reqs, cb)
+            self._last_found_ids = list(ids)
+            for i in ids:
+                self._found_emails[i] = info.get(i, ("", "(제목을 불러오지 못함)"))
+            shown = [f"- id={i} | 보낸이: {self._found_emails[i][0]} | 제목: {self._found_emails[i][1]}" for i in ids[:20]]
+            more = f"\n…외 {len(ids) - 20}개 (앱이 모두 기억하고 있음)" if len(ids) > 20 else ""
+            capped = f" (최대 {n}개까지만 찾았고 더 있어요)" if token else ""
+            return (f"'{query}' 검색 결과 {len(ids)}개{capped}:\n" + "\n".join(shown) + more +
+                    "\n찾은 메일 전부를 지우려면 request_trash_emails(all_found=True), 일부만이면 message_ids로 호출해.")
         except Exception as e:
             return f"메일을 찾다가 오류가 났어요: {e}"
 
-    def request_trash_emails(self, message_ids: list[str]) -> str:
-        """find_emails로 찾은 메일 중 지울 것들의 id 목록을 받아, 사용자에게 확인 창을 띄웁니다.
-        사용자가 확인해야 휴지통으로 이동하며(30일 안에 복구 가능), 이 함수는 직접 지우지 않습니다."""
-        items = [(i, *self._found_emails[i]) for i in (message_ids or []) if i in self._found_emails]
+    def request_trash_emails(self, message_ids: list[str] = [], all_found: bool = False) -> str:
+        """지울 메일에 대해 사용자 확인 창을 띄웁니다(직접 지우지 않음). 사용자가 확인하면 휴지통으로 이동(30일 안에 복구 가능).
+        all_found=True면 마지막 find_emails로 찾은 메일 전체, 아니면 message_ids에 든 메일만."""
+        ids = list(getattr(self, "_last_found_ids", [])) if all_found else list(message_ids or [])
+        items = [(i, *self._found_emails[i]) for i in ids if i in self._found_emails]
         if not items:
             return "지울 메일을 찾지 못했어요. 먼저 find_emails로 메일을 찾아 주세요."
         self.q.put(lambda it=items: self.open_trash_confirm(it))
@@ -1610,30 +1674,37 @@ class Pet:
         win.attributes("-topmost", True)
         frame = tk.Frame(win, padx=16, pady=14)
         frame.pack(fill="both", expand=True)
-        tk.Label(frame, text=f"아래 메일 {len(items)}개를 휴지통으로 옮길까요?",
-                 font=("맑은 고딕", 10, "bold"), anchor="w").pack(fill="x")
-        tk.Label(frame, text="체크를 풀면 그 메일은 남겨요. 휴지통의 메일은 30일 안에 Gmail에서 되살릴 수 있어요.",
-                 font=("맑은 고딕", 8), fg="#5f6368", anchor="w").pack(fill="x", pady=(2, 8))
+        title_lbl = tk.Label(frame, font=("맑은 고딕", 10, "bold"), anchor="w")
+        title_lbl.pack(fill="x")
+        tk.Label(frame, text="선택한 메일만 휴지통으로 옮겨요. 휴지통의 메일은 30일 안에 Gmail에서 되살릴 수 있어요.\n"
+                             "Ctrl+클릭으로 하나씩, Shift+클릭으로 범위를 골라요.",
+                 font=("맑은 고딕", 8), fg="#5f6368", anchor="w", justify="left").pack(fill="x", pady=(2, 8))
         box = tk.Frame(frame)
         box.pack(fill="both", expand=True)
-        canvas = tk.Canvas(box, width=460, height=min(300, 28 * len(items) + 8), highlightthickness=0)
-        sb = tk.Scrollbar(box, orient="vertical", command=canvas.yview)
-        inner = tk.Frame(canvas)
-        inner.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas.create_window((0, 0), window=inner, anchor="nw")
-        canvas.configure(yscrollcommand=sb.set)
-        canvas.pack(side="left", fill="both", expand=True)
-        if len(items) > 10:
+        lb = tk.Listbox(box, selectmode="extended", width=70, height=min(14, len(items)),
+                        font=("맑은 고딕", 9), activestyle="none", exportselection=False)
+        sb = tk.Scrollbar(box, orient="vertical", command=lb.yview)
+        lb.configure(yscrollcommand=sb.set)
+        lb.pack(side="left", fill="both", expand=True)
+        if len(items) > 14:
             sb.pack(side="right", fill="y")
-        vars_ = []
-        for mid, sender, subject in items:
-            v = tk.BooleanVar(value=True)
-            vars_.append((mid, v))
-            tk.Checkbutton(inner, variable=v, anchor="w", justify="left", wraplength=430,
-                           text=f"{subject}  ·  {sender}", font=("맑은 고딕", 9)).pack(fill="x", anchor="w")
+        for _, sender, subject in items:
+            who = re.sub(r"\s*<[^>]+>", "", sender)[:24]
+            lb.insert("end", f"{subject[:50]}  ·  {who}")
+        lb.select_set(0, "end")
+
+        def refresh(e=None):
+            title_lbl.config(text=f"메일 {len(items)}개 중 {len(lb.curselection())}개를 휴지통으로 옮길까요?")
+
+        lb.bind("<<ListboxSelect>>", refresh)
+        refresh()
+        sel_row = tk.Frame(frame)
+        sel_row.pack(fill="x", pady=(6, 0))
+        tk.Button(sel_row, text="전체 선택", command=lambda: (lb.select_set(0, "end"), refresh()), padx=6).pack(side="left")
+        tk.Button(sel_row, text="전체 해제", command=lambda: (lb.select_clear(0, "end"), refresh()), padx=6).pack(side="left", padx=4)
 
         def do_trash():
-            ids = [mid for mid, v in vars_ if v.get()]
+            ids = [items[i][0] for i in lb.curselection()]
             win.destroy()
             if not ids:
                 self.say_text("하나도 안 지웠어요!")
@@ -1654,23 +1725,32 @@ class Pet:
             self.q.put(lambda: self.say_text("Google 계정 연결이 끊겼어요. 다시 로그인해 주세요."))
             return
         gmail = build("gmail", "v1", credentials=creds)
-        ok = 0
-        for mid in ids:
-            try:
-                gmail.users().messages().trash(userId="me", id=mid).execute()
-                ok += 1
-                self._found_emails.pop(mid, None)
-            except Exception as e:
-                text = str(e)
-                if "insufficient" in text.lower() or "403" in text:
-                    # 예전(읽기 전용) 로그인으로는 휴지통 이동 권한이 없음
-                    self.q.put(lambda: self.show_notice_card(
-                        "메일 정리 권한이 필요해요",
-                        "메일을 휴지통으로 옮기려면 새 권한이 필요해요.\n"
-                        "우클릭 → AI 비서 설정 → Google 계정 로그인에서 한 번 다시 로그인하고,\n"
-                        "'Gmail 메일 보기·수정' 권한을 체크해 주세요."))
-                    break
-        self.q.put(lambda n=ok: self.say_text(f"메일 {n}개를 휴지통으로 옮겼어요! (30일 안에 되살릴 수 있어요)"))
+        done, denied = [], []
+
+        def cb(rid, resp, exc):
+            if exc is None:
+                done.append(rid)
+            elif "insufficient" in str(exc).lower() or "403" in str(exc):
+                denied.append(rid)
+
+        try:
+            reqs = [(i, gmail.users().messages().trash(userId="me", id=i)) for i in ids]
+            self._gmail_batch(gmail, reqs, cb)
+        except Exception as e:
+            self.q.put(lambda err=str(e)[:120]: self.say_text(f"휴지통으로 옮기다가 오류가 났어요: {err}"))
+        for i in done:
+            self._found_emails.pop(i, None)
+        if denied:
+            self.q.put(lambda: self.show_notice_card(
+                "메일 정리 권한이 필요해요",
+                "메일을 휴지통으로 옮기려면 새 권한이 필요해요.\n"
+                "우클릭 → AI 비서 설정 → Google 계정 로그인에서 한 번 다시 로그인하고,\n"
+                "'Gmail 메일 보기·수정' 권한을 체크해 주세요."))
+        fail = len(ids) - len(done)
+        msg = f"메일 {len(done)}개를 휴지통으로 옮겼어요! (30일 안에 되살릴 수 있어요)"
+        if fail:
+            msg += f" {fail}개는 옮기지 못했어요."
+        self.q.put(lambda m=msg: self.say_text(m))
 
     # ---------- Gemini 붐빔(503) 대비: 재시도 → 예비 모델 ----------
     @staticmethod
@@ -1728,7 +1808,9 @@ class Pet:
                 self._throttle(m)
                 try:
                     chat = self._get_chat(m) if use_session else self._make_chat(with_search=srch, model=m)
-                    return chat.send_message(msg), m
+                    res = chat.send_message(msg)
+                    self._answered_without_search = with_search and not srch
+                    return res, m
                 except Exception as e:
                     errors.append(f"[{m}{'' if srch else ', 검색 없이'}] {str(e)[:200]}")
                     self._last_full_errors.append(f"[{m}{'' if srch else ', 검색 없이'}]\n{e}")
@@ -2660,6 +2742,12 @@ class Pet:
                                  justify="center", anchor="s", fill="#3A2A1E",
                                  font=("Malgun Gothic", -int(15 * S), "bold"))
             x1, y1, x2, y2 = cv.bbox(tid)
+            # 말풍선이 창 위쪽을 넘으면 글을 줄여서 '…'로 표시 (전체 내용은 알림 카드로)
+            shown = self.msg
+            while y1 - pad < 2 and len(shown) > 8:
+                shown = shown[: max(8, int(len(shown) * 0.85))].rstrip() + "…"
+                cv.itemconfig(tid, text=shown)
+                x1, y1, x2, y2 = cv.bbox(tid)
             x1, y1, x2, y2 = x1 - pad, y1 - pad, x2 + pad, y2 + pad
             r = 12 * S
             cv.create_polygon([x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
