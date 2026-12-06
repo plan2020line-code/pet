@@ -503,6 +503,7 @@ class Pet:
         self.t, self.phase, self.wag = 0, 0.0, 0.0
         self.jump, self.vy, self.squash = 0.0, 0.0, 0.0
         self.draw_off = 0.0      # 창 가운데에서 캐릭터가 벗어난 거리 (화면 끝에 기댈 때)
+        self._dwell, self._away, self._greeted = 0, 999, False   # 마우스 반기기 상태
         self.msg, self.msg_t = None, 0
         self.last = {}
         self.parts = []
@@ -1114,6 +1115,31 @@ class Pet:
 
     # ---------- 쉬기: 열린 창 모서리에 기대기 ----------
     LEAN_FRAMES = 900    # 약 30초 (한 프레임 33ms)
+    # 성격별 움직임: walk_p=걸을 확률, stand_p=그 자리에 서 있을 확률(나머지는 기대어 쉬기)
+    ACTIVITY = {
+        "lively": {"label": "활발 (많이 돌아다님)", "walk_p": 0.65, "walk": (150, 500), "stand_p": 0.10,
+                   "stand": (60, 150), "lean": 600, "speed": 1.0},
+        "normal": {"label": "보통", "walk_p": 0.45, "walk": (120, 360), "stand_p": 0.20,
+                   "stand": (90, 240), "lean": 900, "speed": 1.0},
+        "chic":   {"label": "시크 (잘 안 움직이고 자주 쉼)", "walk_p": 0.25, "walk": (60, 180), "stand_p": 0.35,
+                   "stand": (150, 450), "lean": 1200, "speed": 0.8},
+    }
+
+    def _act(self):
+        return self.ACTIVITY.get(self.conf.get("activity", "chic"), self.ACTIVITY["chic"])
+
+    def toggle_greet(self):
+        self.conf["greet_mouse"] = not self.conf.get("greet_mouse", True)
+        save_conf(self.conf)
+        self.build_menu()
+        self.say_text("마우스가 오면 반갑게 갈게요!" if self.conf["greet_mouse"] else "마우스가 와도 쿨하게 쳐다만 볼게요.")
+
+    def set_activity(self, key):
+        self.conf["activity"] = key
+        save_conf(self.conf)
+        self.build_menu()
+        self.say_text({"lively": "신나게 돌아다닐게요!", "normal": "적당히 움직일게요.",
+                       "chic": "…쿨하게 쉬고 있을게."}[key])
 
     def _back_extent(self):
         """몸 중심에서 등까지 거리(화면 px)"""
@@ -2651,6 +2677,15 @@ class Pet:
         m.add_checkbutton(label="쉴 때 창에 기대기 (약 30초)", variable=self.lean_var, command=self.toggle_lean)
         m.add_command(label=f"팔 걸치는 정도 조절... (지금 {self.conf.get('lean_overlap', self.LEAN_OVERLAP_DEFAULT)}px)",
                       command=self.change_lean_overlap)
+        act_m = tk.Menu(m, tearoff=0)
+        self.act_var = tk.StringVar(value=self.conf.get("activity", "chic"))
+        for key in ("chic", "normal", "lively"):
+            act_m.add_radiobutton(label=self.ACTIVITY[key]["label"], value=key, variable=self.act_var,
+                                  command=lambda k=key: self.set_activity(k))
+        m.add_cascade(label="성격 (움직임)", menu=act_m)
+        self.greet_var = tk.BooleanVar(value=self.conf.get("greet_mouse", True))
+        m.add_checkbutton(label="마우스가 오면 반갑게 다가오기", variable=self.greet_var,
+                          command=self.toggle_greet)
         m.add_command(label="숨기기 (트레이 아이콘으로 다시 보기)", command=self.hide)
         m.add_command(label=f"잘 가, {call_name(self.name)} (종료)", command=self.quit)
 
@@ -2803,12 +2838,54 @@ class Pet:
         cx = self.x + self.W / 2 + self.draw_off
         hy = self.y + self.H - (8 + self.head_top * 0.6) * S
         near = math.hypot(mx - cx, my - hy) < 230 * S
+        # 반갑게 다가가기: 넓은 범위에 마우스가 잠깐(약 0.7초) 머물면 한 번 다가감
+        greet_zone = self.conf.get("greet_mouse", True) and math.hypot(mx - cx, my - hy) < 420 * S
+        if greet_zone:
+            self._dwell += 1
+            self._away = 0
+        else:
+            self._dwell = 0
+            self._away += 1
+            if self._away > 90:          # 약 3초 떨어져 있으면 다음에 다시 반겨 줌
+                self._greeted = False
+        greet_ready = greet_zone and not self._greeted and self._dwell >= 20
 
         if self.state == "cheer":
             self.facing = 1 if mx >= cx else -1
             if self.msg_t <= 0 and self.jump == 0:
                 self.state = "look" if near else "walk"
                 self.timer = random.randint(120, 360)
+        elif greet_ready and self.state != "approach":
+            # 쉬고 있었어도 일어나서 마우스 쪽으로 반갑게 감
+            self.state = "approach"
+        elif self.state == "approach":
+            if not greet_zone:
+                self.state, self.timer = "walk", random.randint(60, 180)
+            else:
+                dx = mx - cx
+                step = WALK_SPEED * S * 1.5
+                if abs(dx) <= 45 * S:
+                    # 도착: 제자리에서 한 번 폴짝 + 하트, 그리고 마우스를 올려다봄
+                    self._greeted = True
+                    self.state, self.timer = "look", random.randint(120, 300)
+                    self.facing = 1 if dx >= 0 else -1
+                    if self.jump == 0:
+                        self.vy = 4.5
+                    hc = 0 if self.imgs else self.facing * 4
+                    for _ in range(2):
+                        side = random.choice((-1, 1))
+                        self.parts.append([hc + side * (self.half_w + random.uniform(8, 24)),
+                                           self.head_top * 0.75 + random.uniform(0, 15),
+                                           random.uniform(0, 6.28), random.randint(35, 50), "♥", HEART])
+                else:
+                    self.facing = 1 if dx > 0 else -1
+                    self.phase += 0.33
+                    if abs(self.draw_off) > 0.5:          # 화면 끝에서 기대고 있었다면 창 안에서 먼저 이동
+                        self.draw_off += self.facing * step
+                        if (self.facing > 0 and self.draw_off > 0) or (self.facing < 0 and self.draw_off < 0):
+                            self.draw_off = 0.0
+                    else:
+                        self.x = min(max(self.x + self.facing * step, self.L), self.R - self.W)
         elif self.state == "lean":
             # 기대서 약 30초 쉬기 (마우스가 와도 계속 기대고 있음). 창이 움직이거나 닫히면 일어남
             self.facing = self.lean["side"]
@@ -2824,7 +2901,7 @@ class Pet:
             step = WALK_SPEED * S * 1.3
             if abs(goal - self.draw_off) <= step:
                 self.draw_off = goal
-                self.state, self.timer = "lean", self.LEAN_FRAMES
+                self.state, self.timer = "lean", self._act()["lean"]
                 self.facing = self.lean["side"]
             else:
                 self.facing = 1 if goal > self.draw_off else -1
@@ -2852,20 +2929,23 @@ class Pet:
                 self.state, self.timer = "walk", random.randint(120, 360)
             self.timer -= 1
             if self.timer <= 0:
-                if random.random() < 0.65:
-                    self.state, self.timer = "walk", random.randint(150, 500)
+                a = self._act()
+                r = random.random()
+                if r < a["walk_p"]:
+                    self.state, self.timer = "walk", random.randint(*a["walk"])
                     if random.random() < 0.35:
                         self.facing *= -1
-                elif not self._plan_lean():
-                    self.state, self.timer = "sit", random.randint(90, 240)
+                elif r < a["walk_p"] + a["stand_p"] or not self._plan_lean():
+                    # 그 자리에 가만히 서서 쉬기 (허공에 기대는 대신)
+                    self.state, self.timer = "stand", random.randint(*a["stand"])
             if self.state == "walk" and abs(self.draw_off) > 0.5:
                 step = WALK_SPEED * S
                 self.facing = -1 if self.draw_off > 0 else 1
                 self.phase += 0.28
                 self.draw_off = 0 if abs(self.draw_off) <= step else self.draw_off + self.facing * step
             elif self.state == "walk":
-                self.phase += 0.28
-                self.x += self.facing * WALK_SPEED * S
+                self.phase += 0.28 * self._act()["speed"]
+                self.x += self.facing * WALK_SPEED * S * self._act()["speed"]
                 if self.x < self.L and self.facing < 0:
                     self.facing = 1
                 elif self.x > self.R - self.W and self.facing > 0:
@@ -2923,8 +3003,14 @@ class Pet:
         cv, S = self.cv, self.S
         cv.delete("all")
         self.cx, self.gy, self.f = self.W / 2 + self.draw_off, self.H - 8 * S, self.facing
-        st = {"lean": "sit", "to_lean": "walk", "lean_slide": "walk"}.get(self.state, self.state)
+        st = {"lean": "sit", "to_lean": "walk", "lean_slide": "walk", "approach": "walk"}.get(self.state, self.state)
 
+        if self.imgs and st == "stand":
+            cv.create_image(self.cx, self.gy - self.jump * S, image=self.imgs["walk1"][self.f], anchor="s")
+            self.draw_extras(0)
+            return
+        if st == "stand":
+            st = "sit"
         if self.imgs:
             key = ("walk1" if int(self.phase / 1.6) % 2 == 0 else "walk2") if st == "walk" else st
             lift = abs(math.sin(self.phase)) * 2 if st == "walk" else 0
@@ -2936,7 +3022,8 @@ class Pet:
         self.draw_extras(4)
 
     def draw_blob(self, mx, my):
-        S, st = self.S, {"lean": "sit", "to_lean": "walk", "lean_slide": "walk"}.get(self.state, self.state)
+        S, st = self.S, {"lean": "sit", "to_lean": "walk", "lean_slide": "walk", "stand": "sit",
+                         "approach": "walk"}.get(self.state, self.state)
         lw = 2.2 * S
         happy, perk = st == "cheer", st in ("look", "cheer")
 
