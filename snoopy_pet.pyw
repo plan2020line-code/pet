@@ -367,9 +367,9 @@ def list_lean_edges(work, pet_h, hand_h=None):
                 return True
             if t > hand_y - 8 or b < hand_y + 8:            # 손 높이에 모서리가 걸쳐 있는 창만
                 return True
-            for x, inside in ((l, l + 3), (r, r - 3)):
+            for x, inside, kind in ((l, l + 3, "L"), (r, r - 3, "R")):
                 if L + 4 < x < R - 4 and root_at(inside, probe_y) in (hwnd, 0):
-                    edges.append((x, hwnd))
+                    edges.append((x, hwnd, kind))
         except Exception:
             pass
         return True
@@ -377,10 +377,10 @@ def list_lean_edges(work, pet_h, hand_h=None):
     proc = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)(cb)
     user32.EnumWindows(proc, 0)
     seen, out = set(), []
-    for x, h in edges:
+    for x, h, kind in edges:
         if all(abs(x - sx) > 6 for sx in seen):
             seen.add(x)
-            out.append((x, h))
+            out.append((x, h, kind))
     return out
 
 
@@ -506,6 +506,71 @@ def mouse_nudge():
     u.mouse_event(0x0001, -1, 0, 0, 0)
 
 
+def _root_at(x, y):
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u = ctypes.windll.user32
+        h = u.WindowFromPoint(wintypes.POINT(int(x), int(y)))
+        return u.GetAncestor(h, 2) if h else 0
+    except Exception:
+        return 0
+
+
+def window_rect(hwnd):
+    """창이 보이는 상태면 (왼쪽, 위, 오른쪽, 아래), 닫혔거나 최소화·숨김이면 None"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        u, dwm = ctypes.windll.user32, ctypes.windll.dwmapi
+        if not u.IsWindow(hwnd) or not u.IsWindowVisible(hwnd) or u.IsIconic(hwnd):
+            return None
+        cloaked = ctypes.c_int(0)
+        dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), 4)
+        if cloaked.value:
+            return None
+        rc = wintypes.RECT()
+        if dwm.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(rc), ctypes.sizeof(rc)) != 0:
+            u.GetWindowRect(hwnd, ctypes.byref(rc))
+        return rc.left, rc.top, rc.right, rc.bottom
+    except Exception:
+        return None
+
+
+def list_top_surfaces(min_top):
+    """스누피가 올라설 수 있는 창 윗변 목록 [(왼쪽, 위, 오른쪽, 창 핸들), ...]"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+    except Exception:
+        return []
+    own_pid = os.getpid()
+    out = []
+
+    def cb(hwnd, lp):
+        try:
+            pid = wintypes.DWORD()
+            user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+            if pid.value == own_pid or user32.GetWindowTextLengthW(hwnd) == 0:
+                return True
+            if user32.GetWindowLongW(hwnd, -20) & 0x80:
+                return True
+            rc = window_rect(hwnd)
+            if not rc:
+                return True
+            l, t, r, b = rc
+            if r - l >= 150 and b - t >= 80 and t >= min_top:
+                out.append((l, t, r, hwnd))
+        except Exception:
+            pass
+        return True
+
+    proc = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)(cb)
+    user32.EnumWindows(proc, 0)
+    return out
+
+
 def make_tray_image():
     """트레이 아이콘: 사용자가 넣은 스누피 이미지 우선 사용, 없으면 스누피 스타일 기본 아이콘"""
     from PIL import Image, ImageDraw, ImageOps
@@ -622,6 +687,9 @@ class Pet:
         self.L, self.T, self.R, self.B = work_area(root)
         self.x = random.uniform(self.L, max(self.L, self.R - self.W))
         self.y = self.B - self.H
+        self.surface = None        # None = 바닥(작업표시줄 위), 아니면 올라가 있는 창 {"l","t","r","hwnd"}
+        self.fall_vy = 0.0
+        self._press = None
         self.facing = random.choice((1, -1))
         self.state, self.timer = "walk", random.randint(150, 400)
         self.t, self.phase, self.wag = 0, 0.0, 0.0
@@ -644,7 +712,9 @@ class Pet:
         self._pkg_win = None
         self._init_gemini()
 
-        self.cv.bind("<Button-1>", lambda e: self.say("cheer"))
+        self.cv.bind("<ButtonPress-1>", self._on_press)
+        self.cv.bind("<B1-Motion>", self._on_motion)
+        self.cv.bind("<ButtonRelease-1>", self._on_release)
         self.cv.bind("<Button-3>", self.popup)
         self.menu = tk.Menu(root, tearoff=0)
         self.build_menu()
@@ -1231,7 +1301,8 @@ class Pet:
         if not force and area == (self.L, self.T, self.R, self.B):
             return
         self.L, self.T, self.R, self.B = area
-        self.y = self.B - self.H
+        if self.surface is None and self.state not in ("drag", "fall"):
+            self.y = self.B - self.H
         if self.state in ("lean", "to_lean", "lean_slide"):
             self.state, self.timer = "walk", random.randint(120, 300)
         self.x = min(max(self.x, self.L), max(self.L, self.R - self.W))
@@ -1241,7 +1312,9 @@ class Pet:
         """스누피가 안 보일 때: 화면 가운데 바닥으로 데려오기"""
         if self.hidden:
             self.show()
+        self.surface = None
         self._refresh_screen(force=True)
+        self.y = self.B - self.H
         self.draw_off = 0.0
         self.x = self.L + (self.R - self.L - self.W) / 2
         self.state, self.timer = "walk", random.randint(150, 300)
@@ -1249,20 +1322,183 @@ class Pet:
         self.root.attributes("-topmost", True)
         self.say_text("저 여기 있어요!")
 
+    # ---------- 들어서 옮기기 · 떨어지기 · 창 위에서 걷기 ----------
+    def _gy(self):
+        return self.H - 8 * self.S            # 창(캔버스) 안에서 발이 닿는 높이
+
+    def _pet_h(self):
+        return self.head_top * self.S         # 스누피 키(화면 px)
+
+    def _on_press(self, e):
+        self._press = (time.time(), e.x_root, e.y_root)
+        self._press_job = self.root.after(400, self._start_drag)   # 0.4초 누르고 있으면 들기
+
+    def _on_motion(self, e):
+        if self.state == "drag" or not self._press:
+            return
+        if abs(e.x_root - self._press[1]) + abs(e.y_root - self._press[2]) > 10:
+            self._start_drag()                 # 누른 채로 끌면 바로 들기
+
+    def _on_release(self, e):
+        job = getattr(self, "_press_job", None)
+        if job:
+            try:
+                self.root.after_cancel(job)
+            except Exception:
+                pass
+            self._press_job = None
+        if self.state == "drag":
+            self._drop()
+        elif self._press:
+            self.say(self.conf.get("click_talk", "cheer"))   # 짧게 클릭: 말하기
+        self._press = None
+
+    def _start_drag(self):
+        self._press_job = None
+        if not self._press or self.state == "drag":
+            return
+        mx, my = self.root.winfo_pointerxy()
+        self.x += self.draw_off                # 화면 끝에 기대 있었다면 실제 위치로 맞추고
+        self.draw_off = 0.0
+        self._grab = (mx - self.x, my - self.y)
+        self.surface = None
+        self.jump, self.vy = 0.0, 0.0
+        self.msg_t = 0
+        self.state = "drag"
+
+    def _drag_step(self, mx, my):
+        self.x = min(max(mx - self._grab[0], self.L - self.W / 2), self.R - self.W / 2)
+        self.y = min(max(my - self._grab[1], self.T - self._gy() + self._pet_h()), self.B - self.H)
+
+    def _landing_at(self, feet_x, y_from, y_to):
+        """발이 y_from→y_to로 내려가는 동안 닿는 창 윗변 (없으면 None)"""
+        min_top = self.T + self._pet_h() + 20     # 화면 맨 위에 붙은 창(최대화 등)에는 안 올라감
+        best = None
+        skip = getattr(self, "_fall_from", None)          # 방금 떨어져 나온 창에는 다시 안 내려앉음
+        for l, t, r, hwnd in list_top_surfaces(min_top):
+            if hwnd == skip:
+                continue
+            if l + 10 < feet_x < r - 10 and y_from - 2 <= t <= y_to + 2:
+                if _root_at(feet_x, t + 4) in (hwnd, 0):     # 그 자리 윗변이 다른 창에 가려 있지 않을 때만
+                    if best is None or t < best[1]:
+                        best = (l, t, r, hwnd)
+        return best
+
+    def _land(self, surf):
+        S = self.S
+        if surf:
+            l, t, r, hwnd = surf
+            self.surface = {"l": l, "t": t, "r": r, "hwnd": hwnd}
+            self.y = t - self._gy()
+        else:
+            self.surface = None
+            self.y = self.B - self.H
+        self.fall_vy = 0.0
+        self._fall_from = None
+        self._high_wait = 0
+        self.squash = 0.22
+        self.state, self.timer = "walk", random.randint(60, 180)
+        if surf is None and getattr(self, "_rest_after_fall", False):
+            self._rest_after_fall = False
+            if self._plan_lean():           # 뛰어내렸으면 바로 쉬러 감
+                return
+        self._rest_after_fall = False
+        if self._is_chic():
+            self._rest_soon = True          # 옮겨졌어도 시크하게: 20초 안에 다시 쉬러 감
+            self.timer = random.randint(150, 600)
+
+    def _drop(self):
+        feet_x, feet_y = self.x + self.W / 2, self.y + self._gy()
+        surf = self._landing_at(feet_x, feet_y - 12, feet_y + 28)
+        if surf:
+            self._land(surf)
+        elif feet_y >= self.B - 8 * self.S - 2:
+            self._land(None)
+        else:
+            self.state, self.fall_vy, self._fall_dx = "fall", 0.0, 0.0     # 공중에서 놓으면 떨어짐
+            self._fall_from = None
+
+    def _begin_fall(self, dx=0.0):
+        self._fall_from = self.surface["hwnd"] if self.surface else None
+        self.surface = None
+        self.state, self.fall_vy, self._fall_dx = "fall", -2.5 * self.S, dx   # 살짝 폴짝 하며 떨어짐
+
+    def _fall_step(self):
+        S = self.S
+        self.fall_vy = min(self.fall_vy + 1.1 * S, 32 * S)
+        prev = self.y + self._gy()
+        self.y += self.fall_vy
+        self.x = min(max(self.x + self._fall_dx, self.L), self.R - self.W)
+        feet = self.y + self._gy()
+        if self.fall_vy > 0:
+            surf = self._landing_at(self.x + self.W / 2, prev, feet)
+            if surf:
+                self._land(surf)
+                return
+        if feet >= self.B - 8 * S:
+            self._land(None)
+
+    def _track_surface(self):
+        """올라가 있는 창이 움직이면 같이 움직이고, 닫히거나 최소화되면 떨어짐"""
+        sf = self.surface
+        rc = window_rect(sf["hwnd"])
+        if not rc:
+            self._begin_fall()
+            return
+        l, t, r, b = rc
+        if (l, t, r) != (sf["l"], sf["t"], sf["r"]):
+            self.x += l - sf["l"]
+            self.y += t - sf["t"]
+            sf.update({"l": l, "t": t, "r": r})
+        cx = self.x + self.W / 2
+        if not (l < cx < r) or t < self.T + self._pet_h() + 20:
+            self._begin_fall()
+
+    def _surface_edge_check(self):
+        """창 위에서 걷다가 끝에 닿았을 때: 낮으면 떨어지고, 높으면(키의 3배 이상) 돌아섬"""
+        sf = self.surface
+        hw = self.half_w * self.S * 0.6
+        cx = self.x + self.W / 2
+        if sf["l"] + hw <= cx <= sf["r"] - hw:
+            return
+        if self.B - sf["t"] >= 3 * self._pet_h():
+            self.x = (sf["l"] + hw if cx < sf["l"] + hw else sf["r"] - hw) - self.W / 2
+            self.facing *= -1
+        else:
+            self._begin_fall(dx=self.facing * WALK_SPEED * self.S)
+
     # ---------- 쉬기: 열린 창 모서리에 기대기 ----------
     LEAN_FRAMES = 900    # 약 30초 (한 프레임 33ms)
     # 성격별 움직임: walk_p=걸을 확률, stand_p=그 자리에 서 있을 확률(나머지는 기대어 쉬기)
     ACTIVITY = {
         "lively": {"label": "활발 (많이 돌아다님)", "walk_p": 0.65, "walk": (150, 500), "stand_p": 0.10,
-                   "stand": (60, 150), "lean": 600, "speed": 1.0},
+                   "stand": (60, 150), "lean": 900, "speed": 1.0},     # 활발: 30초
         "normal": {"label": "보통", "walk_p": 0.45, "walk": (120, 360), "stand_p": 0.20,
-                   "stand": (90, 240), "lean": 900, "speed": 1.0},
+                   "stand": (90, 240), "lean": 9000, "speed": 1.0},
         "chic":   {"label": "시크 (잘 안 움직이고 자주 쉼)", "walk_p": 0.25, "walk": (60, 180), "stand_p": 0.35,
-                   "stand": (150, 450), "lean": 1200, "speed": 0.8},
+                   "stand": (150, 450), "lean": 9000, "speed": 0.8},
     }
+
+    def _is_chic(self):
+        return self.conf.get("activity", "chic") == "chic"
+
+    def _lean_allowed(self):
+        """시크는 쉬기 = 항상 5분 기대기. 보통·활발은 메뉴에서 켜고 끔"""
+        return True if self._is_chic() else self.conf.get("lean_windows", True)
+
+    def _resting(self):
+        return self.state in ("to_lean", "lean_slide", "lean")
 
     def _act(self):
         return self.ACTIVITY.get(self.conf.get("activity", "chic"), self.ACTIVITY["chic"])
+
+    TALKS = (("cheer", "응원해 줘"), ("joke", "웃긴 말 해 줘"), ("checkin", "안부 물어봐"))
+
+    def set_click_talk(self, key):
+        self.conf["click_talk"] = key
+        save_conf(self.conf)
+        self.build_menu()
+        self.say(key)       # 고르자마자 한 번 들려주기
 
     def toggle_greet(self):
         self.conf["greet_mouse"] = not self.conf.get("greet_mouse", True)
@@ -1283,33 +1519,10 @@ class Pet:
             return self.imgs.get("sit", self.imgs["walk1"]).get("back", self.half_w * self.S)
         return 34 * self.S
 
-    LEAN_OVERLAP_DEFAULT = 8    # 기본: 팔이 창 모서리 안쪽으로 8px 걸침
+    LEAN_OVERLAP = 10    # 팔이 창 모서리 안쪽으로 걸치는 정도(px, 고정)
 
     def _lean_overlap(self):
-        """팔이 창 모서리를 넘어 걸치는 정도 (화면 px, 배율 반영)"""
-        try:
-            v = int(self.conf.get("lean_overlap", self.LEAN_OVERLAP_DEFAULT))
-        except (TypeError, ValueError):
-            v = self.LEAN_OVERLAP_DEFAULT
-        return max(0, min(v, 60)) * self.S
-
-    def change_lean_overlap(self):
-        v = self._ask_text("팔 걸치는 정도",
-                           "창 모서리에 팔이 얼마나 걸칠지 픽셀로 입력하세요 (0 = 딱 닿기, 기본 8, 최대 60):",
-                           str(self.conf.get("lean_overlap", self.LEAN_OVERLAP_DEFAULT)))
-        if v is None:
-            return
-        try:
-            n = max(0, min(int(v.strip()), 60))
-        except ValueError:
-            self.say_text("숫자로 입력해 주세요!")
-            return
-        self.conf["lean_overlap"] = n
-        save_conf(self.conf)
-        self.build_menu()
-        if self.state == "lean":
-            self.state, self.timer = "walk", random.randint(30, 60)   # 다음에 기댈 때부터 바로 반영
-        self.say_text(f"이제 팔을 {n}px 걸칠게요!")
+        return self.LEAN_OVERLAP * self.S
 
     def _hand_height(self):
         """바닥(작업표시줄 위)에서 창에 닿는 지점까지 높이(화면 px)"""
@@ -1321,7 +1534,7 @@ class Pet:
 
     def _plan_lean(self):
         """가까운 창 모서리를 골라 기대러 가기. 못 찾으면 False"""
-        if not self.conf.get("lean_windows", True):
+        if not self._lean_allowed():
             return False
         pet_h = (self.head_top + 10) * self.S
         edges = list_lean_edges((self.L, self.T, self.R, self.B), pet_h, self._hand_height())
@@ -1329,8 +1542,12 @@ class Pet:
         back = self._back_extent()
         ov = self._lean_overlap()           # 팔이 창 안으로 걸치는 정도(px)
         options = []
-        for ex, hwnd in edges:
-            for side in (-1, 1):            # -1: 모서리 왼쪽에 섬(왼쪽을 봄), 1: 모서리 오른쪽에 섬(오른쪽을 봄)
+        for e in edges:
+            ex, hwnd = e[0], e[1]
+            kind = e[2] if len(e) > 2 else None
+            # 창 바깥에서만 기대기: 창의 왼쪽 모서리면 그 왼쪽(바깥), 오른쪽 모서리면 그 오른쪽(바깥)에 섬
+            sides = (-1,) if kind == "L" else (1,) if kind == "R" else (-1, 1)
+            for side in sides:              # -1: 모서리 왼쪽에 섬(왼쪽을 봄), 1: 모서리 오른쪽에 섬(오른쪽을 봄)
                 tc = ex - back + ov if side == -1 else ex + back - ov
                 tx = tc - self.W / 2
                 if self.L <= tx <= self.R - self.W:
@@ -1361,14 +1578,14 @@ class Pet:
         if info.get("screen"):
             return True     # 화면 끝은 항상 그대로
         pet_h = (self.head_top + 10) * self.S
-        return any(abs(x - info["x"]) <= 4
-                   for x, _ in list_lean_edges((self.L, self.T, self.R, self.B), pet_h, self._hand_height()))
+        return any(abs(e[0] - info["x"]) <= 4
+                   for e in list_lean_edges((self.L, self.T, self.R, self.B), pet_h, self._hand_height()))
 
     def toggle_lean(self):
         self.conf["lean_windows"] = not self.conf.get("lean_windows", True)
         save_conf(self.conf)
         self.build_menu()
-        self.say_text("쉴 때 창에 기댈게요!" if self.conf["lean_windows"] else "이제 그냥 앉아서 쉴게요.")
+        self.say_text("쉴 때 창에 기댈게요!" if self.conf["lean_windows"] else "쉬지 않고 계속 돌아다닐게요!")
 
     # ---------- PC 조작: 프로그램 열기 (목록에 있는 것만, 삭제 기능 없음) ----------
     def _launch(self, target):
@@ -1470,8 +1687,41 @@ class Pet:
                 "double": f"더블클릭{xy}", "wait": f"대기 {st.get('sec', 0):g}초",
                 "key": f"키 누르기: {st.get('key', '')}"}.get(t, str(st))
 
+    MACRO_HELP = (
+        "【매크로란?】 정해 둔 클릭·기다리기·키 누르기를 순서대로 대신 해 주는 기능이에요.\n\n"
+        "【만드는 순서】\n"
+        "① 맨 위 '매크로 이름'에 이름을 써요. (예: 출석 체크)\n"
+        "② 오른쪽에서 할 일을 순서대로 넣어요.\n"
+        "   · 🖱 클릭: 종류(왼쪽·오른쪽·더블·이동만)를 고르고 [📍 위치 찍기]를 눌러요.\n"
+        "     이 창이 잠깐 숨으면, 마우스를 클릭할 곳에 올려 두고 키보드 F8을 누르세요.\n"
+        "   · ⏱ 기다리기: 몇 초 기다릴지 정하고 [넣기]\n"
+        "   · ⌨ 키 누르기: 누를 키를 고르고 [넣기]\n"
+        "   새 단계는 표에서 선택한 단계 바로 아래에 들어가요. (선택 안 하면 맨 끝)\n"
+        "③ 고치기: 표에서 단계를 더블클릭하면 값(초·키·위치)을 바꿀 수 있어요.\n"
+        "   ▲ ▼ 로 순서를 바꾸고, [빼기]로 단계를 지워요.\n"
+        "④ 반복 횟수를 정하고 [저장] → [▶ 시험 실행]으로 한 번 돌려 보세요.\n\n"
+        "【실행하기】 스누피 우클릭 → PC 도우미 → 매크로 → 매크로 이름\n"
+        "   → 지금 실행(5초 뒤) / 몇 분 뒤 실행 / 시각 정해서 실행(예: 15:30)\n\n"
+        "【멈추기】 Ctrl + Alt + S  또는  마우스를 화면 왼쪽 위 모서리로 휙\n\n"
+        "【주의】 클릭 위치는 화면 좌표예요. 대상 창을 옮기거나 크기를 바꾸면 위치를 다시 찍어 주세요.\n"
+        "   매크로가 도는 동안에는 마우스·키보드를 쓰지 마세요."
+    )
+
+    def show_macro_help(self, parent=None):
+        win = tk.Toplevel(parent or self.root)
+        win.title("매크로 사용법")
+        win.attributes("-topmost", True)
+        win.resizable(False, False)
+        fr = tk.Frame(win, padx=18, pady=14, bg="#ffffff")
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text="📖 매크로 사용법", font=("맑은 고딕", 12, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        tk.Label(fr, text=self.MACRO_HELP, font=("맑은 고딕", 9), bg="#ffffff", justify="left",
+                 anchor="w", wraplength=520).pack(fill="x", pady=(8, 10))
+        tk.Button(fr, text="확인", command=win.destroy, padx=12).pack(anchor="e")
+        self._place_clear_of_pet(win)
+
     def open_macro_editor(self, name=None):
-        macros = self.conf.get("macros", {})
+        F, FB = ("맑은 고딕", 9), ("맑은 고딕", 9, "bold")
         win = tk.Toplevel(self.root)
         win.title(f"{self.name} - 매크로 만들기·고치기")
         win.resizable(False, False)
@@ -1479,106 +1729,245 @@ class Pet:
         fr = tk.Frame(win, padx=14, pady=12)
         fr.pack(fill="both", expand=True)
 
-        top = tk.Frame(fr)
-        top.pack(fill="x")
-        tk.Label(top, text="매크로 이름", font=("맑은 고딕", 9)).pack(side="left")
-        name_var = tk.StringVar(value=name or "")
-        name_box = ttk.Combobox(top, textvariable=name_var, values=list(macros.keys()), width=24)
-        name_box.pack(side="left", padx=6)
-        steps = [dict(x) for x in macros.get(name, {}).get("steps", [])] if name else []
-        rep_var = tk.StringVar(value=str(macros.get(name, {}).get("repeat", 1)) if name else "1")
+        # 안내 줄
+        guide = tk.Frame(fr, bg="#e8f0fe", padx=10, pady=7)
+        guide.pack(fill="x")
+        tk.Label(guide, text="① 이름 정하기  →  ② 오른쪽에서 할 일 넣기  →  ③ 저장  →  ④ 시험 실행",
+                 bg="#e8f0fe", fg="#174ea6", font=FB, anchor="w").pack(side="left")
+        tk.Button(guide, text="? 자세한 사용법", font=F, command=lambda: self.show_macro_help(win)).pack(side="right")
 
-        mid = tk.Frame(fr)
-        mid.pack(fill="both", pady=(8, 4))
-        lb = tk.Listbox(mid, width=42, height=12, font=("맑은 고딕", 9), activestyle="none", exportselection=False)
-        lb.pack(side="left", fill="both")
-        side = tk.Frame(mid)
-        side.pack(side="left", fill="y", padx=(8, 0))
-        status = tk.Label(fr, text="좌표가 필요한 단계는 버튼을 누른 뒤, 마우스를 그 자리에 두고 F8을 누르세요.",
-                          font=("맑은 고딕", 8), fg="#5f6368", anchor="w", wraplength=420, justify="left")
+        # 이름 줄
+        top = tk.Frame(fr)
+        top.pack(fill="x", pady=(10, 8))
+        tk.Label(top, text="매크로 이름", font=FB).pack(side="left")
+        name_var = tk.StringVar(value=name or "")
+        name_box = ttk.Combobox(top, textvariable=name_var, width=28,
+                                values=list(self.conf.get("macros", {}).keys()))
+        name_box.pack(side="left", padx=6)
+        steps = []
+        rep_var = tk.StringVar(value="1")
+
+        # 본문: 왼쪽 단계 표 / 오른쪽 넣기 패널
+        body = tk.Frame(fr)
+        body.pack(fill="both")
+        left = tk.Frame(body)
+        left.pack(side="left", fill="both")
+        tbl = tk.Frame(left)
+        tbl.pack(fill="both")
+        tree = ttk.Treeview(tbl, columns=("no", "act", "val"), show="headings", height=12, selectmode="browse")
+        for c, t, w in (("no", "순서", 46), ("act", "할 일", 120), ("val", "위치 · 값", 150)):
+            tree.heading(c, text=t)
+            tree.column(c, width=w, anchor="center" if c == "no" else "w", stretch=False)
+        tree.pack(side="left", fill="both")
+        sb = ttk.Scrollbar(tbl, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=sb.set)
+        sb.pack(side="left", fill="y")
+        empty_lbl = tk.Label(left, text="아직 할 일이 없어요. 오른쪽에서 넣어 주세요 →", font=F, fg="#80868b")
+        edit_row = tk.Frame(left)
+        edit_row.pack(fill="x", pady=(6, 0))
+
+        right = tk.Frame(body, padx=12)
+        right.pack(side="left", fill="y")
+        status = tk.Label(fr, text="", font=F, anchor="w", justify="left", wraplength=560)
+
+        def say(msg, color="#5f6368"):
+            status.config(text=msg, fg=color)
+
+        def act_val(st):
+            t = st.get("type")
+            act = {"move": "🖱 마우스 이동", "left": "🖱 왼쪽 클릭", "right": "🖱 오른쪽 클릭",
+                   "double": "🖱 더블클릭", "wait": "⏱ 기다리기", "key": "⌨ 키 누르기"}.get(t, t)
+            if "x" in st:
+                val = f"({st['x']}, {st['y']})"
+            elif t == "wait":
+                val = f"{st.get('sec', 0):g}초"
+            else:
+                val = st.get("key", "")
+            return act, val
 
         def refresh(sel=None):
-            lb.delete(0, "end")
-            for i, st in enumerate(steps, 1):
-                lb.insert("end", f"{i}. {self._step_text(st)}")
-            if sel is not None and steps:
-                lb.select_set(min(sel, len(steps) - 1))
+            tree.delete(*tree.get_children())
+            for i, st in enumerate(steps):
+                act, val = act_val(st)
+                tree.insert("", "end", iid=str(i), values=(i + 1, act, val))
+            if steps:
+                empty_lbl.pack_forget()
+                if sel is not None:
+                    k = str(min(sel, len(steps) - 1))
+                    tree.selection_set(k)
+                    tree.see(k)
+            else:
+                empty_lbl.pack(before=edit_row, pady=(4, 0))
+
+        def cur_index():
+            sel = tree.selection()
+            return int(sel[0]) if sel else None
 
         def insert_step(st):
-            cur = lb.curselection()
-            pos = cur[0] + 1 if cur else len(steps)
+            i = cur_index()
+            pos = i + 1 if i is not None else len(steps)
             steps.insert(pos, st)
             refresh(pos)
 
-        def capture(kind):
-            status.config(text=f"[{self._step_text({'type': kind})}] 마우스를 원하는 곳에 두고 F8을 누르세요. (취소: Esc)",
-                          fg="#d93025")
+        # 위치 찍기: 편집 창을 잠깐 숨기고, 마우스 옆에 안내 띄우기 → F8로 찍기, Esc로 취소
+        def capture(kind, replace_index=None):
+            win.withdraw()
+            tip = tk.Toplevel(self.root)
+            tip.overrideredirect(True)
+            tip.attributes("-topmost", True)
+            lab = tk.Label(tip, font=("맑은 고딕", 9, "bold"), bg="#202124", fg="white",
+                           padx=8, pady=5, justify="left")
+            lab.pack()
+            kind_txt = act_val({"type": kind})[0].replace("🖱 ", "")
+
+            def finish(done_msg=None, color="#188038"):
+                try:
+                    tip.destroy()
+                except Exception:
+                    pass
+                win.deiconify()
+                win.lift()
+                if done_msg:
+                    say(done_msg, color)
 
             def poll():
                 if not win.winfo_exists():
                     return
-                if key_down(0x77):            # F8
+                try:
                     x, y = cursor_pos()
-                    insert_step({"type": kind, "x": x, "y": y})
-                    status.config(text=f"좌표 ({x}, {y})를 넣었어요.", fg="#188038")
+                except Exception:
+                    finish("이 PC에서는 위치를 읽을 수 없어요.", "#d93025")
+                    return
+                lab.config(text=f"[{kind_txt}] 위치 ({x}, {y})\nF8: 여기로 정하기   Esc: 취소")
+                tip.geometry(f"+{x + 18}+{y + 18}")
+                if key_down(0x77):            # F8
+                    if replace_index is None:
+                        insert_step({"type": kind, "x": x, "y": y})
+                    else:
+                        steps[replace_index].update({"x": x, "y": y})
+                        refresh(replace_index)
+                    finish(f"위치 ({x}, {y})를 넣었어요.")
                     return
                 if key_down(0x1B):            # Esc
-                    status.config(text="좌표 찍기를 취소했어요.", fg="#5f6368")
+                    finish("위치 찍기를 취소했어요.", "#5f6368")
                     return
-                win.after(50, poll)
-            win.after(300, poll)
+                win.after(40, poll)
+            win.after(250, poll)
+
+        # 오른쪽 패널: 마우스
+        g1 = tk.LabelFrame(right, text=" 🖱 클릭 ", font=FB, padx=8, pady=6)
+        g1.pack(fill="x")
+        click_var = tk.StringVar(value="left")
+        for v, t in (("left", "왼쪽 클릭"), ("right", "오른쪽 클릭"), ("double", "더블클릭"), ("move", "마우스 이동만")):
+            tk.Radiobutton(g1, text=t, variable=click_var, value=v, font=F).pack(anchor="w")
+        tk.Button(g1, text="📍 위치 찍기 (F8)", font=FB, bg="#1a73e8", fg="white",
+                  command=lambda: capture(click_var.get())).pack(fill="x", pady=(6, 0))
+
+        # 기다리기
+        g2 = tk.LabelFrame(right, text=" ⏱ 기다리기 ", font=FB, padx=8, pady=6)
+        g2.pack(fill="x", pady=(8, 0))
+        sec_var = tk.StringVar(value="3")
+        r2 = tk.Frame(g2)
+        r2.pack(fill="x")
+        tk.Spinbox(r2, from_=0.5, to=3600, increment=0.5, textvariable=sec_var, width=7, font=F).pack(side="left")
+        tk.Label(r2, text="초", font=F).pack(side="left", padx=(3, 8))
 
         def add_wait():
-            v = self._ask_text("대기", "몇 초 기다릴까요? (예: 3, 0.5, 90)", "3")
             try:
-                sec = max(0.1, min(float(v), 3600))
-            except (TypeError, ValueError):
+                sec = max(0.1, min(float(sec_var.get()), 3600))
+            except ValueError:
+                say("기다릴 시간을 숫자로 넣어 주세요.", "#d93025")
                 return
             insert_step({"type": "wait", "sec": sec})
+            say(f"{sec:g}초 기다리기를 넣었어요.", "#188038")
+        tk.Button(r2, text="넣기", command=add_wait, font=F).pack(side="left")
+
+        # 키 누르기
+        g3 = tk.LabelFrame(right, text=" ⌨ 키 누르기 ", font=FB, padx=8, pady=6)
+        g3.pack(fill="x", pady=(8, 0))
+        key_var = tk.StringVar(value="Enter")
+        r3 = tk.Frame(g3)
+        r3.pack(fill="x")
+        ttk.Combobox(r3, textvariable=key_var, values=list(MACRO_KEYS.keys()), width=10,
+                     state="readonly").pack(side="left")
 
         def add_key():
-            v = self._ask_text("키 누르기", "누를 키: " + ", ".join(MACRO_KEYS.keys()), "Enter")
-            if v is None:
-                return
-            k = next((k for k in MACRO_KEYS if k.lower() == v.strip().lower()), None)
-            if not k:
-                status.config(text="목록에 있는 키 이름으로 입력해 주세요.", fg="#d93025")
-                return
-            insert_step({"type": "key", "key": k})
+            insert_step({"type": "key", "key": key_var.get()})
+            say(f"{key_var.get()} 키 누르기를 넣었어요.", "#188038")
+        tk.Button(r3, text="넣기", command=add_key, font=F).pack(side="left", padx=(8, 0))
 
+        # 표 아래: 순서 바꾸기 / 고치기 / 빼기
         def move(d):
-            cur = lb.curselection()
-            if not cur:
+            i = cur_index()
+            if i is None:
+                say("먼저 표에서 단계를 하나 고르세요.", "#d93025")
                 return
-            i, j = cur[0], cur[0] + d
+            j = i + d
             if 0 <= j < len(steps):
                 steps[i], steps[j] = steps[j], steps[i]
                 refresh(j)
 
-        def drop_step():
-            cur = lb.curselection()
-            if cur:
-                steps.pop(cur[0])
-                refresh(cur[0])
+        def edit_step(e=None):
+            i = cur_index()
+            if i is None:
+                say("먼저 표에서 단계를 하나 고르세요.", "#d93025")
+                return
+            st = steps[i]
+            t = st.get("type")
+            if t == "wait":
+                v = self._ask_text("기다리기 고치기", "몇 초 기다릴까요?", f"{st.get('sec', 3):g}")
+                try:
+                    st["sec"] = max(0.1, min(float(v), 3600))
+                except (TypeError, ValueError):
+                    return
+                refresh(i)
+            elif t == "key":
+                v = self._ask_text("키 고치기", "누를 키: " + ", ".join(MACRO_KEYS.keys()), st.get("key", "Enter"))
+                k = next((k for k in MACRO_KEYS if v and k.lower() == v.strip().lower()), None)
+                if k:
+                    st["key"] = k
+                    refresh(i)
+            else:
+                capture(t, replace_index=i)
 
-        def load(e=None):
-            nm = name_var.get().strip()
+        def drop():
+            i = cur_index()
+            if i is None:
+                say("먼저 표에서 단계를 하나 고르세요.", "#d93025")
+                return
+            steps.pop(i)
+            refresh(i if steps else None)
+
+        for txt, cmd in (("▲ 위로", lambda: move(-1)), ("▼ 아래로", lambda: move(1)),
+                         ("✎ 고치기", edit_step), ("✕ 빼기", drop)):
+            tk.Button(edit_row, text=txt, command=cmd, font=F, padx=6).pack(side="left", padx=(0, 4))
+        tree.bind("<Double-1>", edit_step)
+
+        # 불러오기 / 새로 만들기 / 저장 / 시험 실행
+        def load(nm):
             m = self.conf.get("macros", {}).get(nm)
-            if m:
-                steps[:] = [dict(x) for x in m.get("steps", [])]
-                rep_var.set(str(m.get("repeat", 1)))
-                refresh()
+            steps[:] = [dict(x) for x in m.get("steps", [])] if m else []
+            rep_var.set(str(m.get("repeat", 1)) if m else "1")
+            refresh(0 if steps else None)
 
-        name_box.bind("<<ComboboxSelected>>", load)
+        def new_macro():
+            name_var.set("")
+            steps.clear()
+            rep_var.set("1")
+            refresh()
+            say("새 매크로를 만들어요. 이름부터 정해 주세요.")
 
-        def save():
+        name_box.bind("<<ComboboxSelected>>", lambda e: load(name_var.get()))
+        tk.Button(top, text="＋ 새로 만들기", command=new_macro, font=F).pack(side="left", padx=4)
+
+        def save(quiet=False):
             nm = name_var.get().strip()[:30]
             if not nm:
-                status.config(text="매크로 이름을 입력해 주세요.", fg="#d93025")
-                return
+                say("매크로 이름을 먼저 정해 주세요.", "#d93025")
+                return None
             if not steps:
-                status.config(text="단계를 하나 이상 넣어 주세요.", fg="#d93025")
-                return
+                say("할 일을 하나 이상 넣어 주세요.", "#d93025")
+                return None
             try:
                 r = max(0, min(int(rep_var.get()), 9999))
             except ValueError:
@@ -1589,24 +1978,48 @@ class Pet:
             save_conf(self.conf)
             name_box.config(values=list(ms.keys()))
             self.build_menu()
-            status.config(text=f"'{nm}'을(를) 저장했어요. 우클릭 → 매크로에서 실행할 수 있어요.", fg="#188038")
+            if not quiet:
+                say(f"'{nm}'을(를) 저장했어요. 실행: 스누피 우클릭 → PC 도우미 → 매크로", "#188038")
+            return nm
 
-        for txt, cmd in (("＋ 왼쪽 클릭", lambda: capture("left")), ("＋ 오른쪽 클릭", lambda: capture("right")),
-                         ("＋ 더블클릭", lambda: capture("double")), ("＋ 마우스 이동만", lambda: capture("move")),
-                         ("＋ 대기", add_wait), ("＋ 키 누르기", add_key)):
-            tk.Button(side, text=txt, command=cmd, width=14, anchor="w").pack(fill="x", pady=1)
-        tk.Frame(side, height=6).pack()
-        for txt, cmd in (("▲ 위로", lambda: move(-1)), ("▼ 아래로", lambda: move(1)), ("단계 빼기", drop_step)):
-            tk.Button(side, text=txt, command=cmd, width=14, anchor="w").pack(fill="x", pady=1)
+        def test_run():
+            nm = save(quiet=True)
+            if not nm:
+                return
+            if getattr(self, "_macro_running", False) or getattr(self, "_macro_job", None):
+                say("이미 실행·예약된 매크로가 있어요. 먼저 멈춰 주세요.", "#d93025")
+                return
+            win.withdraw()                      # 시험 실행 동안 편집 창이 클릭을 가리지 않게
 
-        status.pack(fill="x", pady=(2, 6))
+            def back():
+                if getattr(self, "_macro_running", False):
+                    win.after(300, back)
+                    return
+                if win.winfo_exists():
+                    win.deiconify()
+                    win.lift()
+                    say("시험 실행이 끝났어요. 위치가 어긋났다면 그 단계를 더블클릭해서 다시 찍어 주세요.", "#188038")
+            self._start_macro(nm)
+            win.after(500, back)
+
+        status.pack(fill="x", pady=(8, 6))
         bot = tk.Frame(fr)
         bot.pack(fill="x")
-        tk.Label(bot, text="반복 횟수 (0 = 멈출 때까지)", font=("맑은 고딕", 9)).pack(side="left")
-        tk.Spinbox(bot, from_=0, to=9999, textvariable=rep_var, width=6).pack(side="left", padx=6)
-        tk.Button(bot, text="닫기", command=win.destroy, padx=8).pack(side="right")
-        tk.Button(bot, text="저장", command=save, bg="#1a73e8", fg="white", padx=10).pack(side="right", padx=4)
-        refresh()
+        tk.Label(bot, text="반복 횟수", font=FB).pack(side="left")
+        tk.Spinbox(bot, from_=0, to=9999, textvariable=rep_var, width=6, font=F).pack(side="left", padx=6)
+        tk.Label(bot, text="(0 = 멈출 때까지 계속)", font=F, fg="#80868b").pack(side="left")
+        tk.Button(bot, text="닫기", command=win.destroy, padx=10, font=F).pack(side="right")
+        tk.Button(bot, text="저장", command=save, bg="#1a73e8", fg="white", padx=12, font=FB).pack(side="right", padx=4)
+        tk.Button(bot, text="▶ 시험 실행", command=test_run, padx=10, font=FB).pack(side="right")
+        tk.Label(fr, text="멈추기: Ctrl + Alt + S  또는  마우스를 화면 왼쪽 위 모서리로 휙",
+                 font=F, fg="#d93025", anchor="w").pack(fill="x", pady=(8, 0))
+
+        if name:
+            load(name)
+            say("단계를 더블클릭하면 고칠 수 있어요. 새 단계는 선택한 단계 바로 아래에 들어가요.")
+        else:
+            refresh()
+            say("매크로 이름을 정하고, 오른쪽에서 할 일을 순서대로 넣어 주세요.")
         self._place_clear_of_pet(win)
 
     def schedule_macro(self, name, when="now"):
@@ -3074,6 +3487,7 @@ class Pet:
             except Exception:
                 pass
         self.cv.config(width=self.W, height=self.H)
+        self.surface = None
         self.y = self.B - self.H
         self.x = min(max(self.L, self.x), max(self.L, self.R - self.W))
         self.root.geometry(f"{self.W}x{self.H}+{int(self.x)}+{int(self.y)}")
@@ -3140,9 +3554,13 @@ class Pet:
         m.add_command(label="매일/매주 알림 규칙 관리", command=self.open_rules_dialog)
         m.add_command(label="오늘 날씨 / 기상특보 지역 설정", command=self.open_weather_settings)
         m.add_separator()
-        m.add_command(label="응원해 줘", command=lambda: self.say("cheer"))
-        m.add_command(label="웃긴 말 해 줘", command=lambda: self.say("joke"))
-        m.add_command(label="안부 물어봐", command=lambda: self.say("checkin"))
+        talk_m = tk.Menu(m, tearoff=0)
+        self.talk_var = tk.StringVar(value=self.conf.get("click_talk", "cheer"))
+        for key, label in self.TALKS:
+            talk_m.add_radiobutton(label=label, value=key, variable=self.talk_var,
+                                   command=lambda k=key: self.set_click_talk(k))
+        cur_talk = dict(self.TALKS).get(self.conf.get("click_talk", "cheer"), "응원해 줘")
+        m.add_cascade(label=f"클릭하면 할 말 (지금: {cur_talk})", menu=talk_m)
         m.add_separator()
         ai_m = tk.Menu(m, tearoff=0)
         cur_email = self._current_email()
@@ -3169,8 +3587,29 @@ class Pet:
                 label=f"무료 한도 참고: 빠르게 하루 {fr or '?'}번 · 깊게 하루 {dr or '?'}번 · 매일 {quota_reset_text()} 초기화",
                 state="disabled")
         m.add_cascade(label="AI 비서 설정", menu=ai_m)
-        m.add_command(label="이름 바꾸기", command=self.rename)
-        im = tk.Menu(m, tearoff=0)
+        # 성격·모습: 움직임 / 마우스 따라오기 / 쉬기 / 이름 / 이미지
+        me_m = tk.Menu(m, tearoff=0)
+        me_m.add_command(label="― 성격 (움직임) ―", state="disabled")
+        self.act_var = tk.StringVar(value=self.conf.get("activity", "chic"))
+        for key in ("chic", "normal", "lively"):
+            me_m.add_radiobutton(label=self.ACTIVITY[key]["label"], value=key, variable=self.act_var,
+                                 command=lambda k=key: self.set_activity(k))
+        me_m.add_separator()
+        self.greet_var = tk.BooleanVar(value=self.conf.get("greet_mouse", True))
+        me_m.add_checkbutton(label="마우스 포인터가 오면 반갑게 따라오기", variable=self.greet_var,
+                             command=self.toggle_greet)
+        self.lean_var = tk.BooleanVar(value=self._lean_allowed())
+        act_key = self.conf.get("activity", "chic")
+        if act_key == "chic":
+            me_m.add_checkbutton(label="쉴 때 창·벽에 기대기 5분 (시크는 항상 켜짐)", variable=self.lean_var,
+                                 state="disabled")
+        else:
+            secs = "30초" if act_key == "lively" else "5분"
+            me_m.add_checkbutton(label=f"쉴 때 창·벽에 기대기 ({secs})", variable=self.lean_var,
+                                 command=self.toggle_lean)
+        me_m.add_separator()
+        me_m.add_command(label="이름 바꾸기...", command=self.rename)
+        im = tk.Menu(me_m, tearoff=0)
         for slot, label in SLOTS:
             im.add_command(label=f"{label} 그림 고르기...", command=lambda s=slot: self.pick_image(s))
         im.add_separator()
@@ -3179,20 +3618,8 @@ class Pet:
                            command=self.toggle_faces)
         im.add_command(label="기본 그림으로 돌아가기", command=self.reset_images)
         im.add_command(label="그림 저장 폴더 열기", command=self.open_image_folder)
-        m.add_cascade(label="이미지 바꾸기", menu=im)
-        self.lean_var = tk.BooleanVar(value=self.conf.get("lean_windows", True))
-        m.add_checkbutton(label="쉴 때 창에 기대기 (약 30초)", variable=self.lean_var, command=self.toggle_lean)
-        m.add_command(label=f"팔 걸치는 정도 조절... (지금 {self.conf.get('lean_overlap', self.LEAN_OVERLAP_DEFAULT)}px)",
-                      command=self.change_lean_overlap)
-        act_m = tk.Menu(m, tearoff=0)
-        self.act_var = tk.StringVar(value=self.conf.get("activity", "chic"))
-        for key in ("chic", "normal", "lively"):
-            act_m.add_radiobutton(label=self.ACTIVITY[key]["label"], value=key, variable=self.act_var,
-                                  command=lambda k=key: self.set_activity(k))
-        m.add_cascade(label="성격 (움직임)", menu=act_m)
-        self.greet_var = tk.BooleanVar(value=self.conf.get("greet_mouse", True))
-        m.add_checkbutton(label="마우스가 오면 반갑게 다가오기", variable=self.greet_var,
-                          command=self.toggle_greet)
+        me_m.add_cascade(label="이미지 바꾸기", menu=im)
+        m.add_cascade(label="성격·모습", menu=me_m)
         m.add_separator()
         # PC 도우미: 프로그램 열기 / 매크로 / 화면 보호기 막기
         pc_m = tk.Menu(m, tearoff=0)
@@ -3217,6 +3644,7 @@ class Pet:
 
         mac_m = tk.Menu(pc_m, tearoff=0)
         mac_m.add_command(label="매크로 만들기·고치기...", command=self.open_macro_editor)
+        mac_m.add_command(label="매크로 사용법 보기", command=self.show_macro_help)
         macros = self.conf.get("macros", {})
         if macros:
             mac_m.add_separator()
@@ -3248,6 +3676,25 @@ class Pet:
         self.menu.tk_popup(e.x_root, e.y_root)
 
     # ---------- 말하기 ----------
+    HIGH_LINES = ("여기 너무 높아요… 내려 주세요", "쉬고 싶은데 너무 높아요… 내려 주세요",
+                  "여기선 못 뛰어내려요… 내려 주세요")
+
+    def _high_tick(self):
+        # 높은 창 위에서 쉬고 싶을 때: 1~2분마다 '내려 주세요'라고 말하며 계속 걷기
+        w = getattr(self, "_high_wait", 0)
+        if not w:
+            return
+        sf = self.surface
+        if sf is None or self.B - sf["t"] < 3 * self._pet_h() or self.state in ("drag", "fall"):
+            self._high_wait = 0
+            return
+        self._high_wait = w - 1
+        if self._high_wait <= 0:
+            text = random.choice(self.HIGH_LINES)
+            self.msg = text
+            self.msg_t = 90 + len(text) * 3
+            self._high_wait = random.randint(1800, 3600)
+
     def say(self, kind="cheer"):
         if self.hidden:
             self.show()
@@ -3260,6 +3707,8 @@ class Pet:
         self.last[kind] = text
         self.msg = text
         self.msg_t = 90 + len(text) * 3
+        if self._is_chic() and self._resting():
+            return          # 시크하게 쉬는 중: 기댄 채로 말만 함
         self.state = "cheer"
         if self.jump == 0:
             self.vy = 6.5
@@ -3388,6 +3837,7 @@ class Pet:
         self.t += 1
         if self.t % 150 == 0:
             self._refresh_screen()
+        self._high_tick()
         mx, my = self.root.winfo_pointerxy()
         cx = self.x + self.W / 2 + self.draw_off
         hy = self.y + self.H - (8 + self.head_top * 0.6) * S
@@ -3404,12 +3854,19 @@ class Pet:
                 self._greeted = False
         greet_ready = greet_zone and not self._greeted and self._dwell >= 20
 
-        if self.state == "cheer":
+        if self.surface is not None and self.state not in ("drag", "fall") and self.t % 15 == 0:
+            self._track_surface()
+        if self.state == "drag":
+            self._drag_step(mx, my)
+            self.facing = 1 if mx >= cx else -1
+        elif self.state == "fall":
+            self._fall_step()
+        elif self.state == "cheer":
             self.facing = 1 if mx >= cx else -1
             if self.msg_t <= 0 and self.jump == 0:
                 self.state = "look" if near else "walk"
                 self.timer = random.randint(120, 360)
-        elif greet_ready and self.state != "approach":
+        elif greet_ready and self.state != "approach" and not (self._is_chic() and self._resting()):
             # 쉬고 있었어도 일어나서 마우스 쪽으로 반갑게 감
             self.state = "approach"
         elif self.state == "approach":
@@ -3438,6 +3895,13 @@ class Pet:
                         self.draw_off += self.facing * step
                         if (self.facing > 0 and self.draw_off > 0) or (self.facing < 0 and self.draw_off < 0):
                             self.draw_off = 0.0
+                    elif self.surface is not None:
+                        sf, hw = self.surface, self.half_w * S * 0.6
+                        nc = min(max(self.x + self.W / 2 + self.facing * step, sf["l"] + hw), sf["r"] - hw)
+                        if abs(nc - (self.x + self.W / 2)) < 0.5:     # 창 끝: 더 못 가니 거기서 올려다보기
+                            self._greeted = True
+                            self.state, self.timer = "look", random.randint(60, 90)
+                        self.x = nc - self.W / 2
                     else:
                         self.x = min(max(self.x + self.facing * step, self.L), self.R - self.W)
         elif self.state == "lean":
@@ -3461,7 +3925,7 @@ class Pet:
                 self.facing = 1 if goal > self.draw_off else -1
                 self.phase += 0.28
                 self.draw_off += self.facing * step
-        elif self.state == "to_lean" and (self.conf.get("greet_mouse", True) or not near):
+        elif self.state == "to_lean" and (self.conf.get("greet_mouse", True) or not near or self._is_chic()):
             # 기댈 모서리까지 걸어가기
             dx = self.lean["tx"] - self.x
             step = WALK_SPEED * S * 1.3
@@ -3490,14 +3954,29 @@ class Pet:
             self.timer -= 1
             if self.timer <= 0:
                 a = self._act()
-                r = random.random()
-                if r < a["walk_p"]:
+                want_rest = getattr(self, "_rest_soon", False) or random.random() >= a["walk_p"]
+                if not want_rest or not self._lean_allowed():
                     self.state, self.timer = "walk", random.randint(*a["walk"])
                     if random.random() < 0.35:
                         self.facing *= -1
-                elif not self._plan_lean():
-                    # 쉬기 = 창에 기대기 또는 화면 끝(모퉁이)에 기대기. '창에 기대기'를 끈 경우에만 제자리 쉬기
-                    self.state, self.timer = "sit", random.randint(90, 240)
+                elif self.surface is not None:
+                    self._rest_soon = False
+                    sf = self.surface
+                    if self.B - sf["t"] < 3 * self._pet_h():
+                        # 뛰어내릴 수 있는 높이: 가까운 창 끝으로 걸어가 내려간 뒤 쉬러 감
+                        cx = self.x + self.W / 2
+                        self.facing = -1 if cx - sf["l"] < sf["r"] - cx else 1
+                        self._rest_after_fall = True
+                        self.state, self.timer = "walk", 99999
+                    else:
+                        # 너무 높아서 못 내려감: 계속 걸어 다니다가 1~2분 뒤 "내려 주세요"
+                        self.state, self.timer = "walk", random.randint(*a["walk"])
+                        if not getattr(self, "_high_wait", 0):
+                            self._high_wait = random.randint(1800, 3600)
+                elif self._plan_lean():
+                    self._rest_soon = False
+                else:
+                    self.state, self.timer = "walk", random.randint(*a["walk"])
             if self.state == "walk" and abs(self.draw_off) > 0.5:
                 step = WALK_SPEED * S
                 self.facing = -1 if self.draw_off > 0 else 1
@@ -3506,7 +3985,9 @@ class Pet:
             elif self.state == "walk":
                 self.phase += 0.28 * self._act()["speed"]
                 self.x += self.facing * WALK_SPEED * S * self._act()["speed"]
-                if self.x < self.L and self.facing < 0:
+                if self.surface is not None:
+                    self._surface_edge_check()
+                elif self.x < self.L and self.facing < 0:
                     self.facing = 1
                 elif self.x > self.R - self.W and self.facing > 0:
                     self.facing = -1
@@ -3563,7 +4044,8 @@ class Pet:
         cv, S = self.cv, self.S
         cv.delete("all")
         self.cx, self.gy, self.f = self.W / 2 + self.draw_off, self.H - 8 * S, self.facing
-        st = {"lean": "sit", "to_lean": "walk", "lean_slide": "walk", "approach": "walk"}.get(self.state, self.state)
+        st = {"lean": "sit", "to_lean": "walk", "lean_slide": "walk", "approach": "walk",
+              "drag": "cheer", "fall": "cheer"}.get(self.state, self.state)
 
         if self.imgs and st == "stand":
             cv.create_image(self.cx, self.gy - self.jump * S, image=self.imgs["walk1"][self.f], anchor="s")
@@ -3583,7 +4065,7 @@ class Pet:
 
     def draw_blob(self, mx, my):
         S, st = self.S, {"lean": "sit", "to_lean": "walk", "lean_slide": "walk", "stand": "sit",
-                         "approach": "walk"}.get(self.state, self.state)
+                         "approach": "walk", "drag": "cheer", "fall": "cheer"}.get(self.state, self.state)
         lw = 2.2 * S
         happy, perk = st == "cheer", st in ("look", "cheer")
 
@@ -3663,7 +4145,9 @@ class Pet:
                            text=ch, fill=col, font=("Segoe UI Symbol", size))
 
         if self.msg and self.msg_t > 0:
-            bx, pad = self.W / 2, 11 * S
+            pad = 11 * S
+            tipx = self.cx + self.f * hx * S           # 말풍선 꼬리가 가리킬 곳(머리)
+            bx = tipx + self.f * 60 * S                  # 말풍선은 스누피가 보는 쪽으로 비스듬히
             bottom = self.gy - (self.head_top + 30) * S
             tid = cv.create_text(bx, bottom - pad, text=self.msg, width=int(205 * S),
                                  justify="center", anchor="s", fill="#3A2A1E",
@@ -3675,7 +4159,7 @@ class Pet:
                 shown = shown[: max(8, int(len(shown) * 0.85))].rstrip() + "…"
                 cv.itemconfig(tid, text=shown)
                 x1, y1, x2, y2 = cv.bbox(tid)
-            # 스누피가 화면 끝에 있으면 창 일부가 화면 밖이라, 말풍선을 화면 안쪽으로 밀어 줌
+            # 말풍선이 창(또는 화면) 밖으로 나가지 않게 안쪽으로 밀어 줌
             vis_l, vis_r = max(0, self.L - self.x), min(self.W, self.R - self.x)
             shift = 0
             if x1 - pad < vis_l + 4:
@@ -3691,10 +4175,12 @@ class Pet:
             cv.create_polygon([x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
                                x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1],
                               smooth=True, fill="white", outline=LINE, width=lw)
-            tipx = self.cx + self.f * hx * S
-            cv.create_polygon(bx - 8 * S, y2 - 1, bx + 8 * S, y2 - 1, tipx, y2 + 14 * S,
+            # 꼬리 뿌리는 말풍선 아래쪽에서 머리와 가장 가까운 곳 (모서리 둥근 부분은 피함)
+            base = min(max(tipx + self.f * 14 * S, x1 + r + 10 * S), x2 - r - 10 * S)
+            tip = min(max(tipx, base - 40 * S), base + 40 * S)
+            cv.create_polygon(base - 8 * S, y2 - 1, base + 8 * S, y2 - 1, tip, y2 + 14 * S,
                               fill="white", outline=LINE, width=lw)
-            cv.create_line(bx - 6.5 * S, y2 - 1, bx + 6.5 * S, y2 - 1, fill="white", width=3 * S)
+            cv.create_line(base - 6.5 * S, y2 - 1, base + 6.5 * S, y2 - 1, fill="white", width=3 * S)
             cv.tag_raise(tid)
 
 
