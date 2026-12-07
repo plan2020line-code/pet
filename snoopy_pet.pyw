@@ -154,6 +154,24 @@ CHEERS = [
     "웃어봐! 세상 모든 사람에게 너의 기분 좋은 에너지를 보여주는 거야.",
 ]
 
+QUOTES = [   # 클릭하면 할 말 → 명언 들려줘 (사용자가 고른 문장)
+    "어제로부터 배우고, 오늘을 위해 살고, 내일을 바라보며, 오후에는 쉬어라.",
+    "비가 온 후에는 맑은 날이 오는 것처럼, 좌절 후에는 항상 행복이 오기 마련이야.",
+    "실수를 해도 괜찮아. 나쁜 날이어도 괜찮아. 좀 완벽하지 않아도 괜찮아.",
+    "기억해. 너의 현 상황이 너의 종착지가 아니야. 최고의 순간은 아직 오지 않았어.",
+    "그냥 너 자신 그대로 있어. 아무도 네가 잘못되었다고 말할 수 없어.",
+    "나는 누가 나를 싫어할지 걱정할 시간이 없어...",
+    "어찌할 수 없는 것으로 스트레스받지 마.",
+    "계속 더 높은 곳을 보라. 그게 삶의 비밀이다.",
+    "삶이 너를 넘어뜨린다면, 그냥 누워서 별을 봐.",
+    "이기는 게 꼭 중요한 건 아냐.",
+    "인생은 좀 즐기면서 살기에도 너무 짧아!",
+    "행복은 따뜻한 강아지다.",
+    "삶은 웃을 때 더 나아진다.",
+    "행복은 네가 사랑하는 모든 사람과 모든 것이다.",
+    "춤추는 것이 곧 사는 것이고, 사는 것이 곧 춤추는 것이다.",
+]
+
 JOKES = [
     "진정한 성숙함이란 고양이를 물고 싶은 충동을 참아내는 거야.",
     "비글의 심기를 건드리는 건 절대 금물이야!",
@@ -1408,9 +1426,9 @@ class Pet:
         self._high_wait = 0
         self.squash = 0.22
         self.state, self.timer = "walk", random.randint(60, 180)
-        if surf is None and getattr(self, "_rest_after_fall", False):
+        if getattr(self, "_rest_after_fall", False):
             self._rest_after_fall = False
-            if self._plan_lean():           # 뛰어내렸으면 바로 쉬러 감
+            if self._plan_lean():           # 뛰어내렸으면 바로 쉬러 감 (낮은 창 위라면 거기서 다시 찾음)
                 return
         self._rest_after_fall = False
         if self._is_chic():
@@ -1463,19 +1481,96 @@ class Pet:
         cx = self.x + self.W / 2
         if not (l < cx < r) or t < self.T + self._pet_h() + 20:
             self._begin_fall()
+            return
+        # 다른 창이 앞으로 와서 발밑 윗변을 가리면(약 1초 넘게) 디딜 곳이 없으니 떨어짐
+        if self.state in ("walk", "approach", "look") and not self._surface_visible(cx):
+            self._cover_n = getattr(self, "_cover_n", 0) + 1
+            if self._cover_n >= 2:
+                self._cover_n = 0
+                self._begin_fall()
+        else:
+            self._cover_n = 0
+
+    def _surface_visible(self, x):
+        """올라가 있는 창의 윗변이 x 위치에서 다른 창에 가려지지 않고 보이면 True"""
+        sf = self.surface
+        if not sf:
+            return True
+        h = _root_at(x, sf["t"] + 4)
+        if h in (sf["hwnd"], 0):
+            return True
+        try:
+            return h == int(self.root.wm_frame(), 16)      # 스누피 자기 창
+        except Exception:
+            return False
+
+    def _max_drop(self):
+        return 2 * self._pet_h()        # 뛰어내릴 수 있는 높이: 키의 2배 미만
+
+    def _drop_target(self, x):
+        """x 위치에서 지금 창보다 아래에 있는, 보이는 창 윗변(없으면 바닥)의 높이"""
+        sf = self.surface
+        keep = getattr(self, "_fall_from", None)
+        self._fall_from = sf["hwnd"] if sf else None
+        try:
+            best = self._landing_at(x, (sf["t"] if sf else self.y + self._gy()) + 2, self.B)
+        finally:
+            self._fall_from = keep
+        return best[1] if best else self.B
+
+    def _edge_x(self, side):
+        """창 끝에서 한 발 내디딘 위치(몸 가운데 x)"""
+        sf, S = self.surface, self.S
+        return sf["l"] - 4 * S if side < 0 else sf["r"] + 4 * S
+
+    def _can_drop(self, side):
+        """창 끝(side=-1 왼쪽, 1 오른쪽)에서 키의 2배 미만 높이로 내려설 곳이 있는지"""
+        sf, hw = self.surface, self.half_w * self.S * 0.6
+        x = self._edge_x(side)
+        if x < self.L + hw or x > self.R - hw:          # 화면 밖으로는 못 감
+            return False
+        return self._drop_target(x) - sf["t"] < self._max_drop()
+
+    def _path_clear(self, x_from, x_to):
+        """창 위에서 x_from → x_to 사이 윗변이 다른 창에 가리지 않았는지"""
+        step = 6 * self.S
+        n = int(abs(x_to - x_from) / step) + 1
+        for k in range(n + 1):
+            if not self._surface_visible(x_from + (x_to - x_from) * k / n):
+                return False
+        return True
 
     def _surface_edge_check(self):
-        """창 위에서 걷다가 끝에 닿았을 때: 낮으면 떨어지고, 높으면(키의 3배 이상) 돌아섬"""
-        sf = self.surface
-        hw = self.half_w * self.S * 0.6
+        """창 위에서 걷다가 끝(또는 다른 창에 가린 곳)에 닿았을 때.
+        아래로 키의 2배 미만이면 내려가고, 아니면 돌아섬. 더 높은 창으로는 못 올라감"""
+        sf, S = self.surface, self.S
+        hw = self.half_w * S * 0.6
         cx = self.x + self.W / 2
-        if sf["l"] + hw <= cx <= sf["r"] - hw:
+        if cx < self.L + hw or cx > self.R - hw:        # 화면 끝: 벽처럼 돌아섬
+            self.x = min(max(cx, self.L + hw), self.R - hw) - self.W / 2
+            self.facing = 1 if cx < self.L + hw else -1
             return
-        if self.B - sf["t"] >= 3 * self._pet_h():
-            self.x = (sf["l"] + hw if cx < sf["l"] + hw else sf["r"] - hw) - self.W / 2
+        if sf["l"] + hw <= cx <= sf["r"] - hw:
+            lead = cx + self.facing * hw
+            if self._surface_visible(lead):
+                return
+            # 앞을 다른 창이 가림: 높이가 거의 같으면 그 창 위로 건너가고, 더 높으면 못 올라가니 돌아섬
+            h = _root_at(lead, sf["t"] + 4)
+            rc = window_rect(h) if h else None
+            if rc and abs(rc[1] - sf["t"]) <= 6 * S and rc[0] < lead < rc[2]:
+                self.surface = {"l": rc[0], "t": rc[1], "r": rc[2], "hwnd": h}
+                self.y = rc[1] - self._gy()
+                return
+            self.x -= self.facing * WALK_SPEED * S
             self.facing *= -1
+            return
+        side = -1 if cx < sf["l"] + hw else 1
+        if self._can_drop(side):
+            self.x = self._edge_x(side) - self.W / 2
+            self._begin_fall(dx=side * 0.5 * S)
         else:
-            self._begin_fall(dx=self.facing * WALK_SPEED * self.S)
+            self.x = (sf["l"] + hw if side < 0 else sf["r"] - hw) - self.W / 2
+            self.facing = -side
 
     # ---------- 쉬기: 열린 창 모서리에 기대기 ----------
     LEAN_FRAMES = 900    # 약 30초 (한 프레임 33ms)
@@ -1502,7 +1597,42 @@ class Pet:
     def _act(self):
         return self.ACTIVITY.get(self.conf.get("activity", "chic"), self.ACTIVITY["chic"])
 
-    TALKS = (("cheer", "응원해 줘"), ("joke", "웃긴 말 해 줘"), ("checkin", "안부 물어봐"))
+    TALKS = (("cheer", "응원해 줘"), ("joke", "웃긴 말 해 줘"), ("checkin", "안부 물어봐"),
+             ("quote", "명언 들려줘"))
+    QUOTE_FILE = "quotes.txt"   # 그림 폴더에 넣으면 기본 명언에 더해짐 (한 줄에 하나)
+
+    def _quote_lines(self):
+        extra = self._quote_file_lines()
+        return list(QUOTES) + [q for q in extra if q not in QUOTES]
+
+    def _quote_file_lines(self):
+        """그림 폴더의 quotes.txt에서 명언 읽기. 줄 앞 번호(1.)와 양끝 따옴표는 떼고, 빈 줄은 건너뜀"""
+        for folder in image_folders():
+            path = os.path.join(folder, self.QUOTE_FILE)
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            cache = getattr(self, "_quote_cache", None)
+            if cache and cache[0] == (path, st.st_mtime):
+                return cache[1]
+            raw = ""
+            for enc in ("utf-8-sig", "cp949"):
+                try:
+                    with open(path, encoding=enc) as f:
+                        raw = f.read()
+                    break
+                except Exception:
+                    continue
+            out = []
+            for ln in raw.splitlines():
+                ln = re.sub(r"^\s*\d+\s*[.)]\s*", "", ln).strip()
+                ln = ln.strip("\"'“”‘’ ").strip()
+                if ln:
+                    out.append(ln)
+            self._quote_cache = ((path, st.st_mtime), out)
+            return out
+        return []
 
     def set_click_talk(self, key):
         self.conf["click_talk"] = key
@@ -1543,18 +1673,62 @@ class Pet:
         return 8 * S + 36 * S
 
     def _rest_from_surface(self):
-        """창 위에서 쉬고 싶을 때. 낮으면 창 끝으로 가서 뛰어내린 뒤 쉬러 감(True),
-        높으면(키의 3배 이상) 내려가지 않고 계속 걷다가 1~2분마다 '내려 주세요'(False)"""
+        """창 위에서 쉬고 싶을 때.
+        1) 이 창 위에 기댈 모서리(앞에 겹친 창의 바깥면)가 있으면 거기 기댐
+        2) 없으면 키의 2배 미만으로 내려설 수 있는 끝으로 가서 내려간 뒤 다시 쉴 곳을 찾음
+        3) 둘 다 안 되면 계속 걷다가 1~2분마다 '내려 주세요'(False)"""
+        if self._plan_lean_on_surface():
+            return True
         sf = self.surface
-        if self.B - sf["t"] < 3 * self._pet_h():
-            cx = self.x + self.W / 2
-            self.facing = -1 if cx - sf["l"] < sf["r"] - cx else 1
+        cx = self.x + self.W / 2
+        hw = self.half_w * self.S * 0.6
+        options = []
+        for side in (-1, 1):
+            end = sf["l"] + hw if side < 0 else sf["r"] - hw
+            if self._path_clear(cx, end) and self._can_drop(side):
+                options.append((abs(end - cx), side))
+        if options:
+            options.sort()
+            self.facing = options[0][1]
             self._rest_after_fall = True
             self.state, self.timer = "walk", 99999
             return True
         if not getattr(self, "_high_wait", 0):
             self._high_wait = random.randint(1800, 3600)
         return False
+
+    def _plan_lean_on_surface(self):
+        """올라가 있는 창 위에서, 그 위로 솟은 다른 창 모서리의 바깥면에 기대러 가기"""
+        sf, S = self.surface, self.S
+        if not sf or not self._lean_allowed():
+            return False
+        hw = self.half_w * S * 0.6
+        lo, hi = max(sf["l"], self.L), min(sf["r"], self.R)
+        pet_h = (self.head_top + 10) * S
+        edges = list_lean_edges((lo, self.T, hi, sf["t"]), pet_h, self._hand_height())
+        center = self.x + self.W / 2
+        back, ov = self._back_extent(), self._lean_overlap()
+        options = []
+        for e in edges:
+            ex, hwnd = e[0], e[1]
+            kind = e[2] if len(e) > 2 else None
+            sides = (-1,) if kind == "L" else (1,) if kind == "R" else (-1, 1)
+            for side in sides:                  # 창 바깥면에서만 기댐
+                tc = ex - back + ov if side == -1 else ex + back - ov
+                tx = tc - self.W / 2
+                if not (sf["l"] + hw <= tc <= sf["r"] - hw and self.L <= tx <= self.R - self.W):
+                    continue
+                if not self._path_clear(center, tc):
+                    continue
+                options.append((abs(tc - center), ex, hwnd, side, tx))
+        if not options:
+            return False
+        options.sort()
+        dist, ex, hwnd, side, tx = random.choice(options[:3])
+        self.lean = {"x": ex, "hwnd": hwnd, "side": side, "tx": tx, "screen": False, "off": 0,
+                     "surf": sf["hwnd"]}
+        self.state = "to_lean"
+        return True
 
     def _plan_lean(self):
         """가까운 창 모서리를 골라 기대러 가기. 못 찾으면 False"""
@@ -1604,6 +1778,12 @@ class Pet:
         if info.get("screen"):
             return True     # 화면 끝은 항상 그대로
         pet_h = (self.head_top + 10) * self.S
+        if info.get("surf"):            # 창 위에서 기댄 경우: 같은 창 위에 있고 그 모서리가 아직 있어야 함
+            sf = self.surface
+            if not sf or sf["hwnd"] != info["surf"]:
+                return False
+            return any(abs(e[0] - info["x"]) <= 4 for e in list_lean_edges(
+                (max(sf["l"], self.L), self.T, min(sf["r"], self.R), sf["t"]), pet_h, self._hand_height()))
         return any(abs(e[0] - info["x"]) <= 4
                    for e in list_lean_edges((self.L, self.T, self.R, self.B), pet_h, self._hand_height()))
 
@@ -3894,7 +4074,7 @@ class Pet:
         if not w:
             return
         sf = self.surface
-        if sf is None or self.B - sf["t"] < 3 * self._pet_h() or self.state in ("drag", "fall"):
+        if sf is None or self.state in ("drag", "fall"):
             self._high_wait = 0
             return
         self._high_wait = w - 1
@@ -3913,6 +4093,13 @@ class Pet:
         self.stop_song()
         if kind == "checkin":
             text = checkin_line()
+        elif kind == "quote":
+            pool = self._quote_lines()
+            if pool:
+                choices = [m for m in pool if m != self.last.get(kind)] or pool
+                text = random.choice(choices)
+            else:
+                text = f"명언 파일이 아직 없어요. 그림 폴더에 {self.QUOTE_FILE}를 넣어 주세요!"
         else:
             pool = CHEERS if kind == "cheer" else JOKES
             choices = [m for m in pool if m != self.last.get(kind)] or pool
@@ -4363,9 +4550,11 @@ class Pet:
             tipx = self.cx + self.f * hx * S           # 말풍선 꼬리가 가리킬 곳(머리)
             bx = tipx + self.f * 60 * S                  # 말풍선은 스누피가 보는 쪽으로 비스듬히
             bottom = self.gy - (self.head_top + 30) * S
+            # 만화풍 글씨: 영어·숫자만 있으면 손글씨 느낌 굵은 글꼴, 한글이 있으면 맑은 고딕 굵게
+            latin = all(ord(ch) < 0x2000 or ch in "♪…" for ch in self.msg)
+            font = ("Comic Sans MS", -int(15 * S), "bold") if latin else ("Malgun Gothic", -int(15 * S), "bold")
             tid = cv.create_text(bx, bottom - pad, text=self.msg, width=int(205 * S),
-                                 justify="center", anchor="s", fill="#3A2A1E",
-                                 font=("Malgun Gothic", -int(15 * S), "bold"))
+                                 justify="center", anchor="s", fill="#111111", font=font)
             x1, y1, x2, y2 = cv.bbox(tid)
             # 말풍선이 창 위쪽을 넘으면 글을 줄여서 '…'로 표시 (전체 내용은 알림 카드로)
             shown = self.msg
@@ -4385,16 +4574,38 @@ class Pet:
                 x1, x2 = x1 + shift, x2 + shift
                 bx += shift
             x1, y1, x2, y2 = x1 - pad, y1 - pad, x2 + pad, y2 + pad
-            r = 12 * S
-            cv.create_polygon([x1 + r, y1, x2 - r, y1, x2, y1, x2, y1 + r, x2, y2 - r, x2, y2,
-                               x2 - r, y2, x1 + r, y2, x1, y2, x1, y2 - r, x1, y1 + r, x1, y1],
-                              smooth=True, fill="white", outline=LINE, width=lw)
-            # 꼬리 뿌리는 말풍선 아래쪽에서 머리와 가장 가까운 곳 (모서리 둥근 부분은 피함)
-            base = min(max(tipx + self.f * 14 * S, x1 + r + 10 * S), x2 - r - 10 * S)
+            r = min(18 * S, (y2 - y1) / 2)
+            ink, bw = "#111111", 2.6 * S
+            # 고전 만화풍 말풍선: 하얀 바탕 + 손으로 그린 듯 살짝 울퉁불퉁한 굵은 검은 테두리
+            # (흔들림은 말마다 고정이라 깜빡이지 않음)
+            rng = random.Random(hash(self.msg) & 0xFFFFFF)
+            pts = []
+            corners = ((x2 - r, y1 + r, -90), (x2 - r, y2 - r, 0), (x1 + r, y2 - r, 90), (x1 + r, y1 + r, 180))
+            for i, (ccx, ccy, a0) in enumerate(corners):
+                for k in range(4):
+                    a = math.radians(a0 + k * 30)
+                    j = rng.uniform(-1.0, 1.0) * S
+                    pts += [ccx + (r + j) * math.cos(a), ccy + (r + j) * math.sin(a)]
+                nx, ny = corners[(i + 1) % 4][:2]
+                ex, ey = ccx + r * math.cos(math.radians(a0 + 90)), ccy + r * math.sin(math.radians(a0 + 90))
+                fx, fy = nx + r * math.cos(math.radians(a0 + 90)), ny + r * math.sin(math.radians(a0 + 90))
+                seg = max(1, int(math.hypot(fx - ex, fy - ey) / (26 * S)))
+                for k in range(seg + 1):
+                    t = k / seg
+                    j = rng.uniform(-1.2, 1.2) * S
+                    nxn, nyn = math.cos(math.radians(a0 + 90)), math.sin(math.radians(a0 + 90))
+                    pts += [ex + (fx - ex) * t + nxn * j, ey + (fy - ey) * t + nyn * j]
+            cv.create_polygon(pts, smooth=True, fill="white", outline=ink, width=bw)
+            # 꼬리: 살짝 휘어진 뾰족한 만화 꼬리 (머리 쪽을 가리킴)
+            base = min(max(tipx + self.f * 14 * S, x1 + r + 8 * S), x2 - r - 8 * S)
             tip = min(max(tipx, base - 40 * S), base + 40 * S)
-            cv.create_polygon(base - 8 * S, y2 - 1, base + 8 * S, y2 - 1, tip, y2 + 14 * S,
-                              fill="white", outline=LINE, width=lw)
-            cv.create_line(base - 6.5 * S, y2 - 1, base + 6.5 * S, y2 - 1, fill="white", width=3 * S)
+            ty = y2 + 18 * S
+            mid = (base + tip) / 2
+            cv.create_polygon(base - 9 * S, y2 - 2 * S, mid - 2 * S, y2 + 9 * S, tip, ty,
+                              mid + 3 * S, y2 + 7 * S, base + 9 * S, y2 - 2 * S,
+                              smooth=True, fill="white", outline=ink, width=bw)
+            cv.create_line(base - 7.5 * S, y2 - 1.5 * S, base + 7.5 * S, y2 - 1.5 * S,
+                           fill="white", width=4 * S)
             cv.tag_raise(tid)
 
 
