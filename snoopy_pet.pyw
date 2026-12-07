@@ -54,18 +54,21 @@ except Exception as e:
     GENAI_ERR = str(e)
 
 # GPT·Claude (선택: API 키를 넣은 사람만 사용, 사용한 만큼 유료)
+OPENAI_ERR = ANTHROPIC_ERR = ""
 try:
     import openai
     HAS_OPENAI = True
-except Exception:
+except Exception as e:
     openai = None
     HAS_OPENAI = False
+    OPENAI_ERR = f"{type(e).__name__}: {e}"
 try:
     import anthropic
     HAS_ANTHROPIC = True
-except Exception:
+except Exception as e:
     anthropic = None
     HAS_ANTHROPIC = False
+    ANTHROPIC_ERR = f"{type(e).__name__}: {e}"
 
 GOOGLE_AUTH_ERR = ""
 try:
@@ -1473,7 +1476,7 @@ class Pet:
             name = PROVIDER_SHORT[prov]
             lines.append(f"[{name}] {err[:300]}")
             if kind == "auth":
-                tips.append(f"· {name}: API 키가 틀렸거나 지워졌어요. 'AI 비서 설정 → {name} 연결하기'에서 키를 다시 넣어 주세요.")
+                tips.append(f"· {name}: API 키가 틀렸거나 지워졌어요. 'AI 비서 설정 → {name} → 1. 키 바꾸기'에서 키를 다시 넣어 주세요.")
             elif kind == "money":
                 tips.append(f"· {name}: 충전 잔액이 없어요. 사이트의 결제(Billing) 화면에서 충전해 주세요.")
             elif kind == "quota":
@@ -3705,10 +3708,15 @@ class Pet:
         """GPT·Claude 연결 안내 + 키 넣기 창"""
         name = PROVIDER_SHORT[prov]
         if not self._prov_lib(prov):
+            err = OPENAI_ERR if prov == "openai" else ANTHROPIC_ERR
             self.show_notice_card(
                 f"{name}를 쓰려면 프로그램 부품이 필요해요",
-                "이 실행 파일에는 연결 부품이 들어 있지 않아요. 최신 SnoopyPET.exe를 받아 주세요.\n"
-                "(파이썬으로 직접 실행 중이라면 명령 프롬프트에서: pip install openai anthropic)")
+                "이 실행 파일에 GPT·Claude 연결 부품이 들어 있지 않거나, 불러오다 오류가 났어요.\n\n"
+                "· GitHub의 .github/workflows/build.yml을 새 파일로 바꿨는지 확인해 주세요.\n"
+                "  (Actions 기록의 'Install tools' 줄에 openai anthropic이 있어야 해요)\n"
+                "· 바꾼 뒤 가장 최근에 만들어진 exe를 받아 주세요.\n"
+                "· 파이썬으로 직접 실행 중이라면: pip install openai anthropic\n\n"
+                f"[오류 내용]\n{err or '부품을 찾지 못했어요 (설치되지 않음)'}", copy_text=err or None)
             return
         wins = getattr(self, "_prov_wins", None)
         if wins is None:
@@ -3973,6 +3981,31 @@ class Pet:
             self.q.put(after_login)
 
         threading.Thread(target=worker, daemon=True).start()
+
+    def google_logout(self):
+        from tkinter import messagebox
+        email = self._current_email()
+        if not email:
+            return
+        if not messagebox.askyesno("Google 로그아웃",
+                                   f"{email} 계정에서 로그아웃할까요?\n\n"
+                                   "· 메일 정리·일정 등록은 다시 로그인할 때까지 쉬어요.\n"
+                                   "· Gemini 키는 그대로 남아요.", parent=self.root):
+            return
+        key = (self.conf.get("account_keys") or {}).get(email)
+        if key and not self.conf.get("gemini_api_key"):
+            self.conf["gemini_api_key"] = key           # 로그아웃해도 Gemini는 계속 쓰게
+        for path in (self._token_path_for(email),):
+            try:
+                if os.path.exists(path):
+                    os.remove(path)                    # 이 앱이 만든 로그인 정보 파일만 지움
+            except Exception:
+                pass
+        self.conf["current_google_email"] = ""
+        save_conf(self.conf)
+        self._init_gemini()
+        self.build_menu()
+        self.say_text("Google 계정에서 로그아웃했어요.")
 
     def open_google_setup_dialog(self):
         if not HAS_GOOGLE_AUTH:
@@ -5288,23 +5321,20 @@ class Pet:
         m.add_cascade(label=f"클릭하면 할 말 (지금: {cur_talk})", menu=talk_m)
         m.add_separator()
         ai_m = tk.Menu(m, tearoff=0)
-        cur_email = self._current_email()
-        if cur_email:
-            ai_m.add_command(label=f"로그인됨: {cur_email}", state="disabled")
-            ai_m.add_separator()
         self.ai_on_var = tk.BooleanVar(value=self._ai_on())
-        ai_m.add_checkbutton(label="AI 기능 사용 (끄면 프로그램 열기·계산·시간·날씨만)",
+        ai_m.add_checkbutton(label="AI 기능 사용 (끄면 프로그램 열기·계산·시간·날씨·메모·알람만)",
                              variable=self.ai_on_var, command=self.toggle_ai_on)
         self.economy_var = tk.BooleanVar(value=self._economy())
-        ai_m.add_checkbutton(label="아껴 쓰기: 언제나 빠르고 싼 모델로 (깊게 묻기 끔)",
+        ai_m.add_checkbutton(label="아껴 쓰기 (평소엔 빠르고 싼 모델, 필요할 때만 '이번만 깊게')",
                              variable=self.economy_var, command=self.toggle_economy)
         ai_m.add_separator()
+        # 사용할 AI 고르기
         cur_prov = self._provider()
         prov_m = tk.Menu(ai_m, tearoff=0)
         self.prov_var = tk.StringVar(value=cur_prov)
         for key, label in PROVIDERS.items():
-            state = "연결됨" if self._prov_ready(key) else "연결 안 됨"
-            prov_m.add_radiobutton(label=f"{label} — {state}", value=key, variable=self.prov_var,
+            state = "✅ 연결됨" if self._prov_ready(key) else "⚪ 연결 안 됨"
+            prov_m.add_radiobutton(label=f"{label}   {state}", value=key, variable=self.prov_var,
                                    command=lambda k=key: self.set_provider(k))
         prov_m.add_separator()
         self.fallback_var = tk.BooleanVar(value=self.conf.get("ai_fallback", True))
@@ -5312,35 +5342,50 @@ class Pet:
                                variable=self.fallback_var, command=self.toggle_ai_fallback)
         ai_m.add_cascade(label=f"사용할 AI 고르기 (지금: {PROVIDER_SHORT[cur_prov]})", menu=prov_m)
         ai_m.add_separator()
-        ai_m.add_command(label="1단계: Gemini API 키 설정 (무료)", command=self.open_api_setup_dialog)
-        ai_m.add_command(label="2단계: Google 계정 로그인 / 전환 (메일·캘린더)", command=self.open_google_setup_dialog)
-        conn_m = tk.Menu(ai_m, tearoff=0)
-        for key in ("openai", "anthropic"):
-            nm = PROVIDER_SHORT[key]
-            conn_m.add_command(label=(f"{nm} 키 바꾸기·모델 설정..." if self._prov_key(key) else f"{nm} 연결하기 (유료)..."),
-                               command=lambda k=key: self.open_provider_setup(k))
-        conn_m.add_separator()
-        for key in ("gemini", "openai", "anthropic"):
-            nm = PROVIDER_SHORT[key]
-            conn_m.add_command(label=f"{nm} 연결 끊기 (키 지우기)", command=lambda k=key: self.disconnect_provider(k),
-                               state="normal" if self._prov_key(key) else "disabled")
-        ai_m.add_cascade(label="GPT · Claude 연결 / 연결 끊기", menu=conn_m)
+        # AI마다 한 묶음: 1. 연결하기 → 2. 모델 설정 → 연결 끊기
+        for key, title in (("gemini", "Gemini (무료)"), ("openai", "GPT (유료)"), ("anthropic", "Claude (유료)")):
+            sub = tk.Menu(ai_m, tearoff=0)
+            has_key = bool(self._prov_key(key))
+            if key == "gemini":
+                sub.add_command(label=("1. 키 바꾸기 (API 키 넣기)..." if has_key else "1. 연결하기 (API 키 넣기)..."),
+                                command=self.open_api_setup_dialog)
+                sub.add_command(label=f"2. 모델 설정 (빠르게: {self._fast_model()})...", command=self.open_model_settings)
+            else:
+                fast_m, deep_m = self._prov_models(key)
+                sub.add_command(label=("1. 키 바꾸기..." if has_key else "1. 연결하기 (가입·충전·키 넣기)..."),
+                                command=lambda k=key: self.open_provider_setup(k))
+                sub.add_command(label=f"2. 모델 설정 (빠르게: {fast_m} / 깊게: {deep_m})...",
+                                command=lambda k=key: self.open_provider_setup(k))
+            sub.add_separator()
+            sub.add_command(label="연결 끊기 (키 지우기)", command=lambda k=key: self.disconnect_provider(k),
+                            state="normal" if has_key else "disabled")
+            star = "⭐ " if key == cur_prov else ""
+            stat = "✅ 연결됨" if self._prov_ready(key) else "⚪ 연결 안 됨"
+            ai_m.add_cascade(label=f"{star}{title}   {stat}", menu=sub)
+        ai_m.add_separator()
+        # Google 계정: 어떤 AI를 골라도 메일·캘린더에 같이 쓰임
+        cur_email = self._current_email()
+        g_m = tk.Menu(ai_m, tearoff=0)
+        g_m.add_command(label=("계정 바꾸기..." if cur_email else "로그인 (메일 정리·일정 등록용)..."),
+                        command=self.open_google_setup_dialog)
+        g_m.add_command(label="로그아웃", command=self.google_logout, state="normal" if cur_email else "disabled")
+        g_m.add_separator()
+        g_m.add_command(label="어떤 AI를 골라도 메일·캘린더에 같이 쓰여요", state="disabled")
+        ai_m.add_cascade(label=f"Google 계정 (메일·캘린더)   " + (f"✅ {cur_email}" if cur_email else "⚪ 로그인 안 됨"),
+                         menu=g_m)
         ai_m.add_separator()
         self.search_var = tk.BooleanVar(value=self.conf.get("web_search", True))
-        ai_m.add_checkbutton(label=f"실시간 검색 사용 (Google · 오늘 {self._search_used()}/{self._search_limit()}번)",
+        ai_m.add_checkbutton(label=f"실시간 검색 사용 (Gemini 오늘 {self._search_used()}/{self._search_limit()}번)",
                              variable=self.search_var, command=self.toggle_web_search)
-        ai_m.add_command(label=f"모델 설정 (빠르게: {self._fast_model()} / 깊게: {self._deep_model()})...",
-                         command=self.open_model_settings)
-        ai_m.add_separator()
         u = self.conf.get("auto_ai_usage") or {}
         used = u.get("n", 0) if u.get("date") == datetime.date.today().isoformat() else 0
-        ai_m.add_command(label=f"오늘 자동 AI 사용: {used} / {self.conf.get('auto_ai_limit', AUTO_AI_DAILY_LIMIT)}번",
+        ai_m.add_command(label=f"오늘 자동 AI 사용: {used} / {self.conf.get('auto_ai_limit', AUTO_AI_DAILY_LIMIT)}번 (Gemini 무료)",
                          state="disabled")
         ai_m.add_command(label="자동 AI 하루 한도 바꾸기...", command=self.change_auto_limit)
         fr, dr = MODEL_RPD.get(self._fast_model()), MODEL_RPD.get(self._deep_model())
         if fr or dr:
             ai_m.add_command(
-                label=f"무료 한도 참고: 빠르게 하루 {fr or '?'}번 · 깊게 하루 {dr or '?'}번 · 매일 {quota_reset_text()} 초기화",
+                label=f"Gemini 무료 한도: 빠르게 하루 {fr or '?'}번 · 깊게 하루 {dr or '?'}번 · 매일 {quota_reset_text()} 초기화",
                 state="disabled")
         m.add_cascade(label="AI 비서 설정", menu=ai_m)
         # 성격·모습: 움직임 / 마우스 따라오기 / 쉬기 / 이름 / 이미지
