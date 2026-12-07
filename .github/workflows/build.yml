@@ -15,10 +15,13 @@ jobs:
           python-version: "3.12"
 
       - name: Install tools
-        run: python -m pip install --upgrade pip pyinstaller pillow pystray google-genai google-api-python-client google-auth-httplib2 google-auth-oauthlib
+        run: python -m pip install --upgrade pip pyinstaller pillow pystray google-genai google-api-python-client google-auth-httplib2 google-auth-oauthlib openai anthropic
+
+      - name: Check AI parts
+        run: python -c "import openai, anthropic; print('openai', openai.__version__, 'anthropic', anthropic.__version__)"
 
       - name: Build exe
-        run: python -m PyInstaller --noconfirm --onefile --windowed --hidden-import pystray._win32 --hidden-import google --hidden-import google.genai --hidden-import google.genai.types --hidden-import googleapiclient.discovery --hidden-import google_auth_oauthlib.flow --collect-all google --collect-all googleapiclient --collect-all google_auth_oauthlib --name SnoopyPET snoopy_pet.pyw
+        run: python -m PyInstaller --noconfirm --onefile --windowed --hidden-import pystray._win32 --hidden-import google --hidden-import google.genai --hidden-import google.genai.types --hidden-import googleapiclient.discovery --hidden-import google_auth_oauthlib.flow --collect-all google --collect-all googleapiclient --collect-all google_auth_oauthlib --collect-all openai --collect-all anthropic --collect-all httpx --collect-all jiter --hidden-import httpx2 --collect-submodules httpx2 --name SnoopyPET snoopy_pet.pyw
 
       - uses: actions/upload-artifact@v4
         with:
