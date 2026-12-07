@@ -1565,7 +1565,8 @@ class Pet:
             self.facing *= -1
             return
         side = -1 if cx < sf["l"] + hw else 1
-        if self._can_drop(side):
+        # 마우스가 가까이 있으면 내려가지 않고 그 곁에 머묾 (창 끝에서 돌아섬)
+        if not getattr(self, "_mouse_near", False) and self._can_drop(side):
             self.x = self._edge_x(side) - self.W / 2
             self._begin_fall(dx=side * 0.5 * S)
         else:
@@ -1777,15 +1778,32 @@ class Pet:
             return False
         if info.get("screen"):
             return True     # 화면 끝은 항상 그대로
-        pet_h = (self.head_top + 10) * self.S
-        if info.get("surf"):            # 창 위에서 기댄 경우: 같은 창 위에 있고 그 모서리가 아직 있어야 함
+        floor = self.B
+        if info.get("surf"):            # 창 위에서 기댄 경우: 같은 창 위에 그대로 있어야 함
             sf = self.surface
             if not sf or sf["hwnd"] != info["surf"]:
                 return False
-            return any(abs(e[0] - info["x"]) <= 4 for e in list_lean_edges(
-                (max(sf["l"], self.L), self.T, min(sf["r"], self.R), sf["t"]), pet_h, self._hand_height()))
-        return any(abs(e[0] - info["x"]) <= 4
-                   for e in list_lean_edges((self.L, self.T, self.R, self.B), pet_h, self._hand_height()))
+            floor = sf["t"]
+        # 기댄 창이 그대로 있는지는 창 위치로 확인 (그 자리를 스누피 팔이 덮고 있어서
+        # 화면에서 '보이는지'로 확인하면 자기 몸 때문에 없어진 것으로 잘못 알 수 있음)
+        rc = window_rect(info["hwnd"])
+        if not rc:
+            return False
+        l, t, r, b = rc
+        ex = l if info["side"] == -1 else r          # 바깥면: 왼쪽 모서리면 왼쪽에, 오른쪽 모서리면 오른쪽에 섬
+        if abs(ex - info["x"]) > 4:
+            return False
+        hand_y = floor - self._hand_height()
+        if t > hand_y - 8 or b < hand_y + 8:         # 손 높이에 모서리가 걸쳐 있어야 함
+            return False
+        inside = ex + 3 if info["side"] == -1 else ex - 3
+        h = _root_at(inside, hand_y)
+        if h in (info["hwnd"], 0):
+            return True
+        try:
+            return h == int(self.root.wm_frame(), 16)   # 스누피 자기 몸이면 괜찮음
+        except Exception:
+            return False
 
     def toggle_lean(self):
         self.conf["lean_windows"] = not self.conf.get("lean_windows", True)
@@ -4246,6 +4264,7 @@ class Pet:
         near = math.hypot(mx - cx, my - hy) < 230 * S
         # 반갑게 다가가기: 넓은 범위에 마우스가 잠깐(약 0.7초) 머물면 한 번 다가감
         greet_zone = self.conf.get("greet_mouse", True) and math.hypot(mx - cx, my - hy) < 420 * S
+        self._mouse_near = math.hypot(mx - cx, my - hy) < 420 * S
         if greet_zone:
             self._dwell += 1
             self._away = 0
@@ -4300,6 +4319,8 @@ class Pet:
                     elif self.surface is not None:
                         sf, hw = self.surface, self.half_w * S * 0.6
                         nc = min(max(self.x + self.W / 2 + self.facing * step, sf["l"] + hw), sf["r"] - hw)
+                        if not self._surface_visible(nc + self.facing * hw):
+                            nc = self.x + self.W / 2          # 앞이 다른 창에 가림: 더 못 감
                         if abs(nc - (self.x + self.W / 2)) < 0.5:     # 창 끝: 더 못 가니 거기서 올려다보기
                             self._greeted = True
                             self.state, self.timer = "look", random.randint(60, 90)
@@ -4350,8 +4371,11 @@ class Pet:
             if near:
                 self.facing = 1 if mx >= cx else -1
             self.timer -= 1
-            if self.timer <= 0 and not self._plan_lean():
-                self.state, self.timer = "walk", random.randint(*self._act()["walk"])
+            if self.timer <= 0:
+                # 창 위에서 반긴 뒤에는 뛰어내리지 않음: 그 창 위에 기댈 곳이 있을 때만 쉬러 감
+                rested = self._plan_lean_on_surface() if self.surface is not None else self._plan_lean()
+                if not rested:
+                    self.state, self.timer = "walk", random.randint(*self._act()["walk"])
         else:
             self.timer -= 1
             if self.timer <= 0:
