@@ -2152,9 +2152,14 @@ class Pet:
                 return
             if kind == "weather":
                 self.say_text("날씨 확인 중이야...")
-                threading.Thread(target=lambda c=val: self.q.put(
-                    lambda t=self.get_weather(c): self.show_notice_card(f"{self.name}의 날씨 안내", t)),
-                    daemon=True).start()
+
+                def wx(c=val):
+                    try:
+                        w = self.weather_summary(c)
+                        self.q.put(lambda: self.show_weather_card(w))
+                    except Exception as e:
+                        self.q.put(lambda err=str(e)[:120]: self.say_text(f"날씨를 가져오지 못했어요: {err}"))
+                threading.Thread(target=wx, daemon=True).start()
             else:
                 self.say_text(val)
             return
@@ -4264,6 +4269,145 @@ class Pet:
                     80: "약한 소나기", 81: "소나기", 82: "강한 소나기", 85: "약한 소낙눈", 86: "소낙눈",
                     95: "뇌우", 96: "우박 동반 뇌우", 99: "강한 우박 뇌우"}
 
+    @staticmethod
+    def _wx_icon(code):
+        c = code or 0
+        if c in (0, 1):
+            return "☀"
+        if c == 2:
+            return "⛅"
+        if c == 3:
+            return "☁"
+        if c in (45, 48):
+            return "🌫"
+        if c in (71, 73, 75, 77, 85, 86):
+            return "❄"
+        if c >= 95:
+            return "⛈"
+        if c >= 51:
+            return "🌧"
+        return "☁"
+
+    def weather_summary(self, city=""):
+        """날씨 카드용 정리: 지금 · 앞으로 몇 시간(1시간 단위) · 오늘 · 내일 (AI 없이, 무료 기상 정보)"""
+        name, data = self._fetch_weather_data(city if city in WEATHER_CITIES else None)
+        cur, d, h = data.get("current", {}), data.get("daily", {}), data.get("hourly", {})
+        desc = lambda c: self.WEATHER_TEXT.get(c, "")
+        snowy = lambda c: c in (71, 73, 75, 77, 85, 86)
+
+        def day(i):
+            g = lambda k: (d.get(k) or [None] * 2)[i] if len(d.get(k) or []) > i else None
+            return {"min": g("temperature_2m_min"), "max": g("temperature_2m_max"),
+                    "prob": g("precipitation_probability_max"), "code": g("weather_code"),
+                    "sum": g("precipitation_sum")}
+        hours = []
+        times = h.get("time") or []
+        now = datetime.datetime.now()
+        start = now.replace(minute=0, second=0, microsecond=0) + datetime.timedelta(hours=1)
+        prev_wet = (cur.get("precipitation") or 0) > 0
+        for i, ts in enumerate(times):
+            try:
+                t = datetime.datetime.fromisoformat(ts)
+            except Exception:
+                continue
+            if t < start:
+                if t >= start - datetime.timedelta(hours=1):
+                    prev_wet = ((h.get("precipitation") or [0])[i] or 0) > 0 or prev_wet
+                continue
+            if len(hours) >= 8:
+                break
+            pr = (h.get("precipitation") or [0] * len(times))[i] or 0
+            prob = (h.get("precipitation_probability") or [0] * len(times))[i] or 0
+            code = (h.get("weather_code") or [0] * len(times))[i] or 0
+            wet = pr > 0 or code >= 51
+            if wet:
+                state = f"{'눈' if snowy(code) else '비'} {prob}%"
+            elif prev_wet:
+                state = "그침"
+            elif prob >= 40:
+                state = f"비 가능 {prob}%"
+            else:
+                state = desc(code).replace("대체로 ", "") or "-"
+            hours.append({"t": t, "temp": (h.get("temperature_2m") or [None] * len(times))[i],
+                          "code": code, "state": state, "wet": wet})
+            prev_wet = wet
+        today, tomorrow = day(0), day(1)
+        tips = []
+        if (cur.get("precipitation") or 0) > 0 or (today["prob"] or 0) >= 60 or any(x["wet"] for x in hours[:6]):
+            tips.append("☂ 우산 꼭 챙기세요!")
+        if today["min"] is not None and today["min"] <= 0:
+            tips.append("🧣 영하로 내려가요. 따뜻하게 입으세요!")
+        elif (cur.get("apparent_temperature") or 99) <= 5:
+            tips.append("🧥 체감 온도가 낮아요. 겉옷 챙기세요!")
+        if today["max"] is not None and today["max"] >= 30:
+            tips.append("🥤 더워요. 물 자주 드세요!")
+        return {"city": name, "cur": cur, "now_desc": desc(cur.get("weather_code")), "hours": hours,
+                "today": today, "tomorrow": tomorrow, "tips": tips}
+
+    def show_weather_card(self, w):
+        """날씨 카드: 지금(크게) · 1시간 단위 · 오늘/내일 · 한마디 (AI 아님)"""
+        self.say_text(w["tips"][0] if w["tips"] else f"{w['city']} 날씨를 가져왔어요!")
+        accent = "#1a73e8"
+        win = tk.Toplevel(self.root)
+        win.title(f"{w['city']} 날씨")
+        win.attributes("-topmost", True)
+        win.configure(bg="#ffffff")
+        tk.Frame(win, bg=accent, height=5).pack(fill="x")
+        head = tk.Frame(win, bg="#ffffff", padx=18, pady=10)
+        head.pack(fill="x")
+        tk.Label(head, text=f"{w['city']} 날씨", font=("맑은 고딕", 13, "bold"), bg="#ffffff").pack(side="left")
+        tk.Label(head, text=" AI 없이 · 기상 정보 (Open-Meteo) ", font=("맑은 고딕", 8, "bold"),
+                 bg="#e8f0fe", fg="#1967d2", padx=6, pady=2).pack(side="right")
+        cur = w["cur"]
+        top = tk.Frame(win, bg="#ffffff", padx=18)
+        top.pack(fill="x")
+        tk.Label(top, text=self._wx_icon(cur.get("weather_code")), font=("Segoe UI Emoji", 30),
+                 bg="#ffffff").pack(side="left")
+        tk.Label(top, text=f"{cur.get('temperature_2m', '?')}°", font=("맑은 고딕", 30, "bold"),
+                 bg="#ffffff", fg="#202124").pack(side="left", padx=(6, 10))
+        info = tk.Frame(top, bg="#ffffff")
+        info.pack(side="left")
+        tk.Label(info, text=w["now_desc"] or "", font=("맑은 고딕", 12, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        tk.Label(info, text=f"체감 {cur.get('apparent_temperature', '?')}° · 바람 {cur.get('wind_speed_10m', '?')}km/h",
+                 font=("맑은 고딕", 9), bg="#ffffff", fg="#5f6368", anchor="w").pack(fill="x")
+        if w["hours"]:
+            tk.Label(win, text="앞으로 1시간 단위", font=("맑은 고딕", 9, "bold"), bg="#ffffff", fg="#5f6368",
+                     anchor="w", padx=18).pack(fill="x", pady=(10, 2))
+            strip = tk.Frame(win, bg="#f8f9fa", padx=8, pady=8)
+            strip.pack(fill="x", padx=18)
+            for col, x in enumerate(w["hours"]):
+                t = x["t"]
+                lab = "자정" if t.hour == 0 else f"{t.hour:02d}시"
+                fg = "#1967d2" if x["wet"] else ("#188038" if x["state"] == "그침" else "#3c4043")
+                tk.Label(strip, text=lab, font=("맑은 고딕", 8), bg="#f8f9fa", fg="#5f6368").grid(row=0, column=col, padx=5)
+                tk.Label(strip, text=self._wx_icon(x["code"]), font=("Segoe UI Emoji", 14), bg="#f8f9fa").grid(row=1, column=col)
+                tk.Label(strip, text=f"{x['temp']}°" if x["temp"] is not None else "?", font=("맑은 고딕", 10, "bold"),
+                         bg="#f8f9fa").grid(row=2, column=col)
+                tk.Label(strip, text=x["state"], font=("맑은 고딕", 8, "bold" if x["wet"] or x["state"] == "그침" else "normal"),
+                         bg="#f8f9fa", fg=fg).grid(row=3, column=col)
+        days = tk.Frame(win, bg="#ffffff", padx=18, pady=10)
+        days.pack(fill="x")
+        for r, (lab, dd) in enumerate((("오늘", w["today"]), ("내일", w["tomorrow"]))):
+            if dd["max"] is None:
+                continue
+            tk.Label(days, text=lab, font=("맑은 고딕", 10, "bold"), bg="#ffffff", width=4, anchor="w").grid(row=r, column=0, sticky="w", pady=2)
+            tk.Label(days, text=self._wx_icon(dd["code"]), font=("Segoe UI Emoji", 13), bg="#ffffff").grid(row=r, column=1, padx=4)
+            tk.Label(days, text=f"{dd['min']}° / {dd['max']}°", font=("맑은 고딕", 10), bg="#ffffff", width=12,
+                     anchor="w").grid(row=r, column=2, sticky="w")
+            rain = f"비 {dd['prob']}%" if (dd["prob"] or 0) > 0 else "비 소식 없음"
+            tk.Label(days, text=f"{rain}  ({self.WEATHER_TEXT.get(dd['code'], '')})", font=("맑은 고딕", 10),
+                     bg="#ffffff", fg="#1967d2" if (dd["prob"] or 0) >= 50 else "#3c4043").grid(row=r, column=3, sticky="w")
+        if w["tips"]:
+            tip = tk.Frame(win, bg="#fef7e0", padx=12, pady=8)
+            tip.pack(fill="x", padx=18)
+            tk.Label(tip, text="   ".join(w["tips"]), font=("맑은 고딕", 10, "bold"), bg="#fef7e0", fg="#b06000",
+                     anchor="w", justify="left").pack(fill="x")
+        foot = tk.Frame(win, bg="#ffffff", padx=18, pady=12)
+        foot.pack(fill="x")
+        tk.Button(foot, text="닫기", command=win.destroy, padx=12, relief="flat", bg="#f1f3f4").pack(side="right")
+        win.bind("<Escape>", lambda e: win.destroy())
+        self._place_clear_of_pet(win, where="right")
+
     def get_weather(self, city: str = "") -> str:
         """현재 날씨와 오늘·내일 예보를 알려 줍니다.
         city: 서울, 인천, 수원, 대전, 대구, 광주, 부산, 울산, 제주 중 하나 (비우면 사용자가 설정한 지역)"""
@@ -4647,6 +4791,7 @@ class Pet:
             f"https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}"
             "&current=temperature_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m"
             "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,weather_code"
+            "&hourly=temperature_2m,precipitation_probability,precipitation,weather_code"
             "&timezone=Asia%2FSeoul&forecast_days=2"
         )
         req = urllib.request.Request(url, headers={"User-Agent": "SnoopyPET/1.0"})
