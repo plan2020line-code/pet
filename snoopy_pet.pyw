@@ -650,7 +650,8 @@ def load_images(S, faces_right=True):
                           -1: ImageTk.PhotoImage(ImageOps.mirror(right)), "w": w, "h": h,
                           "back": w / 2 - bb[0],      # 오른쪽을 볼 때 몸 중심에서 등(왼쪽 끝)까지 거리(px)
                           "front": bb[2] - w / 2,
-                          "hand": hand}               # 바닥에서 창에 닿는 지점까지 높이(px)
+                          "hand": hand,               # 바닥에서 창에 닿는 지점까지 높이(px)
+                          "pad": h - bb[3]}           # 그림 아래쪽 투명 여백(px)
     except Exception as e:
         return None, f"이미지를 읽지 못했어요: {e}"
     first = next(iter(imgs.values()))
@@ -1289,7 +1290,15 @@ class Pet:
             else:
                 self.q.put(lambda r=reply: self.say_text(r))
 
-        threading.Thread(target=worker, daemon=True).start()
+        def run():
+            try:
+                worker()
+            finally:
+                self._ai_working = False
+
+        self.stop_song()
+        self._ai_working = True
+        threading.Thread(target=run, daemon=True).start()
 
     # ---------- 화면 크기 변화 대응 ----------
     def _refresh_screen(self, force=False):
@@ -1357,6 +1366,7 @@ class Pet:
         self._press_job = None
         if not self._press or self.state == "drag":
             return
+        self.stop_song()
         mx, my = self.root.winfo_pointerxy()
         self.x += self.draw_off                # 화면 끝에 기대 있었다면 실제 위치로 맞추고
         self.draw_off = 0.0
@@ -1532,10 +1542,26 @@ class Pet:
             return 8 * S + im.get("hand", im["h"] / 2)
         return 8 * S + 36 * S
 
+    def _rest_from_surface(self):
+        """창 위에서 쉬고 싶을 때. 낮으면 창 끝으로 가서 뛰어내린 뒤 쉬러 감(True),
+        높으면(키의 3배 이상) 내려가지 않고 계속 걷다가 1~2분마다 '내려 주세요'(False)"""
+        sf = self.surface
+        if self.B - sf["t"] < 3 * self._pet_h():
+            cx = self.x + self.W / 2
+            self.facing = -1 if cx - sf["l"] < sf["r"] - cx else 1
+            self._rest_after_fall = True
+            self.state, self.timer = "walk", 99999
+            return True
+        if not getattr(self, "_high_wait", 0):
+            self._high_wait = random.randint(1800, 3600)
+        return False
+
     def _plan_lean(self):
         """가까운 창 모서리를 골라 기대러 가기. 못 찾으면 False"""
         if not self._lean_allowed():
             return False
+        if self.surface is not None:
+            return self._rest_from_surface()
         pet_h = (self.head_top + 10) * self.S
         edges = list_lean_edges((self.L, self.T, self.R, self.B), pet_h, self._hand_height())
         center = self.x + self.W / 2
@@ -2063,6 +2089,7 @@ class Pet:
             return
         self._macro_stop = False
         self._macro_running = True
+        self.stop_song()
         self.build_menu()
         threading.Thread(target=self._run_macro, args=(name, m), daemon=True).start()
 
@@ -3493,9 +3520,185 @@ class Pet:
         self.root.geometry(f"{self.W}x{self.H}+{int(self.x)}+{int(self.y)}")
         self.say_text(warn or msg or "새 모습 어때요? 마음에 들어요?")
 
+    # ---------- 노래 부르기 (가사는 사용자가 직접 넣음) ----------
+    SONG_EVERY = {"chic": 300, "normal": 480, "lively": 720}     # 성격별 노래 간격(초)
+    SONG_DEFAULT_SEC = 4
+
+    SONG_FILE = "song.txt"      # 그림 폴더에 사용자가 직접 넣는 가사 파일 (한 줄: '3 | 가사')
+
+    def _song_file_lines(self):
+        for folder in image_folders():
+            path = os.path.join(folder, self.SONG_FILE)
+            try:
+                st = os.stat(path)
+            except OSError:
+                continue
+            cache = getattr(self, "_song_cache", None)
+            if cache and cache[0] == (path, st.st_mtime):
+                return cache[1]
+            raw = None
+            for enc in ("utf-8-sig", "cp949"):
+                try:
+                    with open(path, encoding=enc) as f:
+                        raw = f.read()
+                    break
+                except Exception:
+                    continue
+            lines = self._parse_song(raw or "", self.SONG_DEFAULT_SEC)
+            self._song_cache = ((path, st.st_mtime), lines)
+            return lines
+        return None
+
+    def _song_lines(self):
+        out = []
+        src = self._song_file_lines()
+        for ln in (src if src is not None else self.conf.get("song_lines", [])):
+            try:
+                text, sec = str(ln[0]).strip(), float(ln[1])
+            except Exception:
+                continue
+            if text:
+                out.append((text, max(1.0, min(30.0, sec))))
+        return out
+
+    @staticmethod
+    def _parse_song(raw, default_sec=4):
+        """한 줄에 하나: '3 | 가사' (초 생략하면 기본 4초)"""
+        lines = []
+        for ln in raw.splitlines():
+            ln = ln.strip()
+            if not ln:
+                continue
+            m = re.match(r"^(\d+(?:\.\d+)?)\s*(?:초)?\s*[|｜]\s*(.+)$", ln)
+            if m:
+                lines.append([m.group(2).strip(), float(m.group(1))])
+            else:
+                lines.append([ln, float(default_sec)])
+        return lines
+
+    def _user_busy(self):
+        """사용자가 뭔가 시킨 중이면 True (그동안 노래 말풍선을 띄우지 않음)"""
+        if self.hidden or getattr(self, "_ai_working", False) or getattr(self, "_macro_running", False):
+            return True
+        if self.state in ("drag", "fall", "cheer"):
+            return True
+        song = getattr(self, "_song", None)
+        if self.msg_t > 0 and not (song and self.msg == song.get("shown")):
+            return True                     # 다른 말풍선(대답·응원 등)이 떠 있음
+        try:
+            for w in self.root.winfo_children():
+                if isinstance(w, tk.Toplevel) and w.winfo_viewable():
+                    return True             # 물어보기·설정 창 등이 열려 있음
+        except Exception:
+            pass
+        return False
+
+    def stop_song(self):
+        song = getattr(self, "_song", None)
+        if song:
+            if self.msg == song.get("shown"):
+                self.msg_t = 0
+            self._song = None
+
+    def start_song(self, force=False):
+        lines = self._song_lines()
+        if not lines:
+            return False
+        if not force and self._user_busy():
+            return False
+        self._song = {"i": -1, "next": 0.0, "shown": None, "lines": lines}
+        self._song_next = time.time() + self.SONG_EVERY.get(self.conf.get("activity", "chic"), 300)
+        return True
+
+    def _song_tick(self):
+        now = time.time()
+        song = getattr(self, "_song", None)
+        if song is None:
+            if not self.conf.get("song_on", True) or not self._song_lines():
+                return
+            every = self.SONG_EVERY.get(self.conf.get("activity", "chic"), 300)
+            nxt = getattr(self, "_song_next", None)
+            if nxt is None or nxt - now > every:
+                self._song_next = now + every
+                return
+            if now >= nxt:
+                self.start_song()           # 바쁘면 다음 확인 때 다시 시도
+            return
+        # 부르는 도중: 다른 말풍선이 끼어들거나 사용자가 뭘 시키면 멈춤
+        if song["shown"] is not None and self.msg != song["shown"]:
+            self._song = None
+            return
+        if self.hidden or getattr(self, "_ai_working", False) or getattr(self, "_macro_running", False) \
+                or self.state in ("drag", "fall"):
+            self.stop_song()
+            return
+        if now < song["next"]:
+            return
+        song["i"] += 1
+        if song["i"] >= len(song["lines"]):
+            self.stop_song()
+            return
+        text, sec = song["lines"][song["i"]]
+        shown = "♪ " + text
+        self.msg, self.msg_t = shown, int(sec / 0.033) + 3
+        song["shown"], song["next"] = shown, now + sec
+
+    def open_song_editor(self):
+        if self.hidden:
+            self.show()
+        win = tk.Toplevel(self.root)
+        win.title(f"{self.name} 노래 부르기")
+        win.attributes("-topmost", True)
+        win.resizable(False, False)
+        frm = tk.Frame(win, padx=14, pady=12)
+        frm.pack(fill="both", expand=True)
+        every = {k: v // 60 for k, v in self.SONG_EVERY.items()}
+        tk.Label(frm, justify="left", anchor="w", text=(
+            "부르게 할 가사를 한 줄에 하나씩 써 주세요. 말풍선으로 순서대로 불러요.\n"
+            "· 줄 앞에 '초 |'를 붙이면 그 줄을 보여 주는 시간이에요.  예)  3 | 첫째 줄 가사\n"
+            f"· 초를 안 쓰면 {self.SONG_DEFAULT_SEC}초씩 보여 줘요.\n"
+            f"· 시크 {every['chic']}분 · 보통 {every['normal']}분 · 활발 {every['lively']}분마다 걷거나 쉬면서 불러요.\n"
+            "· 부르는 중에 클릭·물어보기·옮기기·매크로를 하면 멈추고, 그동안은 부르지 않아요.")
+        ).pack(anchor="w")
+        txt = tk.Text(frm, width=56, height=10, wrap="none", font=("Malgun Gothic", 10))
+        txt.pack(fill="both", pady=(8, 6))
+        cur = "\n".join(f"{int(sec) if float(sec).is_integer() else sec} | {t}"
+                        for t, sec in self._song_lines())
+        txt.insert("1.0", cur)
+        on_var = tk.BooleanVar(value=bool(self.conf.get("song_on", True)))
+        tk.Checkbutton(frm, text="정해진 시간마다 노래 부르기", variable=on_var).pack(anchor="w")
+        info = tk.Label(frm, text="", fg="#5f6368")
+        info.pack(anchor="w")
+
+        def save(close=True):
+            lines = self._parse_song(txt.get("1.0", "end"), self.SONG_DEFAULT_SEC)
+            self.conf["song_lines"] = lines
+            self.conf["song_on"] = bool(on_var.get())
+            save_conf(self.conf)
+            self.stop_song()
+            self._song_next = None          # 저장한 때부터 다시 시간 계산
+            self.build_menu()
+            if close:
+                win.destroy()
+            return lines
+
+        def try_now():
+            if not save(close=False):
+                info.config(text="가사를 먼저 써 주세요.")
+                return
+            win.destroy()
+            self.root.after(300, lambda: self.start_song(force=True))
+
+        btns = tk.Frame(frm)
+        btns.pack(fill="x", pady=(8, 0))
+        tk.Button(btns, text="지금 불러 보기", command=try_now).pack(side="left")
+        tk.Button(btns, text="닫기", command=win.destroy).pack(side="right")
+        tk.Button(btns, text="저장", command=save, width=8).pack(side="right", padx=6)
+
     def say_text(self, text):
         if self.hidden:
             self.show()
+        self.stop_song()
         self.msg, self.msg_t = text, 90 + len(text) * 3
         self.state = "cheer"
         if self.jump == 0:
@@ -3676,8 +3879,14 @@ class Pet:
         self.menu.tk_popup(e.x_root, e.y_root)
 
     # ---------- 말하기 ----------
-    HIGH_LINES = ("여기 너무 높아요… 내려 주세요", "쉬고 싶은데 너무 높아요… 내려 주세요",
-                  "여기선 못 뛰어내려요… 내려 주세요")
+    HIGH_LINES = {   # 높은 창 위에서 '내려 주세요' (성격별 고정 대사)
+        "chic": ("내가 Cool하게 쉴 수 있게 내려 줄 수 있어?", "Boom Boom Boom",
+                 "내가 쉬는 모습을 보여 줄게. 내려 줘 봐."),
+        "normal": ("여기 너무 높아요… 내려 주세요", "쉬고 싶은데 너무 높아요… 내려 주세요",
+                   "여기선 못 뛰어내려요… 내려 주세요"),
+        "lively": ("여긴 내가 돌아다니기엔 너무 좁아", "내려 주세요",
+                   "내가 무서워서 내려 달라는 건 아니지만.."),
+    }
 
     def _high_tick(self):
         # 높은 창 위에서 쉬고 싶을 때: 1~2분마다 '내려 주세요'라고 말하며 계속 걷기
@@ -3690,7 +3899,10 @@ class Pet:
             return
         self._high_wait = w - 1
         if self._high_wait <= 0:
-            text = random.choice(self.HIGH_LINES)
+            lines = self.HIGH_LINES.get(self.conf.get("activity", "chic"), self.HIGH_LINES["normal"])
+            i = getattr(self, "_high_i", -1) + 1          # 성격별 대사를 순서대로 돌아가며
+            self._high_i = i
+            text = lines[i % len(lines)]
             self.msg = text
             self.msg_t = 90 + len(text) * 3
             self._high_wait = random.randint(1800, 3600)
@@ -3698,6 +3910,7 @@ class Pet:
     def say(self, kind="cheer"):
         if self.hidden:
             self.show()
+        self.stop_song()
         if kind == "checkin":
             text = checkin_line()
         else:
@@ -3838,6 +4051,8 @@ class Pet:
         if self.t % 150 == 0:
             self._refresh_screen()
         self._high_tick()
+        if self.t % 3 == 0:
+            self._song_tick()
         mx, my = self.root.winfo_pointerxy()
         cx = self.x + self.W / 2 + self.draw_off
         hy = self.y + self.H - (8 + self.head_top * 0.6) * S
@@ -3961,18 +4176,8 @@ class Pet:
                         self.facing *= -1
                 elif self.surface is not None:
                     self._rest_soon = False
-                    sf = self.surface
-                    if self.B - sf["t"] < 3 * self._pet_h():
-                        # 뛰어내릴 수 있는 높이: 가까운 창 끝으로 걸어가 내려간 뒤 쉬러 감
-                        cx = self.x + self.W / 2
-                        self.facing = -1 if cx - sf["l"] < sf["r"] - cx else 1
-                        self._rest_after_fall = True
-                        self.state, self.timer = "walk", 99999
-                    else:
-                        # 너무 높아서 못 내려감: 계속 걸어 다니다가 1~2분 뒤 "내려 주세요"
+                    if not self._rest_from_surface():
                         self.state, self.timer = "walk", random.randint(*a["walk"])
-                        if not getattr(self, "_high_wait", 0):
-                            self._high_wait = random.randint(1800, 3600)
                 elif self._plan_lean():
                     self._rest_soon = False
                 else:
@@ -4040,6 +4245,15 @@ class Pet:
         self.cv.create_line(self.pts(c), capstyle=tk.ROUND, joinstyle=tk.ROUND, **kw)
 
     # ---------- 그리기 ----------
+    FOOT_DROP = 10      # 그림을 이만큼(px) 아래로 내려 그림 (공중에 뜬 느낌 줄이기)
+
+    def _img_y(self, key):
+        """그림의 아래 기준선: 발이 바닥·창 윗변에 닿도록 최대 FOOT_DROP만큼 내림 (발이 잘리지 않는 범위)"""
+        S = self.S
+        pad = self.imgs[key].get("pad", 0) if isinstance(self.imgs.get(key), dict) else 0
+        room = pad + (8 * S if self.surface is None and self.state not in ("drag", "fall") else 0)
+        return self.gy + min(self.FOOT_DROP * S, room)
+
     def draw(self, mx, my):
         cv, S = self.cv, self.S
         cv.delete("all")
@@ -4048,7 +4262,7 @@ class Pet:
               "drag": "cheer", "fall": "cheer"}.get(self.state, self.state)
 
         if self.imgs and st == "stand":
-            cv.create_image(self.cx, self.gy - self.jump * S, image=self.imgs["walk1"][self.f], anchor="s")
+            cv.create_image(self.cx, self._img_y("walk1") - self.jump * S, image=self.imgs["walk1"][self.f], anchor="s")
             self.draw_extras(0)
             return
         if st == "stand":
@@ -4056,7 +4270,7 @@ class Pet:
         if self.imgs:
             key = ("walk1" if int(self.phase / 1.6) % 2 == 0 else "walk2") if st == "walk" else st
             lift = abs(math.sin(self.phase)) * 2 if st == "walk" else 0
-            cv.create_image(self.cx, self.gy - (self.jump + lift) * S,
+            cv.create_image(self.cx, self._img_y(key) - (self.jump + lift) * S,
                             image=self.imgs[key][self.f], anchor="s")
             self.draw_extras(0)
             return
