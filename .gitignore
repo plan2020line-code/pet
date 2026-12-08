@@ -1,0 +1,83 @@
+# ===== 비밀 정보: 절대 올리지 않기 =====
+# 스누피 설정 (Gemini·GPT·Claude API 키, 기억한 내 정보, 메모가 모두 여기에 들어 있어요)
+settings.json
+settings.json.*
+# 구글 로그인
+credentials.json
+client_secret*.json
+google_token*.json
+token*.json
+# 여러 AI 키·토큰을 따로 적어 둔 파일 (GPT·Claude·Gemini 등)
+.env
+.env.*
+*.env
+*api_key*
+*apikey*
+*api-key*
+*secret*
+*token*.txt
+*key*.txt
+openai*.txt
+anthropic*.txt
+claude*.txt
+gemini*.txt
+gpt*.txt
+# 인증서·개인 키
+*.key
+*.pem
+*.pfx
+*.p12
+*.crt
+*.cer
+# 비밀번호·인증번호·카드·신분증 관련 파일 (이름에 이런 말이 들어간 파일)
+*password*
+*passwd*
+*비밀번호*
+*비번*
+*인증번호*
+*otp*
+*카드*
+*card*
+*cvc*
+*주민*
+*신분증*
+*여권*
+*passport*
+*운전면허*
+*계좌*
+*통장*
+*개인정보*
+# 이메일·연락처·주소 등 개인정보 (메일 내보내기 파일, 주소록 포함)
+*email*
+*e-mail*
+*mail*.txt
+*메일*
+*이메일*
+*.eml
+*.msg
+*.mbox
+*.pst
+*.ost
+*.vcf
+*contact*
+*연락처*
+*주소록*
+*전화번호*
+*phone*
+*주소*
+*address*
+*생년월일*
+*birth*
+
+# ===== 개인 파일 (각자 만들어 쓰기) =====
+song.txt
+pet_images/
+
+# ===== 기록·빌드 결과 =====
+talk_log.jsonl
+error_log.txt*
+brain.json
+__pycache__/
+build/
+dist/
+*.spec
