@@ -154,6 +154,8 @@ SEARCH_MODEL = "gemini-2.5-flash-lite"
 # Gemini가 붐빌 때(503) 차례로 넘어갈 무료 모델 (검색·도구 없이), 마지막은 Gemma 4 (무료 하루 1만 4천 번)
 GEMINI_BUSY_CHAIN = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite"]
 GEMMA_FALLBACK = "gemma-4-31b-it"
+GEMINI_TIMEOUT_MS = 45000      # 한 번 물을 때 기다리는 최대 시간 (45초)
+ANSWER_DEADLINE = 100          # 예비 모델까지 다 합쳐 기다리는 최대 시간 (초)
 
 # ----- 고를 수 있는 AI -----
 PROVIDERS = {
@@ -271,6 +273,9 @@ COMPARE_GUIDE = (
     "이직·투자·대출·건강·법처럼 중요한 결정은 대신 정해 주지 말고, 따져 볼 점을 정리한 뒤 전문가 상담이나 "
     "직접 확인할 것을 권해. 가격·출시·영업 같은 최신 정보는 검색 결과에 있는 것만 말해.")
 # 사서 쓰는 물건·서비스 이름 (비교하면 최신 가격·사양 확인이 필요)
+CHOICE_GUIDE = (
+    "[답변 형식 안내] 사용자가 가벼운 양자택일(예: 피자? 햄버거?)을 묻고 있어. 하나를 분명히 골라 주고, "
+    "이유는 한 줄로 재미있게, 다른 쪽이 나은 경우를 한 줄 덧붙여. 전체 2~3문장, 목록 없이 짧게.")
 PRODUCT_MARK = re.compile(
     r"[A-Za-z가-힣]*\d+\s*(?:프로|울트라|플러스|맥스|pro|max|ultra|plus)?\b(?<!\d시)(?<!\d분)|아이폰|갤럭시|맥북|아이패드|"
     r"노트북|태블릿|스마트폰|폰|이어폰|헤드폰|에어팟|버즈|모니터|TV|티비|냉장고|세탁기|건조기|에어컨|청소기|"
@@ -637,7 +642,7 @@ BRAIN_SEED = {   # 처음부터 아는 예시 (쓰면서 내 말투가 더해짐
     "ai": ["광합성 설명해 줘", "이메일 답장 써 줘", "번역해 줘", "강남 맛집 알려 줘", "요약해 줘", "아이디어 줘",
            "이 문장 다듬어 줘", "스팸 메일 정리해 줘", "일정 등록해 줘", "왜 그런지 알려 줘"],
     "time": ["지금 몇 시야", "오늘 며칠이야", "무슨 요일이야", "오늘 날짜 알려 줘", "몇 시더라"],
-    "chat": ["안녕", "심심해", "오늘 너무 힘들었어", "고마워 스누피", "뭐해?", "잘 자", "나 우울해", "놀아 줘"],
+    "chat": ["안녕", "심심해", "오늘 너무 힘들었어", "고마워 스누피", "뭐해?", "잘 자", "나 우울해", "놀아 줘", "주말에 뭐 하지", "뭐 하고 놀지", "할 거 없다", "주말 잘 보냈어?"],
 }
 
 
@@ -703,12 +708,12 @@ SEARCH_PARTS = {
         "지원금 신청", "연말정산 기간", "할인 행사", "세일 기간", "신상품 출시", "이번 주 행사",
         # 결과·소식·인기
         "오늘 뉴스", "야구 결과", "축구 경기", "로또 당첨 번호", "선거 결과", "요즘 유행", "인기 순위",
-        "웨이팅", "리뷰", "요즘 핫플", "주말 가볼 만한 곳", "캠핑장 예약"],
+        "웨이팅", "리뷰", "요즘 핫플", "주말 가볼 만한 곳", "캠핑장 예약", "롯데월드", "에버랜드", "놀이공원 혼잡"],
         ["알려 줘", "어때", "얼마야", "언제야", "어디야", "찾아 줘", "검색해 줘", "추천해 줘", "요즘 어때",
          "몇 시까지야", "결과 알려 줘", "있어", "열었어", "문 열어", "쉬어", "휴무야", "올랐어", "내렸어",
          "줄 길어", "예약돼", "어디가 싸", "후기 어때", "바뀌었어", "지금 해", "정보 좀",
          "지금 어디가 더 싸", "요즘 뭐가 더 싸", "최신 모델 비교",
-         "얼마임", "언제 함", "어디 있어", "몇 시에 닫음", "가는 버스", "가는 길", "아직 해", "오늘 함"]),
+         "얼마임", "언제 함", "어디 있어", "몇 시에 닫음", "가는 버스", "가는 길", "아직 해", "오늘 함", "사람 많아", "붐벼"]),
     # 💬 일반 질문: 늘 같은 지식·방법·글쓰기 (검색 불필요)
     "plain": ([
         # 생활 방법
@@ -1304,7 +1309,8 @@ class Pet:
             self.ai_chat = None
             return
         try:
-            self.ai_client = genai.Client(api_key=api_key)
+            # 응답이 45초 넘게 없으면 끊고 다음 예비 모델로 (서버가 멈춰도 "생각 중"에서 안 멈추게)
+            self.ai_client = genai.Client(api_key=api_key, http_options={"timeout": GEMINI_TIMEOUT_MS})
             self.ai_chats = {}   # 모델별 대화 세션 (빠르게/깊게 따로 기억)
             self.ai_chat = self._get_chat(self._fast_model())
         except Exception:
@@ -1327,13 +1333,14 @@ class Pet:
             return self.conf.get("deep_backup") or DEEP_BACKUP
         return FAST_BACKUP
 
-    def _throttle(self, model):
-        """무료 등급 분당 한도를 넘지 않도록 필요하면 잠깐 기다림 (백그라운드 스레드에서 호출)"""
+    def _throttle(self, model, max_wait=None):
+        """무료 등급 분당 한도를 넘지 않도록 필요하면 잠깐 기다림 (백그라운드 스레드에서 호출)
+        max_wait보다 오래 기다려야 하면 기다리지 않고 False → 다른 모델로 넘어감"""
         if self.conf.get("no_throttle"):
-            return
+            return True
         limit = MODEL_RPM.get(model)
         if not limit:
-            return
+            return True
         lock = getattr(self, "_rate_lock", None)
         if lock is None:
             lock = self._rate_lock = threading.Lock()
@@ -1345,8 +1352,10 @@ class Pet:
                 if len(log) < limit:
                     log.append(now)
                     self._rate_log[model] = log
-                    return
+                    return True
                 wait = 60 - (now - log[0]) + 0.2
+            if max_wait is not None and wait > max_wait:
+                return False
             time.sleep(min(max(wait, 0.5), 20))
 
     def _get_chat(self, model):
@@ -1719,7 +1728,7 @@ class Pet:
             self.q.put(lambda r=text: self.say_text(r))
             return
         prov = prov or ("gemma" if str(model).startswith("gemma") else self._provider())
-        q = getattr(self, "_last_prompt", "")
+        q = getattr(getattr(self, "_tls", None), "prompt", None) or getattr(self, "_last_prompt", "")
         self.q.put(lambda: self.show_answer_card(q, text, sources or [], model, prov, searched, warn, note, deep))
 
     def show_answer_card(self, question, answer, sources, model, prov, searched, warn, note, deep):
@@ -1885,7 +1894,7 @@ class Pet:
             name = PROVIDER_SHORT[prov]
             lines.append(f"[{name}] {err[:300]}")
             if kind == "auth":
-                tips.append(f"· {name}: API 키가 틀렸거나 지워졌어요. 'AI 비서 설정 → {name} → 1. 키 바꾸기'에서 키를 다시 넣어 주세요.")
+                tips.append(f"· {name}: API 키가 틀렸거나 지워졌어요. 'AI 연결하기 → {name} → 1. 키 바꾸기'에서 키를 다시 넣어 주세요.")
             elif kind == "money":
                 tips.append(f"· {name}: 충전 잔액이 없어요. 사이트의 결제(Billing) 화면에서 충전해 주세요.")
             elif kind == "quota":
@@ -1929,7 +1938,56 @@ class Pet:
         self.build_menu()
         self.say_text("실시간 검색을 켰어요!" if self.conf["web_search"] else "실시간 검색을 껐어요.")
 
+    def open_need_ai_card(self, prompt, need_search=False):
+        """AI 연결이 없을 때 AI가 필요한 질문: 연결은 선택. 스누피 혼자 할 수 있는 것도 알려 줌"""
+        head = ("이 질문은 최신 정보 검색이 필요해요 🔎" if need_search
+                else "이 질문은 AI를 연결해야 대답할 수 있어요")
+        self.say_text("검색이 필요한 질문이에요. AI를 연결하면 찾아 줄게요!" if need_search
+                      else "이건 AI를 연결해야 대답할 수 있어요")
+        win = tk.Toplevel(self.root)
+        win.title(f"{self.name}: AI 연결이 필요해요")
+        win.attributes("-topmost", True)
+        win.configure(bg="#ffffff")
+        win.resizable(False, False)
+        tk.Frame(win, bg="#1a73e8", height=5).pack(fill="x")
+        fr = tk.Frame(win, bg="#ffffff", padx=18, pady=14)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text=head, font=("맑은 고딕", 11, "bold"),
+                 bg="#ffffff", anchor="w").pack(fill="x")
+        tk.Label(fr, text=f"“{prompt.strip()[:80]}”", font=("맑은 고딕", 9), bg="#ffffff", fg="#5f6368",
+                 anchor="w", wraplength=380, justify="left").pack(fill="x", pady=(4, 10))
+        tk.Label(fr, text=("AI 연결 없이도 스누피가 할 수 있는 것\n"
+                           "· 프로그램 열기 (예: 크롬 열어줘)   · 계산 (예: 1200*3)\n"
+                           "· 시간·날짜·날씨   · 메모·타이머·알람 (예: 10분 뒤 알려줘)\n"
+                           "· 가벼운 대화, 고르기 (예: 짜장 짬뽕 골라줘)\n\n"
+                           "AI를 연결하면 설명·글쓰기·검색·메일 정리까지 할 수 있어요.\n"
+                           "Gemini는 무료로 시작할 수 있어요. 연결은 원할 때만 하면 돼요."),
+                 font=("맑은 고딕", 9), bg="#ffffff", justify="left", anchor="w").pack(fill="x")
+        btns = tk.Frame(fr, bg="#ffffff")
+        btns.pack(fill="x", pady=(14, 0))
+
+        def connect():
+            win.destroy()
+            prov = self._provider()
+            if prov == "gemini":
+                if not HAS_GENAI:
+                    self.open_package_install_dialog(GENAI_ERR)
+                else:
+                    self.open_api_setup_dialog()
+            else:
+                self.open_provider_setup(prov)
+        tk.Button(btns, text="닫기", command=win.destroy, padx=12).pack(side="right")
+        tk.Button(btns, text="AI 연결하기", command=connect, padx=12, bg="#1a73e8", fg="#ffffff",
+                  activebackground="#1765cc", activeforeground="#ffffff", relief="flat").pack(side="right", padx=(0, 6))
+        win.bind("<Escape>", lambda e: win.destroy())
+        win.update_idletasks()
+        x = self.root.winfo_x() + 40
+        y = max(0, self.root.winfo_y() - win.winfo_height() - 10)
+        win.geometry(f"+{x}+{y}")
+
     def check_first_ai_setup(self):
+        """AI 연결은 원하는 사람만: 처음 켤 때 연결 창을 자동으로 띄우지 않음 (우클릭 → AI 연결하기)"""
+        return
         if not self._ai_on():
             return
         if not HAS_GENAI:
@@ -2075,7 +2133,7 @@ class Pet:
 
         win = tk.Toplevel(self.root)
         self._api_win = win
-        win.title(f"{self.name} AI 비서 설정 (1단계)")
+        win.title(f"{self.name} AI 연결하기 (1단계)")
         win.resizable(False, False)
         win.attributes("-topmost", True)
 
@@ -2339,13 +2397,23 @@ class Pet:
         if self.conf.get("brain_on", True) and getattr(self, "brain", None):
             self.brain.learn(text, label)
 
-    def _brain_guess(self, text):
+    def _ai_connected(self):
+        """지금 고른 AI를 실제로 쓸 수 있는지 (키·부품이 있는지). AI 호출 없음"""
+        prov = self._provider()
+        if prov == "gemini":
+            return bool(HAS_GENAI and getattr(self, "ai_chat", None) is not None)
+        return self._prov_ready(prov)
+
+    def _brain_guess(self, text, offline=None):
         """규칙으로 못 알아들은 말의 종류 짐작. AI 질문 같으면 None (원래대로 AI에게)"""
+        if offline is None:
+            offline = not self._ai_on()
         if not self.conf.get("brain_on", True) or not getattr(self, "brain", None):
             return "ask" if not self._ai_on() else None
         lab, p, p2 = self.brain.predict(text)
         if lab == "chat" and p >= 0.6:
-            return None if self._ai_on() else "chat"     # 가벼운 대화: AI가 켜져 있으면 AI가, 꺼져 있으면 스누피가
+            # 짧은 가벼운 대화는 AI를 연결했어도 스누피가 바로 (빠르고 비용 0). 긴 이야기만 AI에게
+            return "chat" if (offline or len(text.strip()) <= 25) else None
         if lab not in ("ai", "chat") and p >= 0.6 and p - p2 >= 0.25:
             return lab
         return "ask" if not self._ai_on() else None     # AI가 꺼져 있으면 무엇을 할지 물어봄
@@ -2428,7 +2496,7 @@ class Pet:
             threading.Thread(target=wx, daemon=True).start()
         else:
             if not self._ai_on():
-                self.say_text("AI 기능이 꺼져 있어요. 켜는 곳: 우클릭 → AI 비서 설정 → AI 기능 사용")
+                self.say_text("AI 기능이 꺼져 있어요. 켜는 곳: 우클릭 → AI 연결하기 → AI 기능 사용")
                 return
             self._rerun_ask(p, "fast")
 
@@ -2500,7 +2568,7 @@ class Pet:
                 "【말 알아듣기】 처음부터 아는 예시 + 내가 쓴 말투\n" + "\n".join(lines) +
                 f"\n\n【습관】 기록 {h}개 (최근 30일)\n" +
                 ("\n".join(f"· {n}: {c}번" for (k, n), c in top) if top else "· 아직 기록이 없어요") +
-                "\n\n지울 때: 우클릭 → AI 비서 설정 → 스누피 학습 → 학습 내용 지우기")
+                "\n\n지울 때: 우클릭 → AI 연결하기 → 스누피 학습 → 학습 내용 지우기")
         self.show_notice_card(f"{self.name}가 배운 것", body)
 
     def reset_brain(self):
@@ -2824,8 +2892,39 @@ class Pet:
         self.say_text(random.choice(("그렇군요! 더 얘기해 줘요 😊", "음음, 듣고 있어요!",
                                      "AI를 켜면 더 길게 이야기할 수 있어요. 지금은 짧게라도 함께할게요!")))
 
+    @staticmethod
+    def _choice_options(prompt):
+        """'피자? 햄버거?', '짜장 짬뽕?', '치킨 vs 피자' 같은 가벼운 양자택일이면 보기 목록, 아니면 None"""
+        p = prompt.strip()
+        if len(p) > 40 or IMPORTANT_DECISION.search(p) or PRODUCT_MARK.search(p):
+            return None
+        t = re.sub(r"\s*(중에|중에서)?\s*(뭐가|어느\s*(게|것|쪽)|어떤\s*(게|것|걸)|뭐|뭘)?\s*(더\s*)?\s*"
+                   r"(나아|나을까|낫지|낫나|좋아|좋을까|괜찮을까|골라\s*줘|고를까|먹을까|먹지|마실까|마시지|할까|갈까|살까|볼까)?"
+                   r"[\s?？!.~ㅠㅜ]*$", "", p)
+        explicit = bool(re.search(r"[?？]\s*\S|\bvs\b|VS|아니면|또는|/|,|\S(이랑|랑|하고)\s", t + " ", re.IGNORECASE))
+        parts = [o for o in re.split(r"\s*(?:[?？]+|\bvs\b|VS|아니면|또는|이랑|랑|하고|,|/)\s*|\s+", t, flags=re.IGNORECASE) if o]
+        parts = [o for o in parts if not re.fullmatch(r"\S*(할까|볼까|갈까|먹을까|마실까|살까|해|하기|가기|보기)", o)]
+        if not (2 <= len(parts) <= 4) or len(set(parts)) < 2:
+            return None
+        if not explicit and len(parts) > 2:          # 띄어쓰기로만 나눈 3개 이상은 보통 문장
+            return None
+        if any(len(o) > 10 or not re.fullmatch(r"[가-힣A-Za-z0-9]+", o) for o in parts):
+            return None
+        # 띄어쓰기로만 나눈 '내일 회의?' 같은 말은 고르기 질문이 아님
+        if not explicit and not COMPARE_ASK.search(p) and not re.search(r"[?？]$|먹지|먹을까|마실까|고를까", p):
+            return None
+        stop = r"오늘|내일|어제|모레|지금|요즘|이번|다음|날씨|시간|알려|해줘|줘|있어|없어|했어|할래|좀|그럼|근데|엄마|아빠"
+        if any(re.fullmatch(stop, o) or re.search(r"몇|뭐|왜|언제|어디|누구|어떻게|얼마", o)
+               or (len(o) >= 3 and re.search(r"(습니다|어요|해요|니|냐|지|야)$", o)) for o in parts):
+            return None
+        return parts
+
     def _offline_choice(self, prompt):
         """AI가 꺼져 있을 때 '뭐가 나을까?': 가벼운 고민은 골라 주고, 중요한 결정은 따져 볼 점만"""
+        opts = self._choice_options(prompt)
+        if opts:
+            self.say_text(f"고민될 땐 스누피가 골라 줄게요! 오늘은… {random.choice(opts)}! 🎲")
+            return True
         if not COMPARE_ASK.search(prompt):
             return False
         if IMPORTANT_DECISION.search(prompt):
@@ -2836,7 +2935,7 @@ class Pet:
                 "· 각 선택의 가장 좋은 경우와 가장 나쁜 경우는?\n"
                 "· 1년 뒤의 나는 무엇을 더 아쉬워할까요?\n"
                 "· 믿을 만한 사람이나 전문가에게 한 번 물어봤나요?\n\n"
-                "AI를 켜면 더 자세히 같이 고민해 드릴게요. (우클릭 → AI 비서 설정 → AI 기능 사용)")
+                "AI를 켜면 더 자세히 같이 고민해 드릴게요. (우클릭 → AI 연결하기 → AI 기능 사용)")
             return True
         t = re.sub(r"\s*(중에|중에서)?\s*(뭐가|어느\s*(게|것|쪽)|어떤\s*(게|것|걸))?\s*(더\s*)?"
                    r"(나아|나을까|낫|좋아|좋을까|괜찮|골라\s*줘|고를까|먹을까|할까|살까)?[\s?？!.~]*$", "", prompt.strip())
@@ -2903,10 +3002,17 @@ class Pet:
                 self.say_text(val)
             return
         # AI가 꺼져 있을 때 '뭐가 나을까?': 가벼운 고민은 골라 주고 중요한 결정은 따져 볼 점만
-        if not self._ai_on() and self._offline_choice(prompt):
+        # AI를 껐거나, 켜 놓았어도 연결(키)이 없으면 스누피가 직접 할 수 있는 건 직접
+        offline = not self._ai_on() or not self._ai_connected()
+        if offline and self._offline_choice(prompt):
             return
         # 규칙으로 못 알아들은 말: 작은 학습 AI가 종류를 짐작해서 물어봄 (고르면 그 자리에서 배움)
-        guess = self._brain_guess(prompt)
+        choice = self._choice_options(prompt)
+        if choice and not PRODUCT_MARK.search(prompt):
+            flags = dict(flags, no_search=True, choice=choice)   # 가벼운 고르기: 검색 필요 없음
+        # 최신 정보가 필요한 질문(뉴스·시세·맛집 등)은 잡담이나 다른 기능으로 짐작하지 않음
+        need_search = False if choice else self._search_decision(prompt)[0]
+        guess = None if (choice or need_search) else self._brain_guess(prompt, offline)
         if guess == "chat":
             self._brain_learn(prompt, "chat")
             self._local_chat(prompt)
@@ -2923,19 +3029,13 @@ class Pet:
             if self._offline_choice(prompt):
                 return
             self.say_text("AI 기능이 꺼져 있어요. 지금은 프로그램 열기, 계산, 시간, 날씨, 메모, 알람만 할 수 있어요. "
-                          "(켜기: 우클릭 → AI 비서 설정 → AI 기능 사용)")
+                          "(켜기: 우클릭 → AI 연결하기 → AI 기능 사용)")
             return
         self._brain_learn(prompt, "ai")
         prov = self._provider()
-        if prov == "gemini":
-            if not HAS_GENAI:
-                self.open_package_install_dialog(GENAI_ERR)
-                return
-            if self.ai_chat is None:
-                self.open_api_setup_dialog()
-                return
-        elif not self._prov_ready(prov):
-            self.open_provider_setup(prov)
+        if not self._ai_connected():
+            need_s = self._search_decision(prompt)[0] if not flags.get("no_search") else False
+            self.open_need_ai_card(prompt, need_s)
             return
 
         if mode == "deep_once":
@@ -2948,7 +3048,9 @@ class Pet:
             self._untrusted_turn = False    # 새 질문: 사용자가 직접 쓴 말로 시작
             now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M (%A)")
             msg = f"[현재 시각: {now_str}]\n{prompt.strip()}"
-            if COMPARE_ASK.search(prompt):
+            if flags.get("choice"):
+                msg += "\n\n" + CHOICE_GUIDE
+            elif COMPARE_ASK.search(prompt):
                 msg += "\n\n" + COMPARE_GUIDE
             sources = []
             no_search_note = False
@@ -2968,7 +3070,7 @@ class Pet:
                     return
                 if not search_on and not sure_s:
                     self._fallback_note = ("최신 정보가 필요한 질문이라면 검색을 켜고 다시 물어봐 주세요. "
-                                           "(우클릭 → AI 비서 설정 → 실시간 검색 사용)")
+                                           "(우클릭 → AI 연결하기 → 실시간 검색 사용)")
                 need_s = need_s and search_on
             if prov != "gemini":
                 need = need_s
@@ -2979,6 +3081,8 @@ class Pet:
                 if ok:
                     return
                 if not (self.conf.get("ai_fallback", True) and self._prov_ready("gemini") and self.ai_chat is not None):
+                    if flags.get("choice"):
+                        raise RuntimeError("; ".join(map(str, errs))[:300])
                     self._paid_fail_card(errs)
                     return
                 self._fallback_note = f"{PROVIDER_SHORT[prov]}가 대답하지 못해서 Gemini로 대답했어요"
@@ -3005,6 +3109,8 @@ class Pet:
                                            note_from="Gemini가 붐비거나 한도에 막혀서 ")
                     if ok:
                         return
+                if flags.get("choice"):
+                    raise                       # 가벼운 고르기: 오류 카드 대신 스누피가 골라 줌 (run에서)
                 if kind == "quota":
                     self.q.put(lambda d=detail, f=full: self.show_notice_card(
                         "Gemini 사용 한도를 다 썼어요 (429)",
@@ -3056,13 +3162,44 @@ class Pet:
                               chosen == "deep", "gemma" if str(used_model).startswith("gemma") else "gemini")
 
         def run():
+            if not hasattr(self, "_tls"):
+                self._tls = threading.local()
+            self._tls.prompt = prompt.strip()
+            lock = getattr(self, "_ask_lock", None)
+            if lock is None:
+                lock = self._ask_lock = threading.Lock()
+            if not lock.acquire(blocking=False):
+                self.q.put(lambda: self.say_text("앞 질문에 먼저 대답하고 바로 할게!"))
+                lock.acquire()
             try:
                 worker()
+            except Exception as e:
+                err = f"{type(e).__name__}: {e}"
+                self._save_last_error(err)
+                opts = flags.get("choice")
+                if opts:          # 가벼운 고르기는 AI가 실패해도 스누피가 대신 골라 줌
+                    self.q.put(lambda o=random.choice(opts): self.say_text(
+                        f"AI가 대답을 못 해서 스누피가 골랐어요! 오늘은… {o}! 🎲"))
+                else:
+                    self.q.put(lambda d=err[:400]: self.show_notice_card(
+                        "대답하다가 오류가 났어요",
+                        "잠시 뒤 다시 물어봐 주세요. 계속 그러면 아래 내용을 알려 주면 원인을 찾을 수 있어요.\n\n"
+                        f"[오류 내용]\n{d}", copy_text=d))
             finally:
-                self._ai_working = False
+                lock.release()
+                self._ask_pending = max(0, getattr(self, "_ask_pending", 1) - 1)
+                self._ai_working = self._ask_pending > 0
 
         self.stop_song()
+        self._ask_pending = getattr(self, "_ask_pending", 0) + 1
         self._ai_working = True
+        self._ask_seq = getattr(self, "_ask_seq", 0) + 1
+        seq = self._ask_seq
+
+        def still_waiting():
+            if self._ai_working and self._ask_seq == seq:
+                self.say_text("조금만 기다려 줘… 아직 생각 중이야 🤔")
+        self.root.after(20000, still_waiting)
         threading.Thread(target=run, daemon=True).start()
 
     def _answer_with_search(self, msg):
@@ -4225,17 +4362,17 @@ class Pet:
                               else "무엇을 할까요? (프로그램 열기, 계산, 시간, 날씨)"),
                  font=("맑은 고딕", 10, "bold"), anchor="w").pack(fill="x")
         if not ai_on:
-            head = "AI 기능이 꺼져 있어요 — 프로그램 열기, 계산, 시간, 날씨만 할 수 있어요 (켜기: 우클릭 → AI 비서 설정)"
+            head = "AI 기능이 꺼져 있어요 — 프로그램 열기, 계산, 시간, 날씨만 할 수 있어요 (켜기: 우클릭 → AI 연결하기)"
         else:
             head = (f"지금 쓰는 AI: {PROVIDERS[prov]}" + ("  ·  아껴 쓰기 켜짐" if eco else "")
-                    + "   (바꾸기: 우클릭 → AI 비서 설정)")
+                    + "   (바꾸기: 우클릭 → AI 연결하기)")
         tk.Label(frame, text=head, font=("맑은 고딕", 8), fg="#1a73e8" if ai_on else "#d93025",
                  anchor="w").pack(fill="x", pady=(2, 0))
         txt = tk.Text(frame, width=56, height=4, font=("맑은 고딕", 10), wrap="word")
         txt.pack(fill="x", pady=(6, 4))
         # 사용법: 평소엔 숨겨 두고, [❔ 사용법 보기]를 누르면 펼쳐짐
         if not ai_on:
-            search_line = "AI가 꺼져 있어서 검색·질문·메일·일정은 쉬어요. (켜기: 우클릭 → AI 비서 설정 → AI 기능 사용)"
+            search_line = "AI가 꺼져 있어서 검색·질문·메일·일정은 쉬어요. (켜기: 우클릭 → AI 연결하기 → AI 기능 사용)"
         elif not self.conf.get("web_search", True):
             search_line = "실시간 검색이 꺼져 있어요. 맛집·뉴스 같은 최신 정보는 정확하지 않을 수 있어요."
         elif prov == "gemini":
@@ -5119,9 +5256,9 @@ class Pet:
         return {"city": name, "cur": cur, "now_desc": desc(cur.get("weather_code")), "hours": hours,
                 "today": today, "tomorrow": tomorrow, "tips": tips}
 
-    def show_weather_card(self, w):
-        """날씨 카드: 지금(크게) · 1시간 단위 · 오늘/내일 · 한마디 (AI 아님)"""
-        self.say_text(w["tips"][0] if w["tips"] else f"{w['city']} 날씨를 가져왔어요!")
+    def show_weather_card(self, w, alerts=None, pet_tip=None):
+        """날씨 카드: [기상 변화 알림] · 지금(크게) · 1시간 단위 · 오늘/내일 · 한마디 · 스누피 한마디"""
+        self.say_text(pet_tip or (w["tips"][0] if w["tips"] else f"{w['city']} 날씨를 가져왔어요!"))
         accent = "#1a73e8"
         win = tk.Toplevel(self.root)
         win.title(f"{w['city']} 날씨")
@@ -5133,6 +5270,13 @@ class Pet:
         tk.Label(head, text=f"{w['city']} 날씨", font=("맑은 고딕", 13, "bold"), bg="#ffffff").pack(side="left")
         tk.Label(head, text=" AI 없이 · 기상 정보 (Open-Meteo) ", font=("맑은 고딕", 8, "bold"),
                  bg="#e8f0fe", fg="#1967d2", padx=6, pady=2).pack(side="right")
+        if alerts:
+            ab = tk.Frame(win, bg="#fce8e6", padx=12, pady=8)
+            ab.pack(fill="x", padx=18, pady=(0, 8))
+            tk.Label(ab, text="⚠ 기상 변화 알림", font=("맑은 고딕", 10, "bold"), bg="#fce8e6", fg="#c5221f",
+                     anchor="w").pack(fill="x")
+            tk.Label(ab, text=" · ".join(alerts), font=("맑은 고딕", 10), bg="#fce8e6", fg="#a50e0e",
+                     anchor="w", justify="left", wraplength=460).pack(fill="x")
         cur = w["cur"]
         top = tk.Frame(win, bg="#ffffff", padx=18)
         top.pack(fill="x")
@@ -5177,6 +5321,13 @@ class Pet:
             tip.pack(fill="x", padx=18)
             tk.Label(tip, text="   ".join(w["tips"]), font=("맑은 고딕", 10, "bold"), bg="#fef7e0", fg="#b06000",
                      anchor="w", justify="left").pack(fill="x")
+        if pet_tip:
+            pt = tk.Frame(win, bg="#f3e8fd", padx=12, pady=8)
+            pt.pack(fill="x", padx=18, pady=(6, 0))
+            tk.Label(pt, text=f"💬 {self.name}의 한마디", font=("맑은 고딕", 9, "bold"), bg="#f3e8fd",
+                     fg="#7b1fa2", anchor="w").pack(fill="x")
+            tk.Label(pt, text=pet_tip, font=("맑은 고딕", 10), bg="#f3e8fd", fg="#3c4043", anchor="w",
+                     justify="left", wraplength=460).pack(fill="x")
         foot = tk.Frame(win, bg="#ffffff", padx=18, pady=12)
         foot.pack(fill="x")
         tk.Button(foot, text="닫기", command=win.destroy, padx=12, relief="flat", bg="#f1f3f4").pack(side="right")
@@ -5376,7 +5527,7 @@ class Pet:
                 "메일 정리 권한이 필요해요",
                 "Google 로그인은 되어 있지만, 메일을 휴지통으로 옮기는 권한이 없는 로그인이에요.\n"
                 "(예전 버전에서 '읽기 전용'으로 로그인한 경우예요)\n\n"
-                "우클릭 → AI 비서 설정 → Google 계정 로그인에서 한 번 다시 로그인하고,\n"
+                "우클릭 → AI 연결하기 → Google 계정 로그인에서 한 번 다시 로그인하고,\n"
                 "'Gmail 메일 보기·수정' 권한을 체크해 주세요."))
         fail = len(ids) - len(done)
         msg = f"메일 {len(done)}개를 휴지통으로 옮겼어요! (30일 안에 되살릴 수 있어요)"
@@ -5413,7 +5564,8 @@ class Pet:
         t = str(e).lower()
         if any(k in t for k in ("429", "resource_exhausted", "quota", "rate limit")):
             return "quota"
-        if any(k in t for k in ("503", "unavailable", "overloaded", "high demand")):
+        if any(k in t for k in ("503", "unavailable", "overloaded", "high demand",
+                                "timed out", "timeout", "deadline", "504")):
             return "busy"
         return "other"
 
@@ -5440,9 +5592,15 @@ class Pet:
                 tried.add(m)
         errors = []
         self._last_full_errors = []
+        t0 = time.time()
         for m, srch, use_session in plan:
             for attempt in range(2):
-                self._throttle(m)
+                if time.time() - t0 > ANSWER_DEADLINE:
+                    errors.append(f"[시간 초과] {ANSWER_DEADLINE}초 동안 대답이 없어서 멈췄어요 (timeout)")
+                    raise RuntimeError("\n".join(errors))
+                if not self._throttle(m, max_wait=6):
+                    errors.append(f"[{m}] 분당 무료 한도({MODEL_RPM.get(m)}번)가 차서 다음 모델로 넘어갔어요")
+                    break
                 try:
                     chat = self._get_chat(m) if use_session else self._make_chat(with_search=srch, model=m)
                     res = chat.send_message(msg)
@@ -5616,8 +5774,12 @@ class Pet:
 
             if not alerts:
                 if manual:
-                    self.q.put(lambda s=summary_line: self.show_notice_card(f"{city} 날씨 안내", s + "\n\n특이 기상 변화가 없어요!"))
+                    w0 = self.weather_summary(city)
+                    self.q.put(lambda w=w0: self.show_weather_card(w, None, "특이한 기상 변화는 없어요!"))
                 return
+            now_h = datetime.datetime.now().hour
+            if not manual and (now_h >= 23 or now_h < 7):
+                return                      # 밤에는 조용히: 아침 7시 이후 첫 확인 때 알려 줌
 
             today_key = datetime.date.today().isoformat()
             alert_sig = f"{today_key}:{','.join(alerts)}"
@@ -5628,17 +5790,21 @@ class Pet:
             save_conf(self.conf)
 
             body = f"⚠️ {', '.join(alerts)}\n\n{summary_line}"
+            tip = None
             if self.ai_client and self._auto_ai_ok():
                 try:
                     res = self._bg_generate(
                         f"다음 기상 상황에 대해 데스크톱 펫 '{self.name}' 말투로 사용자에게 따뜻한 한 줄 대비 조언을 해 줘:\n{body}")
-                    tip = (res.text or "").strip()
-                    if tip:
-                        body += f"\n\n💬 {tip}"
+                    tip = (res.text or "").strip() or None
                 except Exception:
                     pass
-
-            self.q.put(lambda c=city, b=body: self.show_notice_card(f"{c} 기상 변화 알림", b))
+            if not tip:                     # AI가 없어도 스누피가 한마디 (정해 둔 말)
+                tip = ("따뜻하게 입고 나가요! 감기 조심해요 🧣" if any("한파" in a or "급하강" in a for a in alerts) else
+                       "더위 조심하고 물 자주 마셔요 🥤" if any("폭염" in a for a in alerts) else
+                       "비 오는 날엔 길이 미끄러워요. 천천히 조심히 다녀요 🐾" if any("비" in a or "눈" in a for a in alerts) else
+                       "바람이 세요. 날아가는 물건 조심해요 🍃")
+            w1 = self.weather_summary(city)
+            self.q.put(lambda w=w1, al=list(alerts), t=tip: self.show_weather_card(w, al, t))
         except Exception as e:
             if manual:
                 self.q.put(lambda err=e: self.say_text(f"날씨 조회 오류: {err}"))
@@ -6230,7 +6396,8 @@ class Pet:
             al_m.add_command(label="알람 모두 취소", command=lambda: self.cancel_alarm(None))
         m.add_cascade(label=f"타이머·알람 ({len(alarms)}개)", menu=al_m)
         m.add_command(label="매일/매주 알림 규칙 관리", command=self.open_rules_dialog)
-        m.add_command(label="오늘 날씨 / 기상특보 지역 설정", command=self.open_weather_settings)
+        m.add_command(label="날씨 보기", command=lambda: self._do_intent("weather", ""))
+        m.add_command(label="날씨 지역 · 기상 알림 설정...", command=self.open_weather_settings)
         m.add_separator()
         talk_m = tk.Menu(m, tearoff=0)
         self.talk_var = tk.StringVar(value=self.conf.get("click_talk", "cheer"))
@@ -6241,12 +6408,6 @@ class Pet:
         m.add_cascade(label=f"클릭하면 할 말 (지금: {cur_talk})", menu=talk_m)
         m.add_separator()
         ai_m = tk.Menu(m, tearoff=0)
-        self.ai_on_var = tk.BooleanVar(value=self._ai_on())
-        ai_m.add_checkbutton(label="AI 기능 사용 (끄면 프로그램 열기·계산·시간·날씨·메모·알람만)",
-                             variable=self.ai_on_var, command=self.toggle_ai_on)
-        self.economy_var = tk.BooleanVar(value=self._economy())
-        ai_m.add_checkbutton(label="아껴 쓰기 (평소엔 빠르고 싼 모델, 필요할 때만 '이번만 깊게')",
-                             variable=self.economy_var, command=self.toggle_economy)
         brain_m = tk.Menu(ai_m, tearoff=0)
         self.brain_var = tk.BooleanVar(value=self.conf.get("brain_on", True))
         brain_m.add_checkbutton(label="말 알아듣기 학습 (처음 보는 말도 짐작하고, 고르면 배움)", variable=self.brain_var,
@@ -6260,6 +6421,13 @@ class Pet:
         brain_m.add_command(label="배운 것 보기...", command=self.show_brain_status)
         brain_m.add_command(label="학습 내용 지우기...", command=self.reset_brain)
         ai_m.add_cascade(label="스누피 학습 (내 PC에서만 · 무료)", menu=brain_m)
+        ai_m.add_separator()
+        self.ai_on_var = tk.BooleanVar(value=self._ai_on())
+        ai_m.add_checkbutton(label="AI 기능 사용 (끄면 프로그램 열기·계산·시간·날씨·메모·알람만)",
+                             variable=self.ai_on_var, command=self.toggle_ai_on)
+        self.economy_var = tk.BooleanVar(value=self._economy())
+        ai_m.add_checkbutton(label="아껴 쓰기 (평소엔 빠르고 싼 모델, 필요할 때만 '이번만 깊게')",
+                             variable=self.economy_var, command=self.toggle_economy)
         ai_m.add_separator()
         # 사용할 AI 고르기
         cur_prov = self._provider()
@@ -6320,40 +6488,9 @@ class Pet:
             ai_m.add_command(
                 label=f"Gemini 무료 한도: 빠르게 하루 {fr or '?'}번 · 깊게 하루 {dr or '?'}번 · 매일 {quota_reset_text()} 초기화",
                 state="disabled")
-        m.add_cascade(label="AI 비서 설정", menu=ai_m)
-        # 성격·모습: 움직임 / 마우스 따라오기 / 쉬기 / 이름 / 이미지
-        me_m = tk.Menu(m, tearoff=0)
-        me_m.add_command(label="― 성격 (움직임) ―", state="disabled")
-        self.act_var = tk.StringVar(value=self.conf.get("activity", "chic"))
-        for key in ("chic", "normal", "lively"):
-            me_m.add_radiobutton(label=self.ACTIVITY[key]["label"], value=key, variable=self.act_var,
-                                 command=lambda k=key: self.set_activity(k))
-        me_m.add_separator()
-        self.greet_var = tk.BooleanVar(value=self.conf.get("greet_mouse", True))
-        me_m.add_checkbutton(label="마우스 포인터가 오면 반갑게 따라오기", variable=self.greet_var,
-                             command=self.toggle_greet)
-        self.lean_var = tk.BooleanVar(value=self._lean_allowed())
-        act_key = self.conf.get("activity", "chic")
-        if act_key == "chic":
-            me_m.add_checkbutton(label="쉴 때 창·벽에 기대기 5분 (시크는 항상 켜짐)", variable=self.lean_var,
-                                 state="disabled")
-        else:
-            secs = "30초" if act_key == "lively" else "5분"
-            me_m.add_checkbutton(label=f"쉴 때 창·벽에 기대기 ({secs})", variable=self.lean_var,
-                                 command=self.toggle_lean)
-        me_m.add_separator()
-        me_m.add_command(label="이름 바꾸기...", command=self.rename)
-        im = tk.Menu(me_m, tearoff=0)
-        for slot, label in SLOTS:
-            im.add_command(label=f"{label} 그림 고르기...", command=lambda s=slot: self.pick_image(s))
-        im.add_separator()
-        self.faces_var = tk.BooleanVar(value=bool(self.conf.get("faces_left")))
-        im.add_checkbutton(label="넣은 그림이 왼쪽을 보고 있어요", variable=self.faces_var,
-                           command=self.toggle_faces)
-        im.add_command(label="기본 그림으로 돌아가기", command=self.reset_images)
-        im.add_command(label="그림 저장 폴더 열기", command=self.open_image_folder)
-        me_m.add_cascade(label="이미지 바꾸기", menu=im)
-        m.add_cascade(label="성격·모습", menu=me_m)
+        conn = [PROVIDER_SHORT[k] for k in PROVIDERS if self._prov_ready(k)]
+        m.add_cascade(label="AI 연결하기   " + (f"✅ {', '.join(conn)}" if conn else "(연결 안 함)"), menu=ai_m)
+        # 성격·모습(성격, 이름, 그림)은 작업표시줄 트레이 아이콘 메뉴로 옮김
         m.add_separator()
         # PC 도우미: 프로그램 열기 / 매크로 / 화면 보호기 막기
         pc_m = tk.Menu(m, tearoff=0)
@@ -6404,6 +6541,11 @@ class Pet:
         m.add_cascade(label="PC 도우미", menu=pc_m)
         m.add_command(label="숨기기 (트레이 아이콘으로 다시 보기)", command=self.hide)
         m.add_command(label=f"잘 가, {call_name(self.name)} (종료)", command=self.quit)
+        try:
+            if getattr(self, "tray", None):
+                self.tray.update_menu()           # 트레이 메뉴의 체크 표시도 같이 맞춤
+        except Exception:
+            pass
 
     def popup(self, e):
         self.build_menu()
@@ -6499,6 +6641,54 @@ class Pet:
         if self.jump == 0:
             self.vy = 6.5
 
+    def show_image_help(self):
+        """그림 넣는 방법·크기 안내"""
+        if self.hidden:
+            self.show()
+        win = tk.Toplevel(self.root)
+        win.title(f"{self.name} 그림 넣는 방법")
+        win.attributes("-topmost", True)
+        win.configure(bg="#ffffff")
+        tk.Frame(win, bg="#1a73e8", height=5).pack(fill="x")
+        fr = tk.Frame(win, bg="#ffffff", padx=18, pady=12)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text="그림 넣는 방법 · 크기 안내", font=("맑은 고딕", 13, "bold"), bg="#ffffff",
+                 anchor="w").pack(fill="x", pady=(0, 8))
+        tbl = tk.Frame(fr, bg="#ffffff")
+        tbl.pack(fill="x")
+        rows = (("그림", "언제 나오나요", "그리는 팁"),
+                ("걷기 1", "걸을 때 (2와 번갈아)", "한쪽 발을 앞으로 내민 모습"),
+                ("걷기 2", "걸을 때 (1과 번갈아)", "반대쪽 발을 앞으로 내민 모습"),
+                ("쉬기", "창·벽에 기대 쉴 때", "등을 기댈 수 있게 앉거나 기댄 모습"),
+                ("쳐다보기", "마우스를 올려다볼 때", "고개를 들어 위를 보는 모습"),
+                ("신남(클릭)", "클릭·응원·알람 때", "팔을 들거나 뛰는 신난 모습"))
+        for r, row in enumerate(rows):
+            for c, txt in enumerate(row):
+                tk.Label(tbl, text=txt, font=("맑은 고딕", 9, "bold" if r == 0 else "normal"),
+                         bg="#f1f3f4" if r == 0 else "#ffffff", anchor="w", padx=8, pady=4,
+                         relief="flat").grid(row=r, column=c, sticky="we")
+        tk.Label(fr, justify="left", anchor="w", bg="#ffffff", font=("맑은 고딕", 9), wraplength=480, text=(
+            "\n【크기·형식】\n"
+            "· 배경이 투명한 PNG가 가장 좋아요. JPG는 네모난 배경이 같이 보여요.\n"
+            f"· 세로 400~600px로 그리면 충분해요. 화면에서는 키 약 {PET_HEIGHT}px(화면 배율에 맞춰 커짐)로 "
+            "자동으로 줄어들어요. 가로 길이는 자유예요.\n"
+            "· 다섯 그림의 크기·위치를 맞추면(같은 캔버스에서 발 위치를 같게) 움직일 때 흔들리지 않아요.\n"
+            "· 발이 그림 맨 아래에 오게 해 주세요. 아래쪽 투명 여백은 자동으로 맞춰요.\n"
+            "· 오른쪽을 보는 그림이 기본이에요. 왼쪽을 보고 있으면 '넣은 그림이 왼쪽을 보고 있어요'를 켜 주세요.\n\n"
+            "【넣는 방법】\n"
+            "· 트레이 아이콘 → 모습 → '○○ 그림 고르기...'로 하나씩 고르거나,\n"
+            "· '그림 저장 폴더 열기'에 walk1.png, walk2.png, sit.png, look.png, cheer.png 이름으로 넣어요.\n"
+            "· 일부만 넣어도 돼요. 없는 그림은 비슷한 그림으로 대신해요.\n"
+            "· 직접 그렸거나 쓸 권리가 있는 그림만 넣어 주세요."), ).pack(fill="x", pady=(8, 0))
+        row = tk.Frame(fr, bg="#ffffff")
+        row.pack(fill="x", pady=(10, 0))
+        tk.Button(row, text="그림 저장 폴더 열기", command=self.open_image_folder, relief="flat",
+                  bg="#f1f3f4", padx=10).pack(side="left")
+        tk.Button(row, text="닫기", command=win.destroy, relief="flat", bg="#1a73e8", fg="#ffffff",
+                  padx=12).pack(side="right")
+        win.bind("<Escape>", lambda e: win.destroy())
+        self._place_clear_of_pet(win)
+
     # ---------- 트레이 ----------
     def start_tray(self):
         try:
@@ -6507,18 +6697,38 @@ class Pet:
             return  # pystray가 없으면 트레이 없이 실행 (우클릭 메뉴로 종료)
         M = pystray.MenuItem
         post = lambda fn: (lambda icon, item: self.q.put(fn))
+        act = lambda: self.conf.get("activity", "chic")
+        personality = pystray.Menu(
+            *[M(self.ACTIVITY[k]["label"], post(lambda k=k: self.set_activity(k)),
+                checked=lambda item, k=k: act() == k, radio=True) for k in ("chic", "normal", "lively")],
+            pystray.Menu.SEPARATOR,
+            M("마우스 포인터가 오면 반갑게 따라오기", post(self.toggle_greet),
+              checked=lambda item: self.conf.get("greet_mouse", True)),
+            M(lambda item: ("쉴 때 창·벽에 기대기 5분 (시크는 항상 켜짐)" if act() == "chic" else
+                            f"쉴 때 창·벽에 기대기 ({'30초' if act() == 'lively' else '5분'})"),
+              post(self.toggle_lean), checked=lambda item: self._lean_allowed(),
+              enabled=lambda item: act() != "chic"),
+        )
+        looks = pystray.Menu(
+            M(lambda item: f"이름 바꾸기... (지금: {self.name})", post(self.rename)),
+            pystray.Menu.SEPARATOR,
+            *[M(f"{label} 그림 고르기...", post(lambda s=slot: self.pick_image(s))) for slot, label in SLOTS],
+            pystray.Menu.SEPARATOR,
+            M("넣은 그림이 왼쪽을 보고 있어요", post(self.toggle_faces),
+              checked=lambda item: bool(self.conf.get("faces_left"))),
+            M("기본 그림으로 돌아가기", post(self.reset_images)),
+            M("그림 저장 폴더 열기", post(self.open_image_folder)),
+            pystray.Menu.SEPARATOR,
+            M("❔ 그림 넣는 방법·크기 안내", post(self.show_image_help)),
+        )
         menu = pystray.Menu(
             M(lambda item: f"{self.name} 보이기" if self.hidden else f"{self.name} 숨기기",
               post(self.toggle_hidden), default=True),
-            M(f"{self.name}에게 물어보기 (AI)", post(self.ask_ai)),
-            M("응원해 줘", post(lambda: self.say("cheer"))),
+            M(f"{self.name}에게 물어보기", post(self.ask_ai)),
             M("화면 가운데로 데려오기", post(self.bring_back)),
-            M("이름 바꾸기", post(self.rename)),
-            M("이미지 바꾸기", pystray.Menu(
-                *[M(f"{label} 그림 고르기...", post(lambda s=slot: self.pick_image(s)))
-                  for slot, label in SLOTS],
-                pystray.Menu.SEPARATOR,
-                M("기본 그림으로 돌아가기", post(self.reset_images)))),
+            pystray.Menu.SEPARATOR,
+            M(lambda item: f"성격 (지금: {self.ACTIVITY[act()]['label'].split()[0]})", personality),
+            M("모습 (이름·그림)", looks),
             pystray.Menu.SEPARATOR,
             M("PC 켤 때 자동 실행", post(self.toggle_autostart),
               checked=lambda item: self.autostart),
