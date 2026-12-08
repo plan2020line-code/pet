@@ -286,6 +286,14 @@ SMALL_TALK = re.compile(
     r"긴장|설레|신나|신난|좋다|좋아$|싫다|싫어|귀찮|지쳤|지친|아파(?!트)|아프|잠이\s*안|퇴근했|출근했|출근하기|퇴근하고|"
     r"(왔어|했어|끝났어|먹었어|만났어|마셨어|봤어|붙었어|떨어졌어)[!~.ㅎㅋㅠㅜ\s]*$|생일이야|월급날|고마워|고맙|미안|"
     r"사랑해|보고\s*싶|혼났|잘했|망했|속상|서운|울고\s*싶|ㅠㅠ|ㅜㅜ|ㅋㅋ|ㅎㅎ")
+# 스누피 자신에게 묻는 안부 (기분이 어때? 뭐 해? 잘 지냈어?) → 스누피가 직접 대답
+SELF_TALK = re.compile(
+    r"^(너|넌|너는|스누피|스누피야|스누피는)?\s*(오늘|요즘|지금)?\s*(기분\s*(이|은)?\s*(어때|어떄|좋아|괜찮아|어떠니)|"
+    r"어떻게\s*지내|잘\s*지냈|잘\s*지내|뭐\s*(해|하니|하고\s*있어|하는\s*중)|심심하지|피곤하지|배고프지|"
+    r"졸리지|행복해|좋아\s*보여|누구야|이름이\s*뭐|몇\s*살)\S{0,4}[\s?？!~.ㅎㅋ]*$")
+# '뭐 하지? / 뭐 먹지?' 같은 아이디어 질문 → 검색 없이 (AI가 있으면 AI가, 없으면 스누피가 몇 가지 골라 줌)
+IDEA_ASK = re.compile(r"(뭐|무얼|뭘|무엇을?)\s*(하지|할까|하면\s*좋|해\s*볼까|하고\s*놀|먹지|먹을까|먹으면\s*좋|마시지|마실까)")
+IDEA_NEEDS_SEARCH = re.compile(r"맛집|근처|가볼|가 볼|어디|축제|전시|공연|영화관|상영|예약|주변")
 CRISIS_TALK = re.compile(r"죽고\s*싶|자살|사라지고\s*싶|자해|살기\s*싫|없어지고\s*싶")
 REQUEST_MARK = re.compile(
     r"알려|찾아|검색|추천|어디|언제|얼마|몇\s*(시|개|도|번|명|원|분)|뭐가|뭐야|뭐\s*있|있어\?|어때\?|해\s*줘|줘\b|줘$|"
@@ -2566,7 +2574,7 @@ class Pet:
             return ("text", f"지금은 {ampm} {h12}시 {now.minute}분이에요.")
         if re.match(r"^\s*(오늘|지금)?\s*(은|이)?\s*(며칠|몇\s*일|날짜|무슨\s*요일|몇\s*월\s*며칠)(\s*알려\s*줘)?" + tail, t):
             return ("text", f"오늘은 {now.year}년 {now.month}월 {now.day}일 {WEEKDAYS_KR[now.weekday()]}요일이에요.")
-        if WEATHER_ONLY.match(t) and len(t) < 40:
+        if WEATHER_ONLY.match(t) and len(t) < 40 and not IDEA_ASK.search(t):
             city = next((c for c in WEATHER_CITIES if c in t), "")
             return ("weather", city)
         return None
@@ -3038,6 +3046,17 @@ class Pet:
 
     CHAT_LINES = (
         (r"죽고\s*싶|자살|사라지고\s*싶|자해|살기\s*싫|없어지고\s*싶", None),
+        (r"기분\s*(이|은)?\s*(어때|어떄|좋아\?|괜찮아|어떠니)|행복해\?|좋아\s*보여", (
+            "저요? 오늘 꼬리가 아주 신나요! 🐶 당신은요?", "물어봐 줘서 고마워요. 덕분에 기분 최고예요 🐾",
+            "화면에서 산책하니까 기분 좋아요! 당신 기분은 어때요?", "음… 간식 생각나는 기분? 헤헤 😋",
+            "같이 있으니까 좋아요. 오늘 하루는 어땠어요?")),
+        (r"어떻게\s*지내|잘\s*지냈|잘\s*지내", ("저는 잘 지냈어요! 화면 지키느라 바빴어요 🐶", "잘 지냈죠! 당신은 잘 지냈어요?",
+                                                "매일 산책하며 잘 지내요. 보고 싶었어요 🐾")),
+        (r"뭐\s*(해|하니|하고\s*있어|하는\s*중)", ("화면 순찰 중이에요! 🐶", "당신 옆에서 쉬는 중이에요 🐾",
+                                               "다음엔 어디로 산책 갈지 고민 중이에요.", "간식 생각 중… 아, 아니에요! 일하는 중이에요 😅")),
+        (r"누구야|이름이\s*뭐|몇\s*살", ("저는 당신의 화면 친구예요! 🐶", "이름은 메뉴에서 바꿀 수 있어요. 지금은 이 이름이 마음에 들어요 🐾",
+                                       "나이는 비밀이에요. 강아지 나이는 계산이 복잡하거든요 😉")),
+        (r"심심하지|피곤하지|배고프지|졸리지", ("조금요! 그래도 당신이 말 걸어 줘서 괜찮아요 🐾", "헤헤, 들켰다! 같이 잠깐 쉬어요.")),
         (r"안녕|하이|반가|좋은\s*아침|굿모닝|다녀왔", (
             "안녕하세요! 오늘도 와 줘서 반가워요 🐾", "반가워요! 오늘 하루는 어땠어요?", "어서 와요! 기다리고 있었어요.",
             "안녕! 오늘도 같이 힘내 봐요 💪", "왔어요? 꼬리 흔들며 기다렸어요 🐶", "반가워요~ 물 한 잔 마시고 시작해요!")),
@@ -3120,6 +3139,10 @@ class Pet:
         t = text.strip()
         if CRISIS_TALK.search(t):
             return True
+        if SELF_TALK.search(t):
+            return True
+        if IDEA_ASK.search(t):                  # '퇴근하고 뭐 하지?'는 대화보다 아이디어 질문
+            return False
         return bool(SMALL_TALK.search(t) and not REQUEST_MARK.search(t) and len(t) <= 60)
 
     def _local_chat(self, text):
@@ -3209,6 +3232,8 @@ class Pet:
         p = prompt.strip()
         if len(p) > 40 or IMPORTANT_DECISION.search(p) or PRODUCT_MARK.search(p):
             return None
+        if re.search(r"(갈까|할까|살까|먹을까|볼까|마실까)\s*말까|무얼|뭘|무엇", p):
+            return None
         t = re.sub(r"\s*(중에|중에서)?\s*(뭐가|어느\s*(게|것|쪽)|어떤\s*(게|것|걸)|뭐|뭘)?\s*(더\s*)?\s*"
                    r"(나아|나을까|낫지|낫나|좋아|좋을까|괜찮을까|골라\s*줘|고를까|먹을까|먹지|마실까|마시지|할까|갈까|살까|볼까)?"
                    r"[\s?？!.~ㅠㅜ]*$", "", p)
@@ -3224,14 +3249,51 @@ class Pet:
         # 띄어쓰기로만 나눈 '내일 회의?' 같은 말은 고르기 질문이 아님
         if not explicit and not COMPARE_ASK.search(p) and not re.search(r"[?？]$|먹지|먹을까|마실까|고를까", p):
             return None
-        stop = r"오늘|내일|어제|모레|지금|요즘|이번|다음|날씨|시간|알려|해줘|줘|있어|없어|했어|할래|좀|그럼|근데|엄마|아빠"
+        stop = (r"오늘|내일|어제|모레|지금|요즘|이번|다음|날씨|시간|알려|해줘|줘|있어|없어|했어|할래|좀|그럼|근데|엄마|아빠|"
+                r"어때|어떄|어떠니|좋아|싫어|뭐해|괜찮아|맞아|알아|몰라|그래|진짜|정말|너|넌|나|난|우리|기분")
+        if not explicit and any(len(o) >= 2 and re.search(r"(이|가|은|는|을|를|도)$", o) and o not in ("떡볶이",) for o in parts):
+            return None
         if any(re.fullmatch(stop, o) or re.search(r"몇|뭐|왜|언제|어디|누구|어떻게|얼마", o)
-               or (len(o) >= 3 and re.search(r"(습니다|어요|해요|니|냐|지|야)$", o)) for o in parts):
+               or (len(o) >= 3 and re.search(r"(습니다|어요|해요|었어|았어|했어|냈어|니|냐|지|야)$", o)) for o in parts):
             return None
         return parts
 
+    IDEAS = {
+        "rain_do": ["부침개 부쳐 먹기 🥞", "따뜻한 차 마시며 영화 한 편 🎬", "빗소리 들으며 책 읽기 📖", "집 정리 조금 하기 🧹",
+                    "좋아하는 노래 틀고 낮잠 😴", "따끈한 라면 끓여 먹기 🍜", "실내 스트레칭 🙆", "보고 싶던 드라마 몰아 보기 📺"],
+        "do": ["가볍게 산책하기 🚶", "스트레칭 10분 🙆", "좋아하는 노래 듣기 🎵", "책 몇 쪽 읽기 📖", "보고 싶던 영화 보기 🎬",
+               "방 정리 하나만 하기 🧹", "친구에게 안부 문자 보내기 📱", "맛있는 간식 먹기 🍪", "새 취미 하나 찾아보기 🎨"],
+        "rain_eat": ["파전에 막걸리 🥞", "칼국수 🍜", "짬뽕 🌶️", "수제비 🥣", "김치전 🥞", "따끈한 국밥 🍲"],
+        "cold_eat": ["국밥 🍲", "김치찌개 🥘", "어묵탕 🍢", "칼국수 🍜", "부대찌개 🥘", "우동 🍜"],
+        "eat": ["김치찌개 🥘", "비빔밥 🍚", "돈가스 🍛", "초밥 🍣", "치킨 🍗", "파스타 🍝", "떡볶이 🌶️", "국수 🍜",
+                "제육볶음 🍖", "샐러드 🥗", "짜장면 🍜", "카레 🍛"],
+        "drink": ["따뜻한 아메리카노 ☕", "카페라테 ☕", "녹차 🍵", "레몬에이드 🍋", "코코아 🍫", "보리차 🍵"],
+    }
+
+    def _idea_answer(self, prompt):
+        """AI 없이 '뭐 하지/뭐 먹지?': 상황(비·추위)에 맞는 아이디어 두 개를 골라 줌"""
+        t = prompt
+        rain = bool(re.search(r"비\s*(가|오|와|올)|비오|장마|우중|눈\s*(오|와)", t))
+        cold = bool(re.search(r"추운|추워|쌀쌀|겨울", t))
+        if re.search(r"마시|마실", t):
+            key = "drink"
+        elif re.search(r"먹", t):
+            key = "rain_eat" if rain else ("cold_eat" if cold else "eat")
+        else:
+            key = "rain_do" if rain else "do"
+        a, b = random.sample(self.IDEAS[key], 2)
+        lead = ("비 오는 날엔" if rain else "추운 날엔" if cold else "주말엔" if "주말" in t else
+                "퇴근하고는" if "퇴근" in t else "심심할 땐" if "심심" in t else "음… 오늘은")
+        self._say_local(prompt, f"{lead} {a} 아니면 {b} 어때요? 🐾")
+
     def _offline_choice(self, prompt):
         """AI가 꺼져 있을 때 '뭐가 나을까?': 가벼운 고민은 골라 주고, 중요한 결정은 따져 볼 점만"""
+        mm = re.search(r"^(.{1,15}?)\s*(갈까|할까|살까|먹을까|볼까|마실까)\s*말까", prompt.strip())
+        if mm and not IMPORTANT_DECISION.search(prompt):
+            verb = {"갈까": "가요", "할까": "해요", "살까": "사요", "먹을까": "먹어요", "볼까": "봐요", "마실까": "마셔요"}[mm.group(2)]
+            pick = random.choice([f"{mm.group(1)}! 고민될 땐 일단 {verb} 💪", "오늘은 쉬어 가요! 내일의 나에게 맡겨요 😌"])
+            self.say_text(f"스누피 생각엔… {pick}")
+            return True
         opts = self._choice_options(prompt)
         if opts:
             self.say_text(f"고민될 땐 스누피가 골라 줄게요! 오늘은… {random.choice(opts)}! 🎲")
@@ -3331,6 +3393,13 @@ class Pet:
             self._brain_learn(prompt, "chat")        # 규칙으로 확실한 대화 → 배움
             self._local_chat(prompt)
             return
+        idea = (not force and IDEA_ASK.search(prompt) and not IDEA_NEEDS_SEARCH.search(prompt)
+                and not IMPORTANT_DECISION.search(prompt) and len(prompt.strip()) <= 40)
+        if idea:
+            if offline:
+                self._idea_answer(prompt)
+                return
+            flags = dict(flags, no_search=True)     # 아이디어 질문은 검색 필요 없음
         if not force and offline and self._offline_choice(prompt):
             return
         # 규칙으로 못 알아들은 말: 작은 학습 AI가 종류를 짐작해서 물어봄 (고르면 그 자리에서 배움)
@@ -3338,8 +3407,10 @@ class Pet:
         if choice and not PRODUCT_MARK.search(prompt):
             flags = dict(flags, no_search=True, choice=choice)   # 가벼운 고르기: 검색 필요 없음
         # 최신 정보가 필요한 질문(뉴스·시세·맛집 등)은 잡담이나 다른 기능으로 짐작하지 않음
-        need_search = False if choice else self._search_decision(prompt)[0]
-        guess = None if (force or choice or need_search) else self._brain_guess(prompt, offline)
+        need_search = False if (choice or idea) else self._search_decision(prompt)[0]
+        if idea:
+            need_search = False
+        guess = None if (force or choice or need_search or idea) else self._brain_guess(prompt, offline)
         if guess == "chat":
             # 작은 AI의 짐작만으로는 배우지 않음 (틀린 짐작이 굳어지지 않게). 사용자가 고르거나 고칠 때만 배움
             self._local_chat(prompt)
