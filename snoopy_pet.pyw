@@ -42,48 +42,86 @@ import urllib.request
 import webbrowser
 import subprocess
 
-GENAI_ERR = ""
-try:
-    from google import genai
-    from google.genai import types
-    HAS_GENAI = True
-except Exception as e:
-    genai = None
-    types = None
-    HAS_GENAI = False
-    GENAI_ERR = str(e)
+# ----- 무거운 부품은 '필요할 때' 불러오기 (펫이 빨리 켜지고 메모리도 덜 씀) -----
+import importlib.util as _ilu
 
-# GPT·Claude (선택: API 키를 넣은 사람만 사용, 사용한 만큼 유료)
-OPENAI_ERR = ANTHROPIC_ERR = ""
-try:
-    import openai
-    HAS_OPENAI = True
-except Exception as e:
-    openai = None
-    HAS_OPENAI = False
-    OPENAI_ERR = f"{type(e).__name__}: {e}"
-try:
-    import anthropic
-    HAS_ANTHROPIC = True
-except Exception as e:
-    anthropic = None
-    HAS_ANTHROPIC = False
-    ANTHROPIC_ERR = f"{type(e).__name__}: {e}"
 
-GOOGLE_AUTH_ERR = ""
-try:
-    from google.auth.transport.requests import Request
-    from google.oauth2.credentials import Credentials
-    from google_auth_oauthlib.flow import InstalledAppFlow
-    from googleapiclient.discovery import build
-    HAS_GOOGLE_AUTH = True
-except Exception as e:
-    Request = None
-    Credentials = None
-    InstalledAppFlow = None
-    build = None
-    HAS_GOOGLE_AUTH = False
-    GOOGLE_AUTH_ERR = str(e)
+def _has_mod(name):
+    try:
+        return _ilu.find_spec(name) is not None
+    except Exception:
+        return False
+
+
+GENAI_ERR = OPENAI_ERR = ANTHROPIC_ERR = GOOGLE_AUTH_ERR = ""
+genai = types = openai = anthropic = None
+Request = Credentials = InstalledAppFlow = _gapi_build = None
+HAS_GENAI = _has_mod("google.genai")
+HAS_OPENAI = _has_mod("openai")              # GPT·Claude: API 키를 넣은 사람만, 쓸 때 불러옴
+HAS_ANTHROPIC = _has_mod("anthropic")
+HAS_GOOGLE_AUTH = _has_mod("googleapiclient") and _has_mod("google_auth_oauthlib")
+if not HAS_GENAI:
+    GENAI_ERR = "google-genai 부품이 설치되어 있지 않아요"
+if not HAS_GOOGLE_AUTH:
+    GOOGLE_AUTH_ERR = "Google 로그인 부품이 설치되어 있지 않아요"
+
+
+def _load_genai():
+    """Gemini 부품 불러오기 (처음 한 번만)"""
+    global genai, types, HAS_GENAI, GENAI_ERR
+    if genai is None and HAS_GENAI:
+        try:
+            from google import genai as _g
+            from google.genai import types as _t
+            genai, types = _g, _t
+        except Exception as e:
+            HAS_GENAI, GENAI_ERR = False, str(e)
+    return genai
+
+
+def _load_openai():
+    global openai, HAS_OPENAI, OPENAI_ERR
+    if openai is None:
+        try:
+            import openai as _m
+            openai = _m
+        except Exception as e:
+            HAS_OPENAI, OPENAI_ERR = False, f"{type(e).__name__}: {e}"
+            raise
+    return openai
+
+
+def _load_anthropic():
+    global anthropic, HAS_ANTHROPIC, ANTHROPIC_ERR
+    if anthropic is None:
+        try:
+            import anthropic as _m
+            anthropic = _m
+        except Exception as e:
+            HAS_ANTHROPIC, ANTHROPIC_ERR = False, f"{type(e).__name__}: {e}"
+            raise
+    return anthropic
+
+
+def _load_gauth():
+    """Gmail·캘린더 부품 불러오기 (메일·일정을 쓸 때만)"""
+    global Request, Credentials, InstalledAppFlow, _gapi_build, HAS_GOOGLE_AUTH, GOOGLE_AUTH_ERR
+    if _gapi_build is None and HAS_GOOGLE_AUTH:
+        try:
+            from google.auth.transport.requests import Request as _R
+            from google.oauth2.credentials import Credentials as _C
+            from google_auth_oauthlib.flow import InstalledAppFlow as _F
+            from googleapiclient.discovery import build as _b
+            Request, Credentials, InstalledAppFlow, _gapi_build = _R, _C, _F, _b
+        except Exception as e:
+            HAS_GOOGLE_AUTH, GOOGLE_AUTH_ERR = False, str(e)
+    return HAS_GOOGLE_AUTH
+
+
+def build(*args, **kwargs):
+    _load_gauth()
+    return _gapi_build(*args, **kwargs)
+
 
 try:  # 고해상도 모니터에서 흐릿해지지 않도록
     import ctypes
@@ -212,11 +250,40 @@ TOOL_SPECS = [
 ]
 # 최신 정보가 필요한 질문을 알아보는 말 (있으면 검색 모델로 보냄)
 FRESH_WORDS = re.compile(
-    r"맛집|식당|음식점|카페|술집|가볼\s*만|근처|영업\s*시간|몇\s*시까지|휴무|"
+    r"맛집|식당|음식점|(?:근처|동네|주변|분위기\s*좋은|새로\s*생긴)\s*카페|술집|입장료|야간\s*개장|가볼\s*만|근처|영업\s*시간|몇\s*시까지|휴무|"
     r"뉴스|소식|최신|요즘|이번\s*주|이번\s*달|실시간|"
-    r"가격|시세|환율|주가|금리|할인|세일|출시|공고|접수\s*기간|마감일|"
+    r"가격|시세|환율|주가|금리|할인|세일|출시|신형|신제품|나왔어|공고|접수\s*기간|마감일|"
+    r"문\s*열었|문\s*열어|열었어|닫았어|휴무|쉬는\s*날|막차|첫차|편성표|방송\s*시간|상영\s*시간|당첨\s*번호|"
+    r"웨이팅|운영\s*시간|진료\s*시간|야간\s*진료|공휴일|연휴|물가|올랐어|내렸어|오른대|내린대|"
     r"경기\s*결과|스코어|순위|박스오피스|개봉|상영|공연|축제|"
-    r"장관|대통령|교통\s*상황|정체|운행\s*시간")
+    r"경보|특보|(?:어떻게|어케)\s*가|가는\s*(?:길|법|버스|방법)|몇\s*번\s*버스|새로\s*나온|새로\s*생긴|신작|유행하는|장관|대통령|국무총리|(?:지금|현재)\s*\S*\s*누구|교통\s*상황|정체|운행\s*시간")
+# '뭐가 더 나을까?' 같은 비교·고민 질문
+COMPARE_ASK = re.compile(
+    r"(뭐가|어느\s*(게|것|쪽)|어떤\s*(게|것|걸)|어디가|누가)\s*(더\s*)?(나아|나을|낫|좋아|좋을|괜찮|맞|싸|어울)|"
+    r"\bvs\b|VS|\s대\s|아니면|(중에|중에서)\s*(뭐|어느|어떤)|고를까|골라\s*줘|살까|할까\s*말까|갈까\s*말까|"
+    r"추천해\s*줘.*(중|사이)|비교해\s*줘", re.IGNORECASE)
+COMPARE_GUIDE = (
+    "[답변 형식 안내] 사용자가 고르기 어려워하는 질문이야. 다음 순서로 짧고 친절하게 답해.\n"
+    "1) 한 줄 결론: '대부분은 A가 무난해요, 단 ○○라면 B'처럼 조건을 붙여서.\n"
+    "2) 비교: 가격·장점·단점·누구에게 맞는지를 짧은 목록으로.\n"
+    "3) 고르는 기준: '이런 분께는 A / 이런 분께는 B'.\n"
+    "4) 더 정확히 골라 주려면 필요한 질문 1~2개(예산, 쓰는 목적 등).\n"
+    "이직·투자·대출·건강·법처럼 중요한 결정은 대신 정해 주지 말고, 따져 볼 점을 정리한 뒤 전문가 상담이나 "
+    "직접 확인할 것을 권해. 가격·출시·영업 같은 최신 정보는 검색 결과에 있는 것만 말해.")
+# 사서 쓰는 물건·서비스 이름 (비교하면 최신 가격·사양 확인이 필요)
+PRODUCT_MARK = re.compile(
+    r"[A-Za-z가-힣]*\d+\s*(?:프로|울트라|플러스|맥스|pro|max|ultra|plus)?\b(?<!\d시)(?<!\d분)|아이폰|갤럭시|맥북|아이패드|"
+    r"노트북|태블릿|스마트폰|폰|이어폰|헤드폰|에어팟|버즈|모니터|TV|티비|냉장고|세탁기|건조기|에어컨|청소기|"
+    r"자동차|전기차|차종|SUV|카드|요금제|알뜰폰|보험\s*상품|적금|예금|OTT|넷플릭스|유튜브\s*프리미엄", re.IGNORECASE)
+IMPORTANT_DECISION = re.compile(r"이직|퇴사|회사|투자|주식|코인|대출|전세|월세|집|아파트|보험|수술|병원|약|결혼|이혼|소송|계약|학교|전공")
+
+# 방법·뜻·글쓰기 질문 표시: 이런 말이 있고 '지금·요즘' 같은 말이 없으면 검색이 필요 없는 질문
+PLAIN_MARK = re.compile(
+    r"뜻|의미|영어로|한자로|무슨\s*말|원리|이유|차이|하는\s*(법|방법)|방법|요령|꿀팁|팁|계산(하는|법)?|"
+    r"생기는\s*일|설명|체크리스트|레시피|만드는\s*법|써\s*줘|다듬어|고쳐\s*줘|번역|요약|업적|역사|"
+    r"무슨\s*날|기초|초보|공부법|사용법|하는\s*일|해\s*줄\s*일|아이디어|문구|문자|기준|고르는\s*(법|요령)|"
+    r"삶는|굽는|끓이는|익히는|데우는|보관|기본\s*동작|자세|스트레칭|운동법")
+NOW_MARK = re.compile(r"지금|요즘|요새|현재|최근|최신|이번\s*(주|달|시즌|연휴)|근처|당장|오늘\s*(영업|열|문)|몇\s*시까지")
 WEATHER_ONLY = re.compile(r"^[^?]*?(날씨|기온|비\s*와|비\s*오|눈\s*와|눈\s*오|우산|덥|춥|기상)[^?]*\??\s*$")
 DECISION_MODEL = "gemini-decision-1"    # 예/아니오 판단 전용 (아주 저렴, 글은 못 씀)
 FALLBACK_MODEL = FAST_MODEL             # (이전 버전 호환용 이름)
@@ -554,6 +621,321 @@ def program_names(custom):
     return [n[0] for n, _ in PROGRAMS] + list(custom.keys())
 
 
+# ===== 작은 학습 AI (내 PC에서만 · 인터넷·그래픽카드 없이 · 쓰면서 조금씩 배움) =====
+BRAIN_PATH = os.path.join(CONF_DIR, "brain.json")
+INTENTS = {"alarm": "⏰ 알람·타이머", "memo": "📝 메모", "program": "🖥 프로그램 열기",
+           "weather": "☁ 날씨", "time": "🕒 시간·날짜", "chat": "😊 가볍게 대화", "ai": "💬 AI에게 질문"}
+BRAIN_SEED = {   # 처음부터 아는 예시 (쓰면서 내 말투가 더해짐)
+    "alarm": ["10분 뒤 알려줘", "30분 있다가 불러 줘", "3시에 깨워 줘", "라면 다 되면 알려줘", "회의 시간 되면 말해 줘",
+              "타이머 맞춰 줘", "알람 해 줘", "조금 있다가 알려 줘", "퇴근 시간에 알려 줘", "약 먹을 시간 알려줘"],
+    "memo": ["메모 우유 사기", "잊지 않게 해 줘", "기억해 줘 은행 가기", "적어 둬 택배 반품", "까먹지 않게 알려줘",
+             "할 일 추가 보고서 제출", "이거 기억해", "장 볼 거 계란", "메모해 둬", "잊으면 안 돼"],
+    "program": ["엑셀 열어 줘", "계산기 켜 줘", "메모장 실행", "크롬 열어", "그림판 좀 켜 줘", "워드 실행해 줘",
+                "파워포인트 열어", "탐색기 열어 줘", "카톡 켜 줘", "프로그램 실행해 줘"],
+    "weather": ["날씨 어때", "비 와?", "우산 챙겨야 해?", "오늘 추워?", "밖에 더워?", "내일 비 오나",
+                "기온 몇 도야", "눈 와?", "미세먼지 어때", "옷 뭐 입지"],
+    "ai": ["광합성 설명해 줘", "이메일 답장 써 줘", "번역해 줘", "강남 맛집 알려 줘", "요약해 줘", "아이디어 줘",
+           "이 문장 다듬어 줘", "스팸 메일 정리해 줘", "일정 등록해 줘", "왜 그런지 알려 줘"],
+    "time": ["지금 몇 시야", "오늘 며칠이야", "무슨 요일이야", "오늘 날짜 알려 줘", "몇 시더라"],
+    "chat": ["안녕", "심심해", "오늘 너무 힘들었어", "고마워 스누피", "뭐해?", "잘 자", "나 우울해", "놀아 줘"],
+}
+
+
+# 미리 배운 말투: 큰 AI(선생님)가 만든 표현 조각을 조합해 수천 개 예시로 펼침 (코드 몇 KB → 켤 때 0.1초 학습)
+BRAIN_PARTS = {
+    "alarm": (["10분 뒤", "30분 후", "1시간 뒤", "5분 있다가", "조금 있다가", "이따가", "잠시 후", "3시에", "오후 2시에",
+               "내일 아침에", "점심 때", "퇴근 시간에", "회의 전에", "저녁 7시에", "자기 전에", "출발할 때", ""],
+              ["회의", "약속", "약", "라면", "빨래", "운동", "전화", "택배", "마감", "출발", "퇴근", "수업", "병원",
+               "밥", "물 마시기", "스트레칭", ""],
+              ["알려 줘", "알려줘", "불러 줘", "깨워 줘", "말해 줘", "챙겨 줘", "알람 맞춰 줘", "타이머 해 줘", "신호 줘",
+               "찔러 줘", "리마인드 해 줘", "시간 되면 알려 줘", "다 되면 알려 줘", "끝나면 불러 줘", "잊지 말고 불러 줘",
+               "때 되면 말해 줘", "울려 줘"]),
+    "memo": (["메모", "메모해 줘", "적어 둬", "기억해 둬", "잊지 않게", "까먹지 않게", "할 일", "할 일 추가",
+              "체크리스트에 넣어", "나중에 할 거", "해야 할 일", "장 볼 거", "기록해 둬", "노트해 줘"],
+             ["우유 사기", "은행 가기", "택배 반품", "보고서 제출", "엄마한테 전화", "세금 내기", "계란 사기", "병원 예약",
+              "공과금 납부", "책 반납", "차 정비", "선물 사기", "비밀번호 바꾸기", "세탁소 찾기", "약 타 오기", "서류 복사"]),
+    "program": (["엑셀", "워드", "파워포인트", "한글", "계산기", "메모장", "그림판", "크롬", "엣지", "탐색기", "카카오톡",
+                 "작업 관리자", "설정", "캡처 도구", "아웃룩", "팀즈", "줌", "브라우저", "파일 탐색기", "인터넷"],
+                ["열어 줘", "켜 줘", "실행해 줘", "띄워 줘", "열어", "켜", "좀 열어 줘", "실행", "시작해 줘",
+                 "화면에 띄워 줘", "틀어 줘", "열어 주세요", "켜 주세요", "실행 좀"]),
+    "weather": (["오늘", "내일", "지금", "오후에", "주말에", "밖에", "서울", "부산", "출근길에", "저녁에", "모레", ""],
+                ["날씨 어때", "비 와", "비 올까", "눈 와", "추워", "더워", "쌀쌀해", "우산 필요해", "우산 챙겨야 해",
+                 "기온 몇 도야", "미세먼지 어때", "바람 많이 불어", "옷 뭐 입어", "패딩 입어야 해", "맑아", "흐려",
+                 "날씨 좋아", "소나기 와", "따뜻해"]),
+    "chat": (["안녕", "안녕하세요", "하이", "스누피야", "야", "있잖아", "오늘", "나", "나 오늘", "요즘", "그냥", "ㅋㅋ", "ㅠㅠ", ""],
+             ["심심해", "뭐해", "뭐 하고 있어", "힘들었어", "피곤해", "졸려", "배고파", "기분 좋아", "우울해", "짜증 나",
+              "고마워", "수고했어", "잘 자", "좋은 아침", "반가워", "보고 싶었어", "칭찬해 줘", "위로해 줘", "놀아 줘",
+              "재밌는 얘기 해 줘", "나 잘했지", "퇴근하고 싶다", "월요일 싫어", "주말이다", "출근하기 싫어", "행복해",
+              "외로워", "할 일 많아", "너 귀엽다", "사랑해", "잘 지냈어", "오늘 어땠어", "나랑 얘기하자", "응원해 줘",
+              "기운 내자", "배불러", "졸린데 일해야 돼", "ㅎㅎ 좋다", "잘 있어", "다녀올게", "다녀왔어",
+              # 오늘 있었던 일 이야기 (시간이 들어가도 알람이 아님)
+              "회의만 했어", "점심 먹고 왔어", "운동하고 왔어", "집에 왔어", "일 끝났어", "커피 마셨어",
+              "산책했어", "야근했어", "시험 끝났어", "친구 만났어", "하루 종일 바빴어", "드디어 금요일"]),
+    "time": (["지금 몇 시", "몇 시", "오늘 며칠", "무슨 요일", "오늘 날짜", "지금 시간", "몇 월 며칠", "오늘 무슨 요일",
+              "현재 시각", "날짜"],
+             ["야", "이야", "이지", "더라", "인가요", "알려 줘", "?", "지?", "예요?", "좀 알려 줘"]),
+    "ai": (["광합성", "양자역학", "세금", "이메일 답장", "보고서", "자기소개서", "영어 문장", "시", "엑셀 함수",
+            "파이썬 코드", "역사", "맛집", "뉴스", "여행 계획", "식단", "면접 질문", "계약서", "회의록", "공문",
+            "주식", "법", "철학", "요리법", "건강 상식", "선물", "스트레스", "주요 뉴스", "운동 방법", "공부법",
+            "연말정산", "부동산", "고양이", "강아지", "육아", "자동차 보험", "노트북"],
+           ["설명해 줘", "알려 줘", "써 줘", "요약해 줘", "번역해 줘", "고쳐 줘", "추천해 줘", "비교해 줘", "정리해 줘",
+            "왜 그래", "어떻게 해", "뭐야", "다듬어 줘", "예시 들어 줘", "만들어 줘", "검토해 줘",
+            "하는 법", "방법", "뭐가 좋을까", "어떻게 생각해", "차이가 뭐야", "장단점", "요약", "팁 좀"]),
+}
+
+
+# 검색이 필요한 질문 / 그냥 질문 (작은 AI가 판단 → Gemini 판단 호출 없이)
+SEARCH_PARTS = {
+    # 🔎 검색 질문: 지금·요즘 바뀌는 정보 (가게·교통·가격·일정·결과·소식)
+    "search": ([
+        # 가게·장소 운영
+        "강남 맛집", "근처 카페", "동네 빵집", "약국", "마트", "편의점", "주유소", "은행", "우체국", "주민센터",
+        "구청", "소아과", "치과", "동물병원", "미용실", "헬스장", "도서관", "코스트코", "다이소", "백화점",
+        "응급실 대기", "병원 대기 시간", "놀이공원 대기", "놀이공원 입장료", "야간 개장", "현재 장관",
+        "지금 대표", "올해 시험 날짜", "이번 시즌 우승팀",
+        # 교통
+        "지하철 막차", "버스 첫차", "고속도로 정체", "KTX 표", "공항 리무진", "교통 통제", "주차장",
+        # 가격·시세
+        "환율", "주가", "금값", "기름값", "계란값", "배추값", "물가", "중고 시세", "아파트 시세", "항공권 가격",
+        "호텔 가격", "아이폰 가격", "대출 금리", "전기요금", "가스요금",
+        # 일정·행사·제도
+        "공휴일", "연휴", "축제", "전시회", "콘서트 일정", "영화 상영 시간", "드라마 방송 시간", "청약 일정",
+        "지원금 신청", "연말정산 기간", "할인 행사", "세일 기간", "신상품 출시", "이번 주 행사",
+        # 결과·소식·인기
+        "오늘 뉴스", "야구 결과", "축구 경기", "로또 당첨 번호", "선거 결과", "요즘 유행", "인기 순위",
+        "웨이팅", "리뷰", "요즘 핫플", "주말 가볼 만한 곳", "캠핑장 예약"],
+        ["알려 줘", "어때", "얼마야", "언제야", "어디야", "찾아 줘", "검색해 줘", "추천해 줘", "요즘 어때",
+         "몇 시까지야", "결과 알려 줘", "있어", "열었어", "문 열어", "쉬어", "휴무야", "올랐어", "내렸어",
+         "줄 길어", "예약돼", "어디가 싸", "후기 어때", "바뀌었어", "지금 해", "정보 좀",
+         "지금 어디가 더 싸", "요즘 뭐가 더 싸", "최신 모델 비교",
+         "얼마임", "언제 함", "어디 있어", "몇 시에 닫음", "가는 버스", "가는 길", "아직 해", "오늘 함"]),
+    # 💬 일반 질문: 늘 같은 지식·방법·글쓰기 (검색 불필요)
+    "plain": ([
+        # 생활 방법
+        "김치찌개 끓이는 법", "계란말이 레시피", "셔츠 얼룩 빼기", "빨래 냄새 없애기", "화장실 청소", "냉장고 정리",
+        "다림질", "옷장 정리", "식물 물 주기", "다육이 키우기", "강아지 훈련", "고양이 습성", "육아 팁",
+        "스트레칭", "운동 루틴", "잠 잘 자는 법", "스트레스 푸는 법", "정리 정돈", "이사 준비 순서",
+        # 글쓰기·말하기
+        "결혼 축하 문자", "생일 축하 메시지", "감사 인사", "사과 문자", "거절 문자", "안부 인사", "조문 문자",
+        "이메일 답장", "자기소개서", "이력서", "보고서", "회의록", "공문", "발표 대본", "편지", "사직서",
+        "축의금 봉투 문구", "조의금 봉투 문구", "휴가 신청 메일", "부탁 메일", "신청서 쓰는 법", "단톡방 공지",
+        # 지식·공부
+        "광합성", "블랙홀", "양자역학", "역사 이야기", "속담 뜻", "단어 뜻", "맞춤법", "영어 표현", "분수 계산",
+        "퍼센트 계산", "단위 바꾸는 법", "엑셀 함수", "파이썬 코드", "철학", "수학 문제",
+        # 아이디어
+        "선물 아이디어", "데이트 아이디어", "이름 짓기", "회의 안건", "취미 추천",
+        # 건강·안전 상식 (늘 같은 기본 지식)
+        "응급처치", "화상 처치", "체했을 때", "감기 관리", "허리 통증 자세", "눈 피로 푸는 법",
+        "아이 열날 때 할 일", "당첨 확률 계산", "싸게 사는 요령", "짐 싸기 체크리스트", "저녁 메뉴 고민",
+        "계란 삶는 시간", "고기 굽는 시간", "밥 짓는 시간", "요가 동작", "필라테스 기본", "걷기 운동 시간",
+        "짜장면 짬뽕", "치킨 피자", "헬스 수영", "아침형 저녁형", "연필 볼펜", "빨간 옷 파란 옷", "커피 녹차",
+        "운동 종류", "공부 방법 두 가지", "점심 메뉴 두 개", "옷 색깔", "취미 두 개",
+        # 가벼운 대화 (검색할 필요 없음)
+        "심심한데", "오늘 너무 힘들었는데", "기분이 별로인데", "출근하기 싫은데", "칭찬 한마디", "위로 한마디",
+        "재밌는 얘기", "농담 하나", "수다 떨자", "고민 들어 줘", "잠이 안 와", "배고픈데", "나 오늘 잘한 일",
+        "뭐 해 먹지", "집에서 할 취미", "위인 업적", "기념일 의미", "공휴일 유래"],
+        ["설명해 줘", "써 줘", "요약해 줘", "번역해 줘", "고쳐 줘", "다듬어 줘", "예시 들어 줘", "만들어 줘",
+         "정리해 줘", "왜 그래", "뭐야", "하는 법", "방법", "차이가 뭐야", "어떻게 생각해", "아이디어 줘",
+         "어떻게 해", "순서 알려 줘", "꿀팁", "팁 좀", "뜻이 뭐야", "맞는지 봐 줘",
+         "뭐가 나아", "뭐가 좋아", "뭐가 어울려", "어떤 게 나을까", "중에 골라 줘",
+         "어떻게 해", "어케 해", "가르쳐 줘", "알려 줘봐", "뭐임", "해 줘", "해 줄래", "들어 줄래", "말해 줘"]),
+}
+
+
+def brain_examples():
+    """표현 조각을 섞어 종류별 예시 문장을 만듦 (같은 입력이면 늘 같은 결과)"""
+    import itertools
+    out = {}
+    for lab, parts in BRAIN_PARTS.items():
+        if lab == "memo":
+            pre, items = parts
+            combos = [f"{a} {b}" for a in pre for b in items] + [f"{b} {a}" for a in pre for b in items]
+        else:
+            combos = [" ".join(x for x in c if x) for c in itertools.product(*parts)]
+        step = max(1, len(combos) // 450)              # 종류마다 약 450개로 고르게
+        out[lab] = combos[::step][:450] + BRAIN_SEED.get(lab, [])
+    return out
+
+
+class Brain:
+    """글자 조각(2~3글자)으로 말의 종류를 맞히는 작은 나이브 베이즈 분류기 + 사용 습관 기록.
+    계산이 아주 가벼워 노트북 CPU로도 즉시 동작하고, 배운 내용은 brain.json(수십 KB)에만 저장"""
+
+    USER_WEIGHT = 3          # 내가 가르친 말투는 미리 배운 것보다 3배 무겁게
+
+    def __init__(self, path=BRAIN_PATH):
+        self.path = path
+        self.data = {"counts": {}, "docs": {}, "examples": {}, "habits": [], "nope": [], "v": 2}
+        try:
+            with open(path, encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, dict):
+                if d.get("v") != 2:            # 예전 형식: 기본 예시가 섞여 있으니 내 예시만 다시 배움
+                    d = {"habits": d.get("habits", []), "nope": d.get("nope", []),
+                         "examples": d.get("examples", {}), "counts": {}, "docs": {}, "v": 2}
+                    for lab, exs in list(d["examples"].items()):
+                        for ex in exs:
+                            c = d["counts"].setdefault(lab, {})
+                            for f2 in self._feats(ex):
+                                c[f2] = c.get(f2, 0) + 1
+                            d["docs"][lab] = d["docs"].get(lab, 0) + 1
+                self.data.update(d)
+        except Exception:
+            pass
+        self._base_ready = False                   # 미리 배운 말투는 처음 판단할 때 만듦 (켜질 때 기다리지 않게)
+
+    def __getattr__(self, name):
+        if name in ("base_counts", "base_docs", "s_base"):
+            self._build_base()
+            self._base_ready = True
+            return self.__dict__[name]
+        raise AttributeError(name)
+
+    def _build_base(self):
+        """미리 배운 말투(기본 모델)는 켤 때마다 메모리에서 만듦 → 파일에 저장 안 함"""
+        import itertools
+        self.base_counts, self.base_docs = {}, {}
+        for lab, exs in brain_examples().items():
+            c = self.base_counts.setdefault(lab, {})
+            for ex in exs:
+                for f in self._feats(ex):
+                    c[f] = c.get(f, 0) + 1
+            self.base_docs[lab] = len(exs)
+        self.s_base = {}
+        for lab, parts in SEARCH_PARTS.items():
+            c = self.s_base.setdefault(lab, {})
+            for combo in itertools.product(*parts):
+                for f in self._feats(" ".join(combo)):
+                    c[f] = c.get(f, 0) + 1
+
+    def _nb(self, text, base, user, labels):
+        """나이브 베이즈 확률 {종류: 확률} (예시 양 차이는 맞춰서 공평하게)"""
+        feats = self._feats(text)
+        W = self.USER_WEIGHT
+        cache = self.__dict__.setdefault("_cache", {})
+        key = (id(base), labels)
+        if key not in cache:                       # 낱말 수·합계는 배울 때만 다시 계산 (매번 세지 않음)
+            vocab = len({f for c in base.values() for f in c} | {f for c in user.values() for f in c}) or 1
+            totals = {lab: (sum(base.get(lab, {}).values()) + W * sum(user.get(lab, {}).values())) or 1
+                      for lab in labels}
+            cache[key] = (vocab, totals)
+        vocab, totals = cache[key]
+        M = max(totals.values())
+        scores = {}
+        for lab in labels:
+            bc, c = base.get(lab, {}), user.get(lab, {})
+            k = M / totals[lab]
+            scores[lab] = sum(math.log((k * (bc.get(f, 0) + W * c.get(f, 0)) + 0.5) / (M + 0.5 * vocab))
+                              for f in feats)
+        top = max(scores.values())
+        ex = {k2: math.exp(v - top) for k2, v in scores.items()}
+        z = sum(ex.values())
+        return {k2: v / z for k2, v in ex.items()}
+
+    def search_prob(self, text):
+        """이 질문이 인터넷 검색(최신 정보)이 필요할 확률"""
+        return self._nb(text, self.s_base, self.data.setdefault("s_counts", {}), ("search", "plain"))["search"]
+
+    def learn_search(self, text, need):
+        self.__dict__.pop("_cache", None)
+        lab = "search" if need else "plain"
+        c = self.data.setdefault("s_counts", {}).setdefault(lab, {})
+        for f in self._feats(text):
+            c[f] = c.get(f, 0) + 1
+        self.save()
+
+    SLANG = (("어케", "어떻게"), ("어떡해", "어떻게 해"), ("머해", "뭐해"), ("뭐임", "뭐야"), ("얼마임", "얼마야"),
+             ("알려줘봐", "알려 줘"), ("갈켜", "가르쳐"), ("넘", "너무"), ("겁나", "너무"), ("존나", "너무"),
+             ("몇시", "몇 시"), ("몇일", "며칠"), ("어딨", "어디 있"), ("ㄱㄱ", "가자"), ("ㅇㅇ", "응"),
+             ("ㄴㄴ", "아니"), ("ㄳ", "고마워"), ("감사요", "고마워"), ("땡큐", "고마워"), ("구래", "그래"))
+
+    @classmethod
+    def _norm(cls, text):
+        t = text.lower()
+        t = re.sub(r"[0-9]+", "#", t)
+        t = re.sub(r"([ㅋㅎㅠㅜ])\1+", r"\1\1", t)          # ㅋㅋㅋㅋ → ㅋㅋ
+        t = re.sub(r"([!?~.])\1+", r"\1", t)
+        t = re.sub(r"[^\w\s#ㄱ-ㅎㅏ-ㅣ?!]", " ", t)          # 이모티콘·기호 정리
+        for a, b in cls.SLANG:
+            t = t.replace(a, b)
+        return re.sub(r"\s+", " ", t).strip()
+
+    @classmethod
+    def _feats(cls, text):
+        """글자 조각(2~3글자) + 낱말 + 띄어쓰기를 뺀 글자 조각 (숫자는 #으로)"""
+        t = cls._norm(text)
+        words = ["w:" + w for w in re.findall(r"[가-힣a-z#ㄱ-ㅎㅏ-ㅣ]+", t)]
+        ns = "_" + t.replace(" ", "") + "_"                 # 띄어쓰기 없이 써도 비슷하게 보이게
+        t = f" {t} "
+        return ([t[i:i + n] for n in (2, 3) for i in range(len(t) - n + 1)] + words +
+                ["n:" + ns[i:i + 3] for i in range(len(ns) - 2)])
+
+    def _learn(self, text, label, store=True):
+        self.__dict__.pop("_cache", None)
+        c = self.data["counts"].setdefault(label, {})
+        for f in self._feats(text):
+            c[f] = c.get(f, 0) + 1
+        self.data["docs"][label] = self.data["docs"].get(label, 0) + 1
+        if store:
+            ex = self.data["examples"].setdefault(label, [])
+            ex.append(text[:60])
+            del ex[:-200]                              # 종류마다 최근 200개만 기억
+
+    def learn(self, text, label):
+        if label in INTENTS and text.strip():
+            self._learn(text.strip(), label)
+            self.save()
+
+    def predict(self, text):
+        """(가장 그럴듯한 종류, 확률, 2등 확률) — 미리 배운 말투 + 내가 가르친 말투(3배)"""
+        probs = self._nb(text, self.base_counts, self.data["counts"], tuple(INTENTS))
+        ranked = sorted(((v, k) for k, v in probs.items()), reverse=True)
+        return ranked[0][1], ranked[0][0], ranked[1][0]
+
+    # --- 습관: 언제 무엇을 하는지 기록 → 자주 하는 시간에 먼저 제안
+    def log_habit(self, kind, name):
+        now = datetime.datetime.now()
+        h = self.data["habits"]
+        h.append({"k": kind, "n": name, "d": now.date().isoformat(), "m": now.hour * 60 + now.minute})
+        cut = (now.date() - datetime.timedelta(days=30)).isoformat()
+        self.data["habits"] = [x for x in h if x["d"] >= cut][-600:]
+        self.save()
+
+    def habit_now(self, done_today):
+        """지금 시각(±30분)에 지난 2주 동안 3일 넘게 한 일 중, 오늘 아직 안 한 것"""
+        now = datetime.datetime.now()
+        mins = now.hour * 60 + now.minute
+        cut = (now.date() - datetime.timedelta(days=14)).isoformat()
+        today = now.date().isoformat()
+        days = {}
+        for x in self.data["habits"]:
+            if x["d"] >= cut and x["d"] < today and abs(x["m"] - mins) <= 30:
+                days.setdefault((x["k"], x["n"]), set()).add(x["d"])
+        for key, ds in sorted(days.items(), key=lambda kv: -len(kv[1])):
+            if len(ds) >= 3 and key not in done_today and list(key) not in self.data["nope"]:
+                return key
+        return None
+
+    def stats(self):
+        ex = self.data["examples"]
+        return {lab: len(ex.get(lab, [])) for lab in INTENTS}, len(self.data["habits"])
+
+    def reset(self):
+        self.__dict__.pop("_cache", None)
+        self.data = {"counts": {}, "docs": {}, "examples": {}, "habits": [], "nope": [], "v": 2}
+        self.save()
+
+    def save(self):
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            tmp = self.path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self.data, f, ensure_ascii=False)
+            os.replace(tmp, self.path)
+        except Exception:
+            pass
+
+
 def find_program(name, custom, exact=False):
     """이름으로 실행 대상 찾기 → (보여 줄 이름, 대상) 또는 (None, None)"""
     n = _norm(name)
@@ -846,6 +1228,7 @@ class Pet:
         self.blink = 0
 
         self.q = queue.Queue()
+        self.brain = Brain()                    # 작은 학습 AI (내 PC에서만)
         self.ai_client = None
         self.ai_chat = None
         self._google_expired_notified = False
@@ -854,7 +1237,8 @@ class Pet:
         self._google_win = None
         self._rules_win = None
         self._pkg_win = None
-        self._init_gemini()
+        self.ai_client = None
+        self.root.after(300, self._init_gemini)     # 펫부터 먼저 보이고, AI 준비는 잠시 뒤
 
         self.cv.bind("<ButtonPress-1>", self._on_press)
         self.cv.bind("<B1-Motion>", self._on_motion)
@@ -908,6 +1292,8 @@ class Pet:
         return os.path.join(CONF_DIR, "google_token.json")
 
     def _init_gemini(self):
+        if self._get_active_api_key():
+            _load_genai()
         if not HAS_GENAI:
             self.ai_client = None
             self.ai_chat = None
@@ -992,6 +1378,7 @@ class Pet:
         )
 
     def _make_chat(self, with_search=True, model=None):
+        _load_genai()
         """'물어보기'용 대화 세션. with_search면 Google 실시간 검색 도구를 함께 붙임"""
         tools = [self.add_calendar_event, self.find_emails, self.request_trash_emails, self.get_weather,
                  self.open_program]
@@ -1046,16 +1433,37 @@ class Pet:
         save_conf(self.conf)
 
     def _needs_search(self, prompt):
-        """최신 정보가 필요한 질문인지. 날씨만 묻는 건 날씨 도구로 처리하니 검색 안 씀"""
+        return self._search_decision(prompt)[0]
+
+    def _search_decision(self, prompt):
+        """검색이 필요한 질문인지 판단 → (필요?, 확실한가?, 이유). AI를 부르지 않음(무료 한도 0).
+        순서: ① 날씨만 → 아니오  ② 방법·뜻·글쓰기이고 '지금·요즘' 없음 → 아니오
+              ③ 확실한 검색 단어 → 예  ④ 작은 AI 확률 (0.6 이상 예 / 0.35 이하 아니오 / 그 사이 애매)"""
         p = prompt.strip()
-        if WEATHER_ONLY.match(p) and not re.search(r"뉴스|맛집|식당|가격", p):
-            return False
-        if FRESH_WORDS.search(p):
-            return True
-        prob = self._decide(p, "이 질문에 정확히 답하려면 인터넷에서 최신 정보(현재 상황, 장소, 가격, 뉴스, 일정 등)를 확인해야 하는가?",
-                            "현재 사실·장소·가게·가격·뉴스·최근 사건·사람의 현재 직위처럼 바뀔 수 있는 정보",
-                            "일반 지식, 개념 설명, 글쓰기, 번역, 계산, 일상 대화, 메일·일정 정리")
-        return prob is not None and prob >= 0.6
+        if WEATHER_ONLY.match(p) and not re.search(r"뉴스|맛집|식당|가격|말고|경보|특보", p):
+            return False, True, "날씨는 날씨 카드로"
+        pm, now = PLAIN_MARK.search(p), NOW_MARK.search(p)
+        fw = FRESH_WORDS.search(p)
+        if pm and not now:
+            return False, True, f"'{pm.group(0)}' → 방법·뜻·글쓰기 질문"
+        if fw:
+            if self.conf.get("brain_on", True) and getattr(self, "brain", None):
+                self.brain.learn_search(p, True)          # 확실한 검색 질문은 작은 AI가 배워 둠
+            return True, True, f"'{fw.group(0)}' → 최신 정보가 필요한 말"
+        if COMPARE_ASK.search(p):
+            pr_m = PRODUCT_MARK.search(p)
+            if pr_m:
+                return True, False, f"'{pr_m.group(0).strip()}' 비교 → 최신 가격·사양 확인"
+        if self.conf.get("brain_on", True) and getattr(self, "brain", None):
+            pr = self.brain.search_prob(p)
+            if now and pr >= 0.35:
+                return True, pr >= 0.6, f"'{now.group(0)}' + 작은 AI {pr:.0%}"
+            if pr >= 0.6:
+                return True, pr >= 0.85, f"작은 AI 판단 {pr:.0%}"
+            if pr <= 0.35:
+                return False, True, f"작은 AI 판단 {pr:.0%}"
+            return False, False, f"애매해요 (작은 AI {pr:.0%})"
+        return bool(now), False, "작은 AI 꺼짐"
 
     SEARCH_RULES = (
         "너는 사용자의 데스크톱 펫 비서야. 한국어로 간결하게 답해. 반드시 Google 검색으로 확인한 뒤 답해. "
@@ -1066,6 +1474,7 @@ class Pet:
 
     def _ask_with_search(self, msg):
         """검색이 열린 모델로 한 번 물어봄 (도구는 Google 검색만 → 함수 도구와 섞지 않아 안전·호환)"""
+        _load_genai()
         model = self._search_model()
         last = None
         for attempt in range(2):
@@ -1180,9 +1589,9 @@ class Pet:
             cache = self._paid_clients = {}
         if prov not in cache or cache[prov][0] != key:
             if prov == "openai":
-                cli = openai.OpenAI(api_key=key, timeout=60)
+                cli = _load_openai().OpenAI(api_key=key, timeout=60)
             else:
-                cli = anthropic.Anthropic(api_key=key, timeout=60)
+                cli = _load_anthropic().Anthropic(api_key=key, timeout=60)
             cache[prov] = (key, cli)
         return cache[prov][1]
 
@@ -1785,7 +2194,7 @@ class Pet:
             def verify_worker():
                 # 키 확인은 '모델 목록 조회'로 함: 대답 생성을 하지 않아서 하루 사용량을 쓰지 않음
                 try:
-                    test_client = genai.Client(api_key=key)
+                    test_client = _load_genai().Client(api_key=key)
                     next(iter(test_client.models.list()), None)
                     ok, err_msg = True, ""
                 except Exception as e:
@@ -1919,6 +2328,194 @@ class Pet:
             return ("weather", city)
         return None
 
+    # ---------- 작은 학습 AI: 말 알아듣기 · 습관 제안 ----------
+    @staticmethod
+    def _looks_deep(prompt):
+        """'자동' 버튼: 깊게 생각해야 할 질문인지 (AI 호출 없이 규칙으로)"""
+        return (len(prompt) >= 120 or
+                bool(re.search(r"분석|비교|검토|풀이|증명|전략|설계|계획|장단점|논리|원인|단계별|자세히|깊게|꼼꼼", prompt)))
+
+    def _brain_learn(self, text, label):
+        if self.conf.get("brain_on", True) and getattr(self, "brain", None):
+            self.brain.learn(text, label)
+
+    def _brain_guess(self, text):
+        """규칙으로 못 알아들은 말의 종류 짐작. AI 질문 같으면 None (원래대로 AI에게)"""
+        if not self.conf.get("brain_on", True) or not getattr(self, "brain", None):
+            return "ask" if not self._ai_on() else None
+        lab, p, p2 = self.brain.predict(text)
+        if lab == "chat" and p >= 0.6:
+            return None if self._ai_on() else "chat"     # 가벼운 대화: AI가 켜져 있으면 AI가, 꺼져 있으면 스누피가
+        if lab not in ("ai", "chat") and p >= 0.6 and p - p2 >= 0.25:
+            return lab
+        return "ask" if not self._ai_on() else None     # AI가 꺼져 있으면 무엇을 할지 물어봄
+
+    def open_guess_card(self, prompt, guess):
+        """'이렇게 이해했어요' 고르기 카드. 고른 것으로 실행하고, 그 말을 배움"""
+        win = tk.Toplevel(self.root)
+        win.title(f"{self.name}가 이해한 것")
+        win.attributes("-topmost", True)
+        win.configure(bg="#ffffff")
+        tk.Frame(win, bg="#7b1fa2", height=5).pack(fill="x")
+        fr = tk.Frame(win, bg="#ffffff", padx=18, pady=12)
+        fr.pack(fill="both", expand=True)
+        title = (f"이렇게 이해했어요: {INTENTS[guess]}" if guess in INTENTS
+                 else "무엇을 해 드릴까요?")
+        tk.Label(fr, text=title, font=("맑은 고딕", 12, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        tk.Label(fr, text=f"“{prompt[:80]}”", font=("맑은 고딕", 10), bg="#ffffff", fg="#5f6368",
+                 anchor="w", wraplength=420, justify="left").pack(fill="x", pady=(4, 8))
+        tk.Label(fr, text="골라 주시면 이 말투를 배워요. 같은 말을 두 번 고르면 다음부터는 묻지 않고 바로 해요.", font=("맑은 고딕", 8),
+                 bg="#ffffff", fg="#7b1fa2", anchor="w").pack(fill="x", pady=(0, 6))
+        order = ([guess] if guess in INTENTS and guess != "ai" else []) + \
+                [k for k in ("alarm", "memo", "program", "weather", "time", "chat") if k != guess] + ["ai"]
+
+        def pick(lab):
+            win.destroy()
+            self._brain_learn(prompt, lab)
+            self._do_intent(lab, prompt)
+        for k, lab in enumerate(order):
+            txt = INTENTS[lab] + ("  (AI 꺼짐)" if lab == "ai" and not self._ai_on() else "")
+            b = tk.Button(fr, text=txt, anchor="w", padx=10, relief="flat", font=("맑은 고딕", 10),
+                          bg="#7b1fa2" if k == 0 and guess in INTENTS else "#f1f3f4",
+                          fg="#ffffff" if k == 0 and guess in INTENTS else "#202124",
+                          command=lambda l=lab: pick(l))
+            b.pack(fill="x", pady=2)
+        tk.Button(fr, text="취소", command=win.destroy, relief="flat", padx=10).pack(anchor="e", pady=(8, 0))
+        win.bind("<Escape>", lambda e: win.destroy())
+        self._place_clear_of_pet(win)
+
+    def _do_intent(self, lab, prompt):
+        p = prompt.strip()
+        if lab == "alarm":
+            r = self._parse_alarm(p)
+            if not r:
+                v = self._ask_text("언제 알려 드릴까요?", f"“{p[:40]}”\n\n몇 분 뒤 또는 몇 시에 알려 드릴까요? (예: 10분 뒤 / 3시 / 15:30)")
+                r = self._parse_alarm((v or "").strip() + " ") if v else None
+                if not r:
+                    self.say_text("시간을 못 알아들었어요. '10분 뒤'나 '3시'처럼 써 주세요!")
+                    return
+                r = (r[0], p)
+            self.add_alarm(*r)
+        elif lab == "memo":
+            text = re.sub(r"^(메모|기억해\s*줘|잊지\s*않게|까먹지\s*(않게|말게|마)|적어\s*둬|할\s*일\s*추가)\s*[:：]?\s*", "", p)
+            text = re.sub(r"\s*(메모해\s*(줘|둬)?|기억해\s*(줘|둬)?|적어\s*(줘|둬)|잊지\s*않게\s*(해\s*줘)?|까먹지\s*않게.*)\s*[.!~]*$", "", text)
+            self.add_memo(text or p)
+        elif lab == "program":
+            name = re.sub(r"\s*(좀\s*)?(열어|켜|실행)\s*(해\s*)?(줘|주세요)?\s*[.!~]*$", "", p)
+            self.say_text(self.open_program(name))
+        elif lab == "chat":
+            if self._ai_on():
+                self._rerun_ask(p, "fast", no_search=True)
+            else:
+                self._local_chat(p)
+        elif lab == "time":
+            now = datetime.datetime.now()
+            ap = "오전" if now.hour < 12 else "오후"
+            self.say_text(f"지금은 {now.month}월 {now.day}일 {WEEKDAYS_KR[now.weekday()]}요일 "
+                          f"{ap} {now.hour % 12 or 12}시 {now.minute}분이에요.")
+        elif lab == "weather":
+            city = next((c for c in WEATHER_CITIES if c in p), "")
+            if self.brain:
+                self.brain.log_habit("weather", city)
+            self.say_text("날씨 확인 중이야...")
+
+            def wx(c=city):
+                try:
+                    w = self.weather_summary(c)
+                    self.q.put(lambda: self.show_weather_card(w))
+                except Exception as e:
+                    self.q.put(lambda err=str(e)[:120]: self.say_text(f"날씨를 가져오지 못했어요: {err}"))
+            threading.Thread(target=wx, daemon=True).start()
+        else:
+            if not self._ai_on():
+                self.say_text("AI 기능이 꺼져 있어요. 켜는 곳: 우클릭 → AI 비서 설정 → AI 기능 사용")
+                return
+            self._rerun_ask(p, "fast")
+
+    def _habit_tick(self):
+        """습관 제안: 자주 하던 시간인데 오늘 아직 안 했으면 먼저 물어봄 (10분마다 확인)"""
+        if not self.conf.get("habit_on", True) or not self.conf.get("brain_on", True) or not self.brain:
+            return
+        if getattr(self, "_song", None) or getattr(self, "_alarm_on", False) or self._user_busy():
+            return
+        today = datetime.date.today().isoformat()
+        sug = self.conf.get("habit_suggested") or {}
+        if sug.get("d") != today:
+            sug = {"d": today, "k": []}
+        done = {(x["k"], x["n"]) for x in self.brain.data["habits"] if x["d"] == today}
+        done |= {tuple(k) for k in sug["k"]}
+        key = self.brain.habit_now(done)
+        if not key:
+            return
+        sug["k"].append(list(key))
+        self.conf["habit_suggested"] = sug
+        save_conf(self.conf)
+        self.open_habit_card(key)
+
+    def open_habit_card(self, key):
+        kind, name = key
+        what = f"{name}을(를) 여셨어요. 열어 드릴까요?" if kind == "program" else \
+            f"{name + ' ' if name else ''}날씨를 확인하셨어요. 지금 볼까요?"
+        self.say_text("이 시간쯤 늘 하던 게 있죠?")
+        win = tk.Toplevel(self.root)
+        win.title(f"{self.name}의 제안")
+        win.attributes("-topmost", True)
+        win.configure(bg="#ffffff")
+        tk.Frame(win, bg="#7b1fa2", height=5).pack(fill="x")
+        fr = tk.Frame(win, bg="#ffffff", padx=18, pady=12)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text="💡 습관 제안", font=("맑은 고딕", 12, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        tk.Label(fr, text=f"요즘 매일 이 시간쯤 {what}", font=("맑은 고딕", 10), bg="#ffffff",
+                 anchor="w", wraplength=380, justify="left").pack(fill="x", pady=(6, 10))
+        row = tk.Frame(fr, bg="#ffffff")
+        row.pack(fill="x")
+
+        def yes():
+            win.destroy()
+            if kind == "program":
+                self.say_text(self.open_program(name))
+            else:
+                self._do_intent("weather", name + " 날씨")
+
+        def never():
+            win.destroy()
+            self.brain.data["nope"].append([kind, name])
+            self.brain.save()
+            self.say_text("알겠어요. 이건 다시 제안하지 않을게요.")
+        tk.Button(row, text="네, 해 주세요", command=yes, bg="#7b1fa2", fg="#ffffff", relief="flat",
+                  padx=10).pack(side="left")
+        tk.Button(row, text="오늘은 괜찮아요", command=win.destroy, relief="flat", padx=10).pack(side="left", padx=6)
+        tk.Button(row, text="이 제안 그만", command=never, relief="flat", padx=10, fg="#5f6368").pack(side="right")
+        win.after(5 * 60 * 1000, lambda: win.winfo_exists() and win.destroy())   # 5분 뒤 저절로 닫힘
+        self._place_clear_of_pet(win, where="right")
+
+    def show_brain_status(self):
+        n, h = self.brain.stats()
+        lines = [f"· {INTENTS[k]}: 새로 배운 말 {v}개" for k, v in n.items()]
+        habits = {}
+        for x in self.brain.data["habits"]:
+            habits[(x["k"], x["n"] or "날씨")] = habits.get((x["k"], x["n"] or "날씨"), 0) + 1
+        top = sorted(habits.items(), key=lambda kv: -kv[1])[:5]
+        body = ("내 PC 안에서만 배우는 작은 AI예요(인터넷·그래픽카드·비용 없음).\n\n"
+                "【말 알아듣기】 처음부터 아는 예시 + 내가 쓴 말투\n" + "\n".join(lines) +
+                f"\n\n【습관】 기록 {h}개 (최근 30일)\n" +
+                ("\n".join(f"· {n}: {c}번" for (k, n), c in top) if top else "· 아직 기록이 없어요") +
+                "\n\n지울 때: 우클릭 → AI 비서 설정 → 스누피 학습 → 학습 내용 지우기")
+        self.show_notice_card(f"{self.name}가 배운 것", body)
+
+    def reset_brain(self):
+        from tkinter import messagebox
+        if messagebox.askyesno("학습 내용 지우기", "배운 말투와 습관 기록을 모두 지울까요?\n(처음부터 아는 기본 예시는 남아요)",
+                               parent=self.root):
+            self.brain.reset()
+            self.say_text("배운 걸 모두 지웠어요. 처음부터 다시 배울게요!")
+
+    def toggle_conf_flag(self, key, on_msg, off_msg):
+        self.conf[key] = not self.conf.get(key, True)
+        save_conf(self.conf)
+        self.build_menu()
+        self.say_text(on_msg if self.conf[key] else off_msg)
+
     # ---------- 간단 메모 (3분마다 '이거 잊지 마~') ----------
     MEMO_EVERY = 180            # 메모 알림 간격(초)
     MEMO_SHOW = 10              # 메모 말풍선 보여 주는 시간(초)
@@ -1996,6 +2593,11 @@ class Pet:
         """'10분 뒤 알려줘', '1시간 30분 후 회의', '3시에 회의 알려줘', '오후 3시 반 회의', '15:30 회의', '내일 9시 병원'
         → (시각 epoch, 할 일) 또는 None"""
         t = text.strip()
+        # 한글 숫자도 알아듣기: '세 시 반', '두 시간 뒤', '열 분 뒤'
+        kor = {"열두": 12, "열한": 11, "열": 10, "아홉": 9, "여덟": 8, "일곱": 7, "여섯": 6, "다섯": 5,
+               "네": 4, "세": 3, "두": 2, "한": 1}
+        for w, n in kor.items():
+            t = re.sub(rf"(?<![가-힣]){w}\s*(?=시간|시|분)", f"{n}", t)
         now = datetime.datetime.now()
         m = re.match(r"^\s*(?:(\d+)\s*시간)?\s*(?:(\d+)\s*분)?\s*(?:(\d+)\s*초)?\s*(?:뒤|후|있다가|지나면)(?:에)?\s*(.*)$", t)
         if m and any(m.group(i) for i in (1, 2, 3)):
@@ -2125,10 +2727,142 @@ class Pet:
         except Exception:
             pass
 
+    def open_search_needed_card(self, prompt, mode, why):
+        """검색이 꺼져 있는데 최신 정보가 필요한 질문일 때: 추측으로 답하지 않고 고르게 함"""
+        win = tk.Toplevel(self.root)
+        win.title(f"{self.name} - 검색이 필요해 보여요")
+        win.attributes("-topmost", True)
+        win.configure(bg="#ffffff")
+        tk.Frame(win, bg="#1a73e8", height=5).pack(fill="x")
+        fr = tk.Frame(win, bg="#ffffff", padx=18, pady=12)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text="🔎 이 질문은 최신 정보가 필요해 보여요", font=("맑은 고딕", 12, "bold"),
+                 bg="#ffffff", anchor="w").pack(fill="x")
+        tk.Label(fr, text=f"“{prompt[:80]}”", font=("맑은 고딕", 10), bg="#ffffff", fg="#5f6368",
+                 anchor="w", wraplength=440, justify="left").pack(fill="x", pady=(4, 2))
+        tk.Label(fr, text=f"이유: {why}\n지금 실시간 검색이 꺼져 있어서, 틀릴 수 있는 추측으로는 답하지 않았어요.",
+                 font=("맑은 고딕", 9), bg="#ffffff", fg="#3c4043", anchor="w", justify="left",
+                 wraplength=440).pack(fill="x", pady=(2, 8))
+        plain_var = tk.BooleanVar(value=False)
+
+        def go(kind):
+            win.destroy()
+            if plain_var.get() and self.brain:
+                self.brain.learn_search(prompt, False)      # 다음부터는 검색이 필요 없는 질문으로
+            if kind == "search":
+                self._rerun_ask(prompt, mode, force_search=True)
+            elif kind == "plain":
+                self._rerun_ask(prompt, mode, no_search=True)
+            elif kind == "on":
+                self.conf["web_search"] = True
+                save_conf(self.conf)
+                self.build_menu()
+                self._rerun_ask(prompt, mode, force_search=True)
+        # 지금 연결된 AI와 실제로 쓰일 모델을 보여 줌
+        prov = self._provider()
+        if prov == "gemini":
+            s_model = self._search_model()
+            plain_model = self._deep_model() if (mode == "deep" and not self._economy()) else self._fast_model()
+            s_cost = f"오늘 {self._search_used()}/{self._search_limit()}번"
+        else:
+            fast_m, deep_m = self._prov_models(prov)
+            s_model = plain_model = deep_m if mode == "deep" else fast_m
+            s_cost = "검색 1번 약 14원 추가"
+        pname = PROVIDER_SHORT.get(prov, prov)
+        tk.Label(fr, text=f"지금 쓰는 AI: {PROVIDERS.get(prov, prov)}", font=("맑은 고딕", 9, "bold"),
+                 bg="#ffffff", fg="#1a73e8", anchor="w").pack(fill="x", pady=(0, 6))
+        for txt, kind, main in ((f"🔎 이번만 검색해서 답하기  ·  {pname} {s_model} ({s_cost})", "search", True),
+                                (f"🔎 검색 켜고 답하기 (앞으로도 검색)  ·  {pname} {s_model}", "on", False),
+                                (f"💬 검색 없이 답하기  ·  {pname} {plain_model} (최신 정보는 틀릴 수 있어요)", "plain", False)):
+            tk.Button(fr, text=txt, anchor="w", padx=10, relief="flat", font=("맑은 고딕", 10),
+                      bg="#1a73e8" if main else "#f1f3f4", fg="#ffffff" if main else "#202124",
+                      command=lambda k=kind: go(k)).pack(fill="x", pady=2)
+        tk.Checkbutton(fr, text="이건 검색이 필요 없는 질문이에요 (스누피가 배워요)", variable=plain_var,
+                       font=("맑은 고딕", 9), bg="#ffffff").pack(anchor="w", pady=(6, 0))
+        tk.Button(fr, text="취소", command=win.destroy, relief="flat", padx=10).pack(anchor="e", pady=(6, 0))
+        win.bind("<Escape>", lambda e: win.destroy())
+        self._place_clear_of_pet(win)
+
+    CHAT_LINES = (
+        (r"죽고\s*싶|자살|사라지고\s*싶|자해|살기\s*싫|없어지고\s*싶", None),
+        (r"안녕|하이|반가|좋은\s*아침|굿모닝|다녀왔", ("안녕하세요! 오늘도 와 줘서 반가워요 🐾", "반가워요! 오늘 하루는 어땠어요?",
+                                              "어서 와요! 기다리고 있었어요.")),
+        (r"심심|놀아|수다|얘기하자|재밌는", ("그럼 저랑 잠깐 쉬어 가요! 스트레칭 한 번 할까요? 🙆", "심심할 땐 창밖 한 번 보고 물 한 잔 어때요?",
+                                     "제가 화면에서 왔다 갔다 해 줄게요. 구경하세요! 🐶")),
+        (r"힘들|피곤|지쳤|우울|외로|짜증|기분.*(별로|안\s*좋)|속상", ("오늘 정말 고생 많았어요. 잠깐 숨 크게 한 번 쉬어요.",
+                                                         "힘든 날엔 잘 버틴 것만으로도 충분해요. 제가 옆에 있을게요.",
+                                                         "따뜻한 물 한 잔 마시고 조금 쉬어 가요. 잘하고 있어요.")),
+        (r"잘\s*자|굿\s*나잇|자러\s*(갈게|간다)", ("잘 자요! 좋은 꿈 꿔요 🌙", "오늘도 수고 많았어요. 푹 자요!")),
+        (r"졸려|잠이\s*안", ("눈 감고 천천히 숨 쉬어 봐요 🌙", "졸릴 땐 5분만 눈 붙여도 훨씬 나아요!")),
+        (r"배고|배불|밥", ("맛있는 거 먹고 힘내요! 🍚", "밥은 꼭 챙겨 먹어요. 그게 제일 중요해요!")),
+        (r"고마|감사|땡큐|수고", ("천만에요! 언제든 불러 주세요 😊", "저도 고마워요! 함께해서 좋아요.")),
+        (r"귀엽|사랑|좋아해|최고", ("헤헤, 저도 좋아요! 🐾", "그 말 들으니 꼬리가 절로 흔들려요!")),
+        (r"칭찬|잘했|응원|위로|기운", ("정말 잘했어요! 스스로를 많이 칭찬해 주세요 👏", "할 수 있어요. 제가 응원할게요!",
+                                    "오늘도 여기까지 온 것만으로 대단해요.")),
+        (r"출근|퇴근|월요일|주말|일하기\s*싫|할\s*일\s*많", ("조금만 더 힘내요! 끝나면 맛있는 거 먹어요 💪",
+                                                      "한 가지씩 천천히 해요. 제가 옆에서 지켜볼게요.")),
+        (r"잘\s*있어|다녀올게|갈게|바이|빠이", ("잘 다녀와요! 기다리고 있을게요 👋", "조심히 다녀와요!")),
+        (r"(왔어|했어|끝났어|먹었어|만났어|마셨어|봤어|붙었어)[!~.ㅎㅋ\s]*$",
+         ("오, 그랬군요! 오늘도 수고했어요 😊", "잘했어요! 이야기해 줘서 고마워요.", "그랬구나~ 다음 일도 잘될 거예요!")),
+    )
+
+    def _local_chat(self, text):
+        """AI 없이 하는 가벼운 대화 (정해 둔 다정한 말 중에서). 힘든 마음이 크면 도움받을 곳을 알려 줌"""
+        for pat, lines in self.CHAT_LINES:
+            if re.search(pat, text):
+                if lines is None:
+                    self.show_notice_card(
+                        "많이 힘들었군요",
+                        "그런 마음이 들 만큼 힘든 시간을 보내고 있는 것 같아요. 혼자 견디지 않아도 돼요.\n\n"
+                        "· 지금 바로 이야기할 곳: 자살예방상담전화 ☎ 109 (24시간)\n"
+                        "· 정신건강 위기상담 ☎ 1577-0199\n"
+                        "· 위급하면 ☎ 119 / 112\n\n"
+                        "믿을 수 있는 사람에게 지금 마음을 한 줄만이라도 보내 보는 것도 좋아요. 제가 여기 있을게요.")
+                    return
+                self.say_text(random.choice(lines))
+                return
+        self.say_text(random.choice(("그렇군요! 더 얘기해 줘요 😊", "음음, 듣고 있어요!",
+                                     "AI를 켜면 더 길게 이야기할 수 있어요. 지금은 짧게라도 함께할게요!")))
+
+    def _offline_choice(self, prompt):
+        """AI가 꺼져 있을 때 '뭐가 나을까?': 가벼운 고민은 골라 주고, 중요한 결정은 따져 볼 점만"""
+        if not COMPARE_ASK.search(prompt):
+            return False
+        if IMPORTANT_DECISION.search(prompt):
+            self.show_notice_card(
+                "중요한 결정이네요",
+                "이런 결정은 제가 대신 골라 드리면 안 될 것 같아요. 따져 볼 점을 적어 볼게요.\n\n"
+                "· 꼭 지켜야 하는 조건(돈, 시간, 가족, 건강)은 무엇인가요?\n"
+                "· 각 선택의 가장 좋은 경우와 가장 나쁜 경우는?\n"
+                "· 1년 뒤의 나는 무엇을 더 아쉬워할까요?\n"
+                "· 믿을 만한 사람이나 전문가에게 한 번 물어봤나요?\n\n"
+                "AI를 켜면 더 자세히 같이 고민해 드릴게요. (우클릭 → AI 비서 설정 → AI 기능 사용)")
+            return True
+        t = re.sub(r"\s*(중에|중에서)?\s*(뭐가|어느\s*(게|것|쪽)|어떤\s*(게|것|걸))?\s*(더\s*)?"
+                   r"(나아|나을까|낫|좋아|좋을까|괜찮|골라\s*줘|고를까|먹을까|할까|살까)?[\s?？!.~]*$", "", prompt.strip())
+        opts = [o.strip(" ,?") for o in re.split(r"\s*(?:vs|VS|아니면|이랑|하고|랑|,|/|또는|\s대\s)\s*", t) if o.strip(" ,?")]
+        opts = [re.sub(r"(이|가|을|를|으로|로)$", "", o) for o in opts if 0 < len(o) <= 20]
+        if len(opts) >= 2:
+            pick = random.choice(opts)
+            self.say_text(f"고민될 땐 스누피가 골라 줄게요! 오늘은… {pick}! 🎲")
+            return True
+        return False
+
+    def _rerun_ask(self, prompt, mode="fast", **flags):
+        """창 없이 같은 질문을 다시 물어봄 (검색 확인 카드 등에서)"""
+        self._ask_override = (prompt, mode, flags)
+        self.ask_ai()
+
     def ask_ai(self):
         if self.hidden:
             self.show()
-        prompt, mode = self._ask_dialog()
+        ov = getattr(self, "_ask_override", None)
+        self._ask_override = None
+        if ov:
+            prompt, mode, flags = ov
+        else:
+            prompt, mode = self._ask_dialog()
+            flags = {}
         if not prompt or not prompt.strip():
             return
         self._last_prompt = prompt.strip()
@@ -2137,13 +2871,18 @@ class Pet:
         if m:
             label, target = find_program(m.group(1), self.conf.get("custom_programs", {}), exact=True)
             if target:
-                ok, err = self._launch(target)
+                self._brain_learn(prompt, "program")
+                ok, err = self._launch(target, label)
                 self.say_text(f"{label} 열었어요!" if ok else f"{label}을(를) 열지 못했어요: {err[:60]}")
                 return
         # 계산·시간·날씨는 AI 없이 바로 (AI를 꺼도 되고, 켜져 있어도 비용 0)
         local = self._local_answer(prompt)
         if local:
             kind, val = local
+            if kind in ("memo", "alarm", "weather"):
+                self._brain_learn(prompt, kind)
+            if kind == "weather" and self.brain:
+                self.brain.log_habit("weather", val or "")
             if kind == "memo":
                 self.add_memo(val)
                 return
@@ -2163,10 +2902,30 @@ class Pet:
             else:
                 self.say_text(val)
             return
+        # AI가 꺼져 있을 때 '뭐가 나을까?': 가벼운 고민은 골라 주고 중요한 결정은 따져 볼 점만
+        if not self._ai_on() and self._offline_choice(prompt):
+            return
+        # 규칙으로 못 알아들은 말: 작은 학습 AI가 종류를 짐작해서 물어봄 (고르면 그 자리에서 배움)
+        guess = self._brain_guess(prompt)
+        if guess == "chat":
+            self._brain_learn(prompt, "chat")
+            self._local_chat(prompt)
+            return
+        if guess:
+            known = self.brain.data["examples"].get(guess, []) if self.brain and guess in INTENTS else []
+            if guess in INTENTS and known.count(prompt.strip()[:60]) >= 2:
+                self._brain_learn(prompt, guess)          # 두 번 넘게 고른 말이면 묻지 않고 바로 실행
+                self._do_intent(guess, prompt)
+            else:
+                self.open_guess_card(prompt, guess)
+            return
         if not self._ai_on():
-            self.say_text("AI 기능이 꺼져 있어요. 지금은 프로그램 열기, 계산(1+1), 시간, 날씨만 할 수 있어요. "
+            if self._offline_choice(prompt):
+                return
+            self.say_text("AI 기능이 꺼져 있어요. 지금은 프로그램 열기, 계산, 시간, 날씨, 메모, 알람만 할 수 있어요. "
                           "(켜기: 우클릭 → AI 비서 설정 → AI 기능 사용)")
             return
+        self._brain_learn(prompt, "ai")
         prov = self._provider()
         if prov == "gemini":
             if not HAS_GENAI:
@@ -2189,16 +2948,33 @@ class Pet:
             self._untrusted_turn = False    # 새 질문: 사용자가 직접 쓴 말로 시작
             now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M (%A)")
             msg = f"[현재 시각: {now_str}]\n{prompt.strip()}"
+            if COMPARE_ASK.search(prompt):
+                msg += "\n\n" + COMPARE_GUIDE
             sources = []
             no_search_note = False
             used_model = None
             search_on = self.conf.get("web_search", True)
+            # 검색이 필요한지 먼저 판단 (AI 호출 없음)
+            force = bool(flags.get("force_search"))
+            if force:
+                need_s = True
+            elif flags.get("no_search"):
+                need_s = False
+            else:
+                need_s, sure_s, why_s = self._search_decision(prompt)
+                if not search_on and need_s:
+                    # 검색이 꺼져 있으면 추측으로 답하지 않고 먼저 물어봄 (AI 비용·한도 0)
+                    self.q.put(lambda: self.open_search_needed_card(prompt, mode, why_s))
+                    return
+                if not search_on and not sure_s:
+                    self._fallback_note = ("최신 정보가 필요한 질문이라면 검색을 켜고 다시 물어봐 주세요. "
+                                           "(우클릭 → AI 비서 설정 → 실시간 검색 사용)")
+                need_s = need_s and search_on
             if prov != "gemini":
-                need = search_on and self._needs_search(prompt)
+                need = need_s
                 deep = mode == "deep"
-                if mode == "auto" and self._prov_ready("gemini"):
-                    pd = self._decide(prompt, "이 질문에 제대로 답하려면 여러 단계의 깊은 추론·분석·풀이가 필요한가?")
-                    deep = pd is not None and pd >= 0.5
+                if mode == "auto":
+                    deep = self._looks_deep(prompt)
                 ok, errs = self._try_paid([prov] + self._fallback_order(exclude=(prov,)), msg, deep, need)
                 if ok:
                     return
@@ -2206,16 +2982,13 @@ class Pet:
                     self._paid_fail_card(errs)
                     return
                 self._fallback_note = f"{PROVIDER_SHORT[prov]}가 대답하지 못해서 Gemini로 대답했어요"
-            if search_on and not self._main_search() and self._needs_search(prompt):
+            if need_s and not self._main_search():
                 self._answer_with_search(msg)
                 return
             search_on = self._main_search()
             chosen = mode
             if chosen == "auto":
-                p = self._decide(prompt, "이 질문에 제대로 답하려면 여러 단계의 깊은 추론·분석·풀이가 필요한가?",
-                                 "복잡한 분석, 긴 글 검토, 문제 풀이, 여러 조건을 따지는 결정",
-                                 "간단한 사실 확인, 검색, 일상 대화, 짧은 요약, 일정 등록")
-                chosen = "deep" if (p is not None and p >= 0.5) else "fast"
+                chosen = "deep" if self._looks_deep(prompt) else "fast"
             model = self._deep_model() if chosen == "deep" else self._fast_model()
             try:
                 res, used_model = self._send_with_retry(msg, search_on, model)
@@ -2848,9 +3621,11 @@ class Pet:
         self.say_text("쉴 때 창에 기댈게요!" if self.conf["lean_windows"] else "쉬지 않고 계속 돌아다닐게요!")
 
     # ---------- PC 조작: 프로그램 열기 (목록에 있는 것만, 삭제 기능 없음) ----------
-    def _launch(self, target):
+    def _launch(self, target, label=None):
         try:
             os.startfile(target)
+            if label and getattr(self, "brain", None):
+                self.brain.log_habit("program", label)      # 습관 기록: 언제 무엇을 여는지
             return True, ""
         except Exception as e:
             return False, str(e)
@@ -2865,7 +3640,7 @@ class Pet:
         label, target = find_program(name, custom)
         if not target:
             return f"'{name}'은(는) 열 수 있는 목록에 없어요. 열 수 있는 것: " + ", ".join(program_names(custom))
-        ok, err = self._launch(target)
+        ok, err = self._launch(target, label)
         self.q.put(lambda: (self.jump == 0) and setattr(self, "vy", 4.0))
         return f"{label}을(를) 열었어요." if ok else f"{label}을(를) 열지 못했어요: {err[:80]}"
 
@@ -3784,10 +4559,10 @@ class Pet:
             def worker():
                 try:
                     if prov == "openai":
-                        cli = openai.OpenAI(api_key=key, timeout=30)
+                        cli = _load_openai().OpenAI(api_key=key, timeout=30)
                         names = sorted(m.id for m in cli.models.list() if str(m.id).startswith(("gpt", "o")))
                     else:
-                        cli = anthropic.Anthropic(api_key=key, timeout=30)
+                        cli = _load_anthropic().Anthropic(api_key=key, timeout=30)
                         names = sorted(m.id for m in cli.models.list(limit=50))
                     ok, msg = True, f"✅ 키가 확인됐어요! ({len(names)}개 모델 사용 가능)"
                 except Exception as e:
@@ -3895,7 +4670,7 @@ class Pet:
         return None
 
     def get_google_creds(self, interactive=False, force_new=False):
-        if not HAS_GOOGLE_AUTH:
+        if not _load_gauth():
             return None
         email = self._current_email()
         token_path = self._token_path_for(email)
@@ -4709,7 +5484,7 @@ class Pet:
             return None
         try:
             if getattr(self, "_dec_key", None) != key:
-                self._dec_client = genai.Client(api_key=key, http_options={"api_version": "v1beta"})
+                self._dec_client = _load_genai().Client(api_key=key, http_options={"api_version": "v1beta"})
                 self._dec_key = key
             q = {"type": "noul", "instructions": instructions}
             if true_desc or false_desc:
@@ -5472,6 +6247,19 @@ class Pet:
         self.economy_var = tk.BooleanVar(value=self._economy())
         ai_m.add_checkbutton(label="아껴 쓰기 (평소엔 빠르고 싼 모델, 필요할 때만 '이번만 깊게')",
                              variable=self.economy_var, command=self.toggle_economy)
+        brain_m = tk.Menu(ai_m, tearoff=0)
+        self.brain_var = tk.BooleanVar(value=self.conf.get("brain_on", True))
+        brain_m.add_checkbutton(label="말 알아듣기 학습 (처음 보는 말도 짐작하고, 고르면 배움)", variable=self.brain_var,
+                                command=lambda: self.toggle_conf_flag("brain_on", "말 알아듣기 학습을 켰어요!",
+                                                                      "말 알아듣기 학습을 껐어요."))
+        self.habit_var = tk.BooleanVar(value=self.conf.get("habit_on", True))
+        brain_m.add_checkbutton(label="습관 보고 먼저 제안하기 (자주 여는 프로그램·날씨)", variable=self.habit_var,
+                                command=lambda: self.toggle_conf_flag("habit_on", "습관 제안을 켰어요!",
+                                                                      "습관 제안을 껐어요."))
+        brain_m.add_separator()
+        brain_m.add_command(label="배운 것 보기...", command=self.show_brain_status)
+        brain_m.add_command(label="학습 내용 지우기...", command=self.reset_brain)
+        ai_m.add_cascade(label="스누피 학습 (내 PC에서만 · 무료)", menu=brain_m)
         ai_m.add_separator()
         # 사용할 AI 고르기
         cur_prov = self._provider()
@@ -5516,7 +6304,7 @@ class Pet:
         g_m.add_command(label="로그아웃", command=self.google_logout, state="normal" if cur_email else "disabled")
         g_m.add_separator()
         g_m.add_command(label="어떤 AI를 골라도 메일·캘린더에 같이 쓰여요", state="disabled")
-        ai_m.add_cascade(label=f"Google 계정 (메일·캘린더)   " + (f"✅ {cur_email}" if cur_email else "⚪ 로그인 안 됨"),
+        ai_m.add_cascade(label="Google 계정 (메일·캘린더)   " + (f"✅ {cur_email}" if cur_email else "⚪ 로그인 안 됨"),
                          menu=g_m)
         ai_m.add_separator()
         self.search_var = tk.BooleanVar(value=self.conf.get("web_search", True))
@@ -5573,12 +6361,12 @@ class Pet:
         custom = self.conf.get("custom_programs", {})
         for names, target in PROGRAMS:
             prog_m.add_command(label=names[0], command=lambda t=target, n=names[0]: (
-                self.say_text(f"{n} 열었어요!" if self._launch(t)[0] else f"{n}을(를) 열지 못했어요")))
+                self.say_text(f"{n} 열었어요!" if self._launch(t, n)[0] else f"{n}을(를) 열지 못했어요")))
         if custom:
             prog_m.add_separator()
             for nm, path in custom.items():
                 prog_m.add_command(label=f"★ {nm}", command=lambda t=path, n=nm: (
-                    self.say_text(f"{n} 열었어요!" if self._launch(t)[0] else f"{n}을(를) 열지 못했어요")))
+                    self.say_text(f"{n} 열었어요!" if self._launch(t, n)[0] else f"{n}을(를) 열지 못했어요")))
         prog_m.add_separator()
         prog_m.add_command(label="내 프로그램 추가...", command=self.add_custom_program)
         if custom:
@@ -5806,6 +6594,8 @@ class Pet:
         if self.t % 15 == 0:
             self._alarm_tick()
             self._memo_tick()
+        if self.t % 18000 == 9000:              # 약 10분마다 습관 확인
+            self._habit_tick()
         mx, my = self.root.winfo_pointerxy()
         cx = self.x + self.W / 2 + self.draw_off
         hy = self.y + self.H - (8 + self.head_top * 0.6) * S
