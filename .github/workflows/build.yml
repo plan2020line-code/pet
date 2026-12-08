@@ -20,8 +20,14 @@ jobs:
       - name: Check AI parts
         run: python -c "import openai, anthropic; print('openai', openai.__version__, 'anthropic', anthropic.__version__)"
 
+      # 가볍게: 쓰지 않는 구글 API 설명서(약 114MB, 610개)를 빼고 Gmail·캘린더 것만 남김
+      - name: Slim parts
+        run: python slim_build.py
+
+      # exe 하나. 부품의 .py 원본(6천 개 넘음)은 넣지 않고 실행에 필요한 것만 넣어서,
+      # 켤 때 임시 폴더에 푸는 파일이 줄어 훨씬 빨리 켜져요
       - name: Build exe
-        run: python -m PyInstaller --noconfirm --onefile --windowed --hidden-import pystray._win32 --hidden-import google --hidden-import google.genai --hidden-import google.genai.types --hidden-import googleapiclient.discovery --hidden-import google_auth_oauthlib.flow --collect-all google --collect-all googleapiclient --collect-all google_auth_oauthlib --collect-all openai --collect-all anthropic --collect-all httpx --collect-all jiter --hidden-import httpx2 --collect-submodules httpx2 --name SnoopyPET snoopy_pet.pyw
+        run: python -m PyInstaller --noconfirm --onefile --windowed --hidden-import pystray._win32 --hidden-import google.genai --hidden-import google.genai.types --hidden-import googleapiclient.discovery --hidden-import google_auth_oauthlib.flow --collect-submodules google --collect-data google --collect-binaries google --collect-submodules googleapiclient --collect-data googleapiclient --collect-binaries googleapiclient --collect-submodules google_auth_oauthlib --collect-data google_auth_oauthlib --collect-binaries google_auth_oauthlib --collect-submodules openai --collect-data openai --collect-binaries openai --collect-submodules anthropic --collect-data anthropic --collect-binaries anthropic --collect-submodules httpx --collect-data httpx --collect-binaries httpx --collect-submodules jiter --collect-data jiter --collect-binaries jiter --hidden-import httpx2 --collect-submodules httpx2 --name SnoopyPET snoopy_pet.pyw
 
       - uses: actions/upload-artifact@v4
         with:
