@@ -76,6 +76,7 @@ pet_images/
 # ===== 기록·빌드 결과 =====
 talk_log.jsonl
 error_log.txt*
+support_tmp/
 brain.json
 __pycache__/
 build/
