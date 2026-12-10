@@ -5801,9 +5801,49 @@ class CardWin(tk.Toplevel):
         self.after(30, self._polish)
         self.pos_key = None                        # 이름을 주면 닫을 때 자리를 기억 (화면 도우미·찾기 등)
         self.bind("<Destroy>", self._remember_pos, add="+")
+        CardWin._install_drag(master)
         self._scroll = None
         for ms in (90, 700, 2000):                 # 내용이 늦게 늘어나는 창(나만의 AI 만들기 등)도 다시 확인
             self.after(ms, self._fit_screen)
+
+    # ---------- 말풍선 어디를 잡아도 옮기기 (빈 곳·글자 위. 버튼·입력 칸은 그대로) ----------
+    _drag_on = False
+
+    @classmethod
+    def _install_drag(cls, root):
+        if cls._drag_on:
+            return
+        cls._drag_on = True
+        st = {}
+
+        def card_of(w):
+            try:
+                top = w.winfo_toplevel()
+            except Exception:
+                return None
+            return top if isinstance(top, CardWin) else None
+
+        def press(e):
+            top = card_of(e.widget)
+            st.clear()
+            if top is not None:
+                st.update(top=top, x=e.x_root, y=e.y_root, ox=top.winfo_x(), oy=top.winfo_y(), moving=False)
+
+        def motion(e):
+            top = st.get("top")
+            if top is None:
+                return
+            dx, dy = e.x_root - st["x"], e.y_root - st["y"]
+            if not st["moving"] and abs(dx) + abs(dy) < 6:      # 살짝 흔들린 클릭은 그냥 클릭
+                return
+            st["moving"] = True
+            try:
+                top.geometry(f"+{st['ox'] + dx}+{st['oy'] + dy}")
+            except Exception:
+                pass
+        for cls_name in ("Frame", "Label", "Message"):
+            root.bind_class(cls_name, "<ButtonPress-1>", press, add="+")
+            root.bind_class(cls_name, "<B1-Motion>", motion, add="+")
 
     # ---------- 화면보다 길면 스크롤 ----------
     def _screen_box(self):
@@ -7115,8 +7155,23 @@ def sup_ko_read(t):
     t=re.sub(r"(\d[\d,]*)\s*달러", lambda m:sup_ko_sino(m[1].replace(",",""))+" 달러", t)
     t=re.sub(r"(\d+(?:\.\d+)?)\s*%", lambda m:(sup_ko_sino(m[1].split(".")[0])+(" 점 "+sup_ko_digits(m[1].split(".")[1]) if "." in m[1] else ""))+" 퍼센트", t)
     t=re.sub(r"(\d+)\s*(세기|세대)", lambda m:sup_ko_sino(m[1])+" "+m[2], t)          # 19세기 → 십구 세기 (나이로 읽지 않게)
-    t=re.sub(r"(\d+)\s*(세|살)(?![기대계금])", lambda m:sup_ko_native(m[1])+" 살", t)
-    t=re.sub(r"(\d+)\s*(개|명|시간|번째|장|대|마리|권|잔|군데|자리|가지|통)", lambda m:sup_ko_native(m[1])+" "+m[2], t)
+    # 한국말 숫자 고르기: 차례(첫·두 번째), 시각(한 시), 달(한 달), 제1장(제일 장), 1만(만), 단위
+    t=re.sub(r"제\s*(\d+)\s*(장|부|편|권|화|절|과|항|조|회|차|막|강)", lambda m:"제"+sup_ko_sino(m[1])+" "+m[2], t)
+    t=re.sub(r"(?<![\d.])(\d+)\s*번\s*째", lambda m:("첫" if m[1]=="1" else sup_ko_native(m[1]))+" 번째", t)
+    t=re.sub(r"(?<![\d.])(\d+)\s*째(?=[\s,.!?]|$)", lambda m:{"1": "첫", "2": "둘", "3": "셋", "4": "넷"}.get(m[1], sup_ko_native(m[1]))+"째", t)
+    t=re.sub(r"(?<![\d.])(\d{1,2})\s*시(?!간|대|즌|작|절|청|장|각|기|점|험|설|민|도|리|스|트|공|상|외|내)",
+             lambda m:sup_ko_native(m[1])+" 시", t)                              # 1시 → 한 시 (1시간·시대는 그대로)
+    t=re.sub(r"(?<![\d.])(\d+)\s*(달|곳|배|골|세트|차례|가지|군데|켤레|벌|그릇|송이|채|척|통|판|쪽짜리)(?![가-힣]{0,0}\d)",
+             lambda m:sup_ko_native(m[1])+" "+m[2], t)
+    t=re.sub(r"(?<![\d.])(\d+)\s*번(?=\s*(?:더|만|씩|정도|이상|넘게|쯤|다시|해|했|하|봤|본|읽|들|가|와|왔|먹|만에|이나|도|은|은요)(?:[\s,.!?]|[가-힣]|$))",
+             lambda m:sup_ko_native(m[1])+" 번", t)                              # '3번 해 봐' → 세 번 (번호는 '삼 번')
+    t=re.sub(r"(?<![\d.,])1\s*(만|천|백)(?![\d])", r"\1", t)                     # 1만 원 → 만 원
+    for u_, k_ in (("kg", "킬로그램"), ("km", "킬로미터"), ("cm", "센티미터"), ("mm", "밀리미터"), ("ml", "밀리리터"),
+                   ("mL", "밀리리터"), ("m²", "제곱미터"), ("㎡", "제곱미터"), ("°C", "도"), ("℃", "도"), ("g", "그램"),
+                   ("m", "미터"), ("L", "리터"), ("l", "리터")):
+        t=re.sub(r"(\d)\s*"+re.escape(u_)+r"(?![A-Za-z²])", lambda m, k_=k_: m.group(1)+" "+k_, t)
+    t=re.sub(r"(?<![\d.])(\d+)\s*(세|살)(?!기|대|계|금|상|무|련|탁|트|일|월|븐|미|제|종|포|력|로|입)", lambda m:sup_ko_native(m[1])+" 살", t)
+    t=re.sub(r"(?<![\d.])(\d+)\s*(개(?!월)|명|시간|번째|장|대|마리|권|잔|군데|자리|가지|통)", lambda m:sup_ko_native(m[1])+" "+m[2], t)
     t=re.sub(r"(\d+)\s*(일|분|초|월|년|번|층|호|단계|주|kg|g)", lambda m:sup_ko_sino(m[1])+" "+m[2], t)
     t=re.sub(r"(\d+)\.(\d+)", lambda m:sup_ko_sino(m[1])+" 점 "+sup_ko_digits(m[2]), t)
     t=re.sub(r"\d[\d,]*", lambda m:sup_ko_sino(m[0].replace(",","")), t)
@@ -7165,9 +7220,65 @@ def sup_josa_after(word, tail):
              ("과", "와", not jong), ("이에요", "예요", not jong), ("이라", "라", not jong))
     for a_, b_, use_b in pairs:
         for x_ in (a_, b_):
-            if tail.startswith(x_) and not (x_ == "이" and tail.startswith("이에요")):
-                return (b_ if use_b else a_) + tail[len(x_):]
+            if not tail.startswith(x_):
+                continue
+            nxt = tail[len(x_):len(x_) + 1]
+            if x_ in ("으로", "로", "이에요", "예요", "이라", "라") or not ("가" <= nxt <= "힣"):
+                return (b_ if use_b else a_) + tail[len(x_):]   # '이고·이며·이다'처럼 뒤에 글자가 붙은 '이'는 그대로
     return tail
+
+
+def nat_sid(conf):
+    """자연스러운 목소리 번호 (0~9 · 목소리 1~10번)"""
+    try:
+        return min(9, max(0, int(conf.get("nat_sid", 0))))
+    except (TypeError, ValueError):
+        return 0
+
+
+BOOK_EN_RUN = re.compile(r"[A-Za-z][A-Za-z'’.\-&]*(?:[ \t,;:]+[A-Za-z][A-Za-z'’.\-&]*)*[.!?]?")
+
+
+def book_lang_segs(t):
+    """'마케팅에서 Net Promoter Score를 쓴다' → [('ko','마케팅에서'), ('en','Net Promoter Score'), ('ko','를 쓴다')]
+    영어 두 글자 이하(약어 조각)는 한국어 쪽에 둠"""
+    out, st = [], 0
+    for m in BOOK_EN_RUN.finditer(t):
+        w = m.group(0).strip(" -,;:")
+        if len(re.sub(r"[^A-Za-z]", "", w)) < 3:
+            continue
+        if m.start() > st and t[st:m.start()].strip():
+            out.append(("ko", t[st:m.start()].strip()))
+        out.append(("en", w))
+        st = m.end()
+    if t[st:].strip():
+        out.append(("ko", t[st:].strip()))
+    merged = []
+    for lang, x in out:                                       # 한국어 조각이 조사 하나뿐이면 앞 영어에 붙이지 않고 그대로
+        if merged and merged[-1][0] == lang:
+            merged[-1] = (lang, merged[-1][1] + " " + x)
+        else:
+            merged.append((lang, x))
+    return merged or [("ko", t)]
+
+
+def book_speakable(text, pron=None):
+    """책 읽기용으로 다듬기: 각주 번호·괄호 속 한자·동그라미 숫자·링크는 빼고, 영어 약어는 한글로 (NPS → 엔피에스).
+    영어 낱말은 남겨 둠 (영어로 읽음)"""
+    t = str(text or "")
+    for a, b in (pron or {}).items():                         # 내 발음 사전 (먼저)
+        if a:
+            t = re.sub((r"(?<![A-Za-z])" + re.escape(a) + r"(?![A-Za-z])") if re.match(r"[A-Za-z]", a) else re.escape(a), b, t)
+    t = re.sub(r"https?://\S+|www\.\S+", "링크", t)
+    t = re.sub(r"\[\s*\d{1,3}(?:\s*[,-]\s*\d{1,3})*\s*\]|[¹²³⁴⁵⁶⁷⁸⁹⁰]+|\(\s*\d{1,3}\s*\)(?=[\s.,]|$)", "", t)   # 각주
+    t = re.sub(r"\s*[(（][\u3400-\u9fff\uf900-\ufaff·, ]+[)）]", "", t)          # 괄호 속 한자
+    t = re.sub(r"[\u3400-\u9fff]{1,8}", "", t) if re.search(r"[가-힣]", t) else t
+    t = re.sub(r"[①-⑳]", lambda m: str(ord(m.group(0)) - 0x245F) + "번, ", t)
+    t = re.sub(r"[(（)）\[\]{}]", " ", t)                     # 괄호는 소리 없이
+    t = re.sub(r"[•▪■□◆◇▶▷►●○※†‡§¶]+", " ", t).replace("—", ", ").replace("―", ", ").replace("…", ", ")
+    t = re.sub(r"(?<![A-Za-z])([A-Z]{1,5})(?![A-Za-z])", lambda m: "".join(SUP_ABC_KO[c] for c in m.group(1)), t)
+    t = sup_keys_ko(t) if re.search(r"(Ctrl|Alt|Shift)\s*\+", t) else t
+    return re.sub(r"\s+", " ", t).strip()
 
 
 def sup_ko_plain(t):
@@ -7187,6 +7298,7 @@ SUP_NAT = {
               "unicode_indexer.bin": 262144, "voice.bin": 517168},
 }
 SUP_TTS_MULTS = (1.0, 1.1, 1.2, 1.3, 1.4, 1.5)
+SUP_NAT_PACE = 0.19        # 0.85 빠르기에서 긴 문장 한 글자에 걸리는 시간(초) — 짧은 조각도 이 빠르기에 맞춤
 
 
 def sup_tts_mult(conf):
@@ -9102,7 +9214,7 @@ class SupportMixin:
             s[-1 - n] *= g
         return s
 
-    def _nat_render(self, sentences, rate="slow", mult=None):
+    def _nat_render(self, sentences, rate="slow", mult=None, en=False, sid=None):
         """문장들 → (소리 [float], 표본수). 번호는 또박또박 따로, 짧은 조각은 조금 늦게 (혼자 만들면 빨라져서)"""
         eng = self._nat_engine()
         if eng is None:
@@ -9114,19 +9226,40 @@ class SupportMixin:
         base = 0.85 * mult                                   # 지금 빠르기(0.85)를 1배로
         dig = SUP_NAT_DIGIT * (1 + (mult - 1) * 0.5)         # 번호는 반만 빨라지게 (뭉개지지 않게)
         gap = {k: v / mult for k, v in SUP_NAT_GAP.items()}
+        if sid is None:
+            sid = nat_sid(self.conf)
 
-        def gen1(t, sp):
+        def gen1(t, sp, lang="ko"):
             g = sh.GenerationConfig()
-            g.sid, g.speed, g.extra = 0, sp, {"lang": "ko"}
+            g.sid, g.speed, g.extra = sid, sp, {"lang": lang}
             a = eng.generate(t, g)
             return list(a.samples), a.sample_rate
 
-        def gen(t, sp):
+        def norm(smp):
+            """조각마다 소리 크기 고르게 (말소리 평균을 맞추고, 너무 큰 곳은 눌러 줌)"""
+            v = [x * x for x in smp if abs(x) > 0.01]
+            if len(v) < 200:
+                return smp
+            rms = (sum(v) / len(v)) ** 0.5
+            g_ = min(2.5, max(0.6, 0.1 / max(1e-4, rms)))
+            pk = max(abs(x) for x in smp) * g_
+            if pk > 0.97:
+                g_ *= 0.97 / pk
+            return [x * g_ for x in smp] if abs(g_ - 1) > 0.03 else smp
+
+        def gen(t, sp, pace=True):
             """가끔 문장 끝 말을 통째로 빼먹음(한 번씩 1초쯤 짧게 나옴) → 긴 조각은 두 번 만들어 비교.
             비슷하면 긴 쪽, 많이 다르면 한 번 더 만들어 가운데 길이를 고름"""
             n = len(re.sub(r"[\s,.!?]", "", t))
             a = gen1(t, sp)
             if n < 14:
+                # 짧은 조각은 혼자 만들면 빨라짐('십구 세기 이야기도 나온다'가 긴 문장보다 30% 빠름)
+                # → 긴 문장 빠르기(0.85에서 한 글자 0.19초)에 맞춰 한 번 다시 만듦
+                if n >= 4 and pace:
+                    want = SUP_NAT_PACE * 0.85 / sp
+                    got = len(self._nat_trim(a[0], a[1], keep=0.0)) / a[1] / n
+                    if got < want * 0.88:
+                        a = gen1(t, max(sp * 0.68, sp * got / want))
                 return a
             dur = lambda x: len(self._nat_trim(x[0], x[1], keep=0.0)) / x[1]
             b = gen1(t, sp)
@@ -9136,9 +9269,6 @@ class SupportMixin:
             c = gen1(t, sp)
             return sorted((a, b, c), key=dur)[1]
 
-        def short(t):
-            n = len(t.replace(" ", ""))
-            return base * (0.85 if n <= 8 else (0.92 if n <= 14 else 1.0))
         out, sr = [], 44100
         for k, sent in enumerate(sentences):
             ps = re.split(r"(⟦[^⟧]*⟧)", sent)
@@ -9161,15 +9291,22 @@ class SupportMixin:
                         tail = sup_josa_after(num, tail)          # '팔으로' → '팔로', '삼를' → '삼을'
                     if out:
                         out += [0.0] * int(sr * gap["pre"])
-                    smp, sr = gen(num + tail, dig)
-                    out += self._nat_trim(smp, sr, keep=0.06)
+                    smp, sr = gen(num + tail, dig, pace=False)
+                    out += norm(self._nat_trim(smp, sr, keep=0.06))
                     if i_ + 1 < len(ps) and ps[i_ + 1].strip():
                         out += [0.0] * int(sr * gap["post"])
                 else:
                     parts = sup_split_long(p.strip())          # 긴 문장은 '~아니라,' 같은 곳에서 나눠 읽기 (더듬기 줄임)
                     for j, q in enumerate(parts):
-                        smp, sr = gen(q, short(q))
-                        out += self._nat_trim(smp, sr, keep=0.08)
+                        segs = book_lang_segs(q) if en else [("ko", q)]
+                        for si, (lang, qq) in enumerate(segs):   # 책: 영어 낱말은 영어 목소리 규칙으로
+                            if lang == "en":
+                                smp, sr = gen1(qq, base, "en")
+                            else:
+                                smp, sr = gen(qq, base)
+                            out += norm(self._nat_trim(smp, sr, keep=0.06 if len(segs) > 1 else 0.08))
+                            if si < len(segs) - 1:
+                                out += [0.0] * int(sr * 0.05)
                         if j < len(parts) - 1:
                             out += [0.0] * int(sr * gap["clause"])
             if k < len(sentences) - 1:
@@ -9360,7 +9497,7 @@ class SupportMixin:
         fr.pack(fill="both", expand=True)
         tk.Label(fr, text="🔈 더 자연스러운 목소리로 읽어 드릴까요?", font=F(11, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
         tk.Label(fr, text="처음 한 번 약 129MB를 받으면, 인터넷 없이 PC 안에서 자연스러운 목소리로 읽어요. "
-                          "안 받으면 지금처럼 Windows 목소리로 읽어요. (나중에 서포트 모드 → 목소리에서도 받을 수 있어요)",
+                          "안 받으면 지금처럼 Windows 목소리로 읽어요. (나중에 우클릭 → ⚙ 설정 → 목소리·읽기에서도 받을 수 있어요)",
                  font=F(9), fg="#3c4043", bg="#ffffff", anchor="w", justify="left", wraplength=400).pack(fill="x", pady=(4, 8))
         row = tk.Frame(fr, bg="#ffffff")
         row.pack(fill="x")
@@ -10469,7 +10606,7 @@ class SupportMixin:
         self.show_notice_card("📝 번역 저장(학습)하는 법", (
             "스누피는 내가 저장한 번역을 문장 통째로 기억해요. 단어를 쪼개 배우지 않아서, 번역하며 어순이 바뀌어도 괜찮아요.\n\n"
             "【하는 법】\n"
-            "1. 우클릭 → 서포트 모드 → 📋 번역 저장하기 (또는 말풍선의 [복사로 저장])\n"
+            "1. 우클릭 → ⚙ 설정 → 서포트 모드 → 📋 번역 저장하기 (또는 말풍선의 [복사로 저장])\n"
             "2. 외국어 문장을 드래그 → Ctrl+C  (\"원문을 받았어요\")\n"
             "3. 파파고·구글 번역·브라우저 번역에 붙여 넣기 → 나온 한국어를 Ctrl+C\n"
             "4. 원문과 번역이 맞는지 보고 [저장]\n\n"
@@ -10480,7 +10617,7 @@ class SupportMixin:
             "· 버튼·메뉴 같은 짧은 말은 사전이 이미 알아요. 긴 안내문·경고문을 저장하면 효과가 커요.\n"
             "· 이름·주소·전화번호·메일이 든 문장은 저장하지 않아요 (자동으로 막아요).\n\n"
             "【잘못 저장했을 때】\n"
-            "· 말풍선의 [🗑 잘못됐어요] 또는 우클릭 → 서포트 모드 → 저장한 번역 보기에서 하나씩 지워요.\n\n"
+            "· 말풍선의 [🗑 잘못됐어요] 또는 우클릭 → ⚙ 설정 → 서포트 모드 → 저장한 번역 보기에서 하나씩 지워요.\n\n"
             "【안심】\n"
             "· 저장한 번역은 내 PC에만 있어요. 사전 뜻을 바꾸지 않고, 말풍선에 '내가 저장한 번역'이라고 따로 표시돼요.\n"
             "· 평소에는 복사한 내용을 보지 않아요. '번역 저장하기'를 켠 2분 동안만 봐요."))
@@ -10547,11 +10684,6 @@ class SupportMixin:
         on = self._sup_on()
         self.sup_on_var = tk.BooleanVar(value=on)
         sub.add_checkbutton(label="서포트 모드 켜기", variable=self.sup_on_var, command=self.toggle_support)
-        hk = "" if getattr(self, "_sup_hk_ok", True) else "  · 단축키는 다른 프로그램이 쓰는 중"
-        sub.add_command(label=f"🙋 지금 화면 도와줘   (Ctrl+Shift+H){hk}", command=lambda: self.support_help_now(""))
-        sub.add_command(label="🔎 화면에서 말 찾기 (AI 없이)...", command=self.support_search_dialog)
-        if getattr(self, "_sup_marks", None):
-            sub.add_command(label="표시 지우기", command=self._sup_clear_marks)
         sub.add_separator()
         sub.add_command(label="서포트 모드로 할 수 있는 일 · AI 추천...", command=self.open_support_intro)
         ch = self._sup_ai_choice()
@@ -10592,15 +10724,23 @@ class SupportMixin:
         lim = self._sup_limit()
         sub.add_command(label=f"💰 유료 AI 월 한도: {'제한 없음' if lim == 0 else f'{lim:,}원'} "
                               f"(이번 달 약 {round(self._sup_month_spent()):,}원) ▸ 바꾸기...", command=self.set_support_limit)
-        sub.add_command(label="안내 카드 자리 처음처럼 (마지막 닫은 자리 잊기)", command=self.reset_card_pos)
         sub.add_command(label="📋 번역 저장하기 (원문 복사 → 번역 복사)", command=self.start_trans_learn)
         sub.add_command(label=f"📝 저장한 번역 보기·지우기 ({len(self._sup_trans_db())}개)", command=self.open_trans_list)
         sub.add_command(label="번역 저장(학습)하는 법", command=self.show_trans_learn_help)
         sub.add_separator()
         for key, label, default in (("support_confirm", "화면 보내기 전에 매번 물어보기", True),
-                                    ("support_tags", "자세히 보기에서 화면에 뜻 쪽지 모두 붙이기", False),
-                                    ("support_big", "큰 글씨로 안내", False),
-                                    ("support_tts", "안내를 소리로 읽어 주기", False)):
+                                    ("support_tags", "자세히 보기에서 화면에 뜻 쪽지 모두 붙이기", False)):
+            v = tk.BooleanVar(value=self.conf.get(key, default))
+            setattr(self, f"_{key}_var", v)
+            sub.add_checkbutton(label=label, variable=v,
+                                command=lambda k=key, vv=v: (self.conf.__setitem__(k, bool(vv.get())), save_conf(self.conf)))
+        m.add_cascade(label="🙋 서포트 모드 (화면 도우미)" + (" · 켜짐" if on else " · 꺼짐"), menu=sub)
+
+    def _voice_menu(self, m):
+        """⚙ 설정 → 🔈 목소리·읽기 (서포트 안내·책 읽기가 같이 씀)"""
+        sub = tk.Menu(m, tearoff=0)
+        for key, label, default in (("support_tts", "안내를 소리로 읽어 주기", False),
+                                    ("support_big", "큰 글씨로 안내", False)):
             v = tk.BooleanVar(value=self.conf.get(key, default))
             setattr(self, f"_{key}_var", v)
             sub.add_checkbutton(label=label, variable=v,
@@ -10631,6 +10771,10 @@ class SupportMixin:
         vo_m.add_radiobutton(label="Windows 목소리 (Heami)", value="windows", variable=self._voice_var,
                              command=lambda: pick("windows"))
         vo_m.add_separator()
+        self._sid_var = tk.IntVar(value=nat_sid(self.conf))
+        for v, lab in BOOK_VOICES:
+            vo_m.add_radiobutton(label="    " + lab, value=v, variable=self._sid_var, command=lambda vv=v: self._bk_set_voice(vv))
+        vo_m.add_separator()
         if ready:
             vo_m.add_command(label="자연스러운 목소리 지우기 (약 145MB 비우기)", command=self.delete_nat_voice)
         else:
@@ -10638,8 +10782,8 @@ class SupportMixin:
         vo_m.add_command(label="🔊 들어 보기", command=self._sup_tts_sample)
         sub.add_cascade(label="🔈 목소리 (지금: " + ("자연스러운 목소리" if self._tts_voice() == "natural" and ready
                                                  else "Windows") + ")", menu=vo_m)
-        m.add_cascade(label="🙋 서포트 모드 (화면 도우미)" + (" · 켜짐" if on else ""), menu=sub)
-        m.add_separator()
+        m.add_cascade(label="🔈 목소리·읽기 (" + ("자연스러운 목소리" if self._tts_voice() == "natural" and ready
+                                              else "Windows 목소리") + f" · {sup_tts_mult(self.conf):.1f}배)", menu=sub)
 
     def _sup_route(self, prompt):
         """물어보기 창의 '도와줘'·'○○ 어디 있어?' → 서포트 모드. 처리했으면 True"""
@@ -11197,7 +11341,7 @@ class PcHelperMixin:
             ok.append(name)
         self.conf["pc_remote_ok"] = ok
         save_conf(self.conf)
-        self.say_text("알겠어요. 이 프로그램은 다음부터 알리지 않을게요. (서포트 모드 메뉴에서 되돌릴 수 있어요)")
+        self.say_text("알겠어요. 이 프로그램은 다음부터 알리지 않을게요. (우클릭 → ⚙ 설정 → 안전 지킴이에서 되돌릴 수 있어요)")
 
     def _pc_dl_dir(self):
         return os.path.join(os.path.expanduser("~"), "Downloads")
@@ -11527,7 +11671,7 @@ class PcHelperMixin:
             draw()
         cv.bind("<Enter>", lambda e: hot(True))
         cv.bind("<Leave>", lambda e: hot(False))
-        cv.bind("<ButtonRelease-1>", lambda e: self.support_help_now(""))
+        cv.bind("<ButtonRelease-1>", lambda e: self._pc_support_menu(t))
         btn = cv
         t.update_idletasks()
         saved = self.card_pos_get("pc_help_button", t.winfo_reqwidth(), t.winfo_reqheight())
@@ -11538,6 +11682,72 @@ class PcHelperMixin:
         btn.bind("<B3-Motion>", lambda e: drag.get("d") and t.geometry(f"+{e.x_root - drag['d'][0]}+{e.y_root - drag['d'][1]}"))
         btn.bind("<ButtonRelease-3>", lambda e: self.card_pos_save("pc_help_button", t.winfo_x(), t.winfo_y()))
         self._pc_hbtn = t
+
+    def _pc_support_menu(self, anchor):
+        """서포트 버튼을 누르면: 지금 도움이 필요할 때 쓰는 빠른 메뉴 (설정은 우클릭 → ⚙ 설정)"""
+        F = self._sup_font
+        m = tk.Menu(self.root, tearoff=0, font=F(11))
+        on = self._sup_on()
+        m.add_command(label="🙋 지금 화면 도와줘   " + ("· 뜻 보기 · 누를 곳 짚기" if on else "· 서포트 모드를 켜고 시작"),
+                      command=lambda: self.support_help_now(""))
+        m.add_command(label="🔎 화면에서 말 찾기…   · 쿠폰, 환불, 배송", command=self._pc_menu_find)
+        m.add_separator()
+        b = getattr(self, "_book", None)
+        if b:
+            m.add_command(label=f"📖 읽는 중인 책 보기   · {b['name'][:18]} {b.get('page', 0) + 1}쪽", command=self._book_view)
+            if b.get("state") == "play":
+                m.add_command(label="⏸ 책 읽기 멈춤", command=self.book_pause)
+        else:
+            m.add_command(label="📖 책 읽기…   · PDF·TXT·EPUB · 보면서 듣기", command=self.book_open)
+            m.add_command(label="📚 내 서재   · 읽던 책들", command=self.book_library)
+            last = self.book_last()
+            if last:
+                m.add_command(label=f"🔖 이어 읽기: {last['name'][:18]}   · {last['page'] + 1}쪽부터",
+                              command=lambda p=last["path"]: self.book_open(p))
+        pcm = tk.Menu(m, tearoff=0, font=F(11))
+        for cat in PC_TASK_CATS:
+            cm = tk.Menu(pcm, tearoff=0, font=F(11))
+            for k, (lab, c, _st) in PC_TASKS.items():
+                if c == cat:
+                    cm.add_command(label=lab, command=lambda kk=k: self.pc_guide(kk))
+            pcm.add_cascade(label=cat, menu=cm)
+        m.add_cascade(label="🖥 PC 사용법 따라 하기   · 파일 · 카톡 · 인쇄 · 인터넷", menu=pcm)
+        m.add_command(label="🛡 안전 검사   · 원격 프로그램 · 자동 실행 · PC 보호", command=self.pc_safety_check_now)
+        m.add_separator()
+        m.add_command(label="💬 스누피에게 물어보기   · 대화 · PC 도움 · 쇼핑 도움", command=self.ask_ai)
+        m.add_command(label=("서포트 모드 끄기" if on else "서포트 모드 켜기"), command=self.toggle_support)
+        m.add_command(label="이 버튼 숨기기   · 우클릭 → ⚙ 설정 → PC가 서툰 분 도와주기에서 다시 켜기",
+                      command=lambda: (self.conf.__setitem__("pc_help_button", False), save_conf(self.conf),
+                                       self._pc_help_button_hide()))
+        try:
+            x, y = anchor.winfo_rootx(), anchor.winfo_rooty()
+            m.update_idletasks()
+            h = m.winfo_reqheight()
+            m.tk_popup(x, y - h - 4 if y - h - 4 > self.T else y + anchor.winfo_height())
+        finally:
+            m.grab_release()
+
+    def _pc_menu_find(self):
+        w = self._ask_text("화면에서 말 찾기", "화면에서 찾을 말을 적어 주세요 (예: 쿠폰, 환불, 배송)")
+        if w and w.strip():
+            self.support_help_now("", query=w.strip())
+
+    def pc_safety_check_now(self):
+        """지금 바로 안전 검사: 원격 조종 프로그램 · 수상한 자동 실행 · Windows 보호. 아무것도 없으면 '괜찮아요'"""
+        self.say_text("안전 검사를 하고 있어요. 잠깐만요...")
+        shown = self.__dict__.setdefault("_pc_alerted", {})
+        before = dict(shown)
+
+        def work():
+            for fn in (self._pc_scan_remote, self._pc_scan_autoruns, self._pc_check_defender):
+                try:
+                    fn()
+                except Exception as e:
+                    self._log_error(e)
+            new = [k for k, v in shown.items() if before.get(k) != v]
+            if not new:
+                self.q.put(lambda: self.say_text("검사 끝! 원격 조종 프로그램이나 수상한 자동 실행은 안 보여요."))
+        threading.Thread(target=work, daemon=True).start()
 
     def _pc_help_button_hide(self):
         b = getattr(self, "_pc_hbtn", None)
@@ -11802,7 +12012,8 @@ class PcHelperMixin:
             self.root.after(120, self._pc_follow_tick)
 
     # ---------- 메뉴 ----------
-    def _pc_menu(self, m):
+    def _pc_task_menu(self, m):
+        """'🖥 PC 사용법 따라 하기' (파일·보기·인터넷·카톡…)"""
         sub = tk.Menu(m, tearoff=0)
         for cat in PC_TASK_CATS:
             cm = tk.Menu(sub, tearoff=0)
@@ -11811,28 +12022,34 @@ class PcHelperMixin:
                     n = (self.conf.get("pc_task_done") or {}).get(k, 0)
                     cm.add_command(label=lab + (f"  ✔{n}" if n else ""), command=lambda kk=k: self.pc_guide(kk))
             sub.add_cascade(label=cat, menu=cm)
-        sub.add_separator()
+        m.add_cascade(label="🖥 PC 사용법 따라 하기", menu=sub)
+
+    def _pc_menu(self, m):
+        """⚙ 설정 안: PC가 서툰 분 도와주기 · 안전 지킴이"""
+        sub = tk.Menu(m, tearoff=0)
         self._pc_nov_var = tk.BooleanVar(value=self._pc_novice())
         sub.add_checkbutton(label="PC가 아직 서툴러요 (늘 옆에서 도와주기)", variable=self._pc_nov_var,
                             command=lambda: (self.conf.__setitem__("pc_helper", bool(self._pc_nov_var.get())),
                                              self.conf.__setitem__("pc_asked", True), save_conf(self.conf)))
         self._pc_hb_var = tk.BooleanVar(value=self.conf.get("pc_help_button", True))
-        sub.add_checkbutton(label="큰 '도와줘' 버튼 보이기 (오른쪽 버튼으로 끌어 옮기기)", variable=self._pc_hb_var,
+        sub.add_checkbutton(label="'서포트' 버튼 보이기 (누르면 메뉴 · 오른쪽 버튼으로 끌어 옮기기)", variable=self._pc_hb_var,
                             command=lambda: (self.conf.__setitem__("pc_help_button", bool(self._pc_hb_var.get())),
                                              save_conf(self.conf)))
         sub.add_command(label="처음처럼 다시 천천히 알려 주기", command=self.pc_reset_level)
-        sub.add_separator()
+        m.add_cascade(label="🖥 PC가 서툰 분 도와주기" + (" · 늘 도와줌" if self._pc_novice() else ""), menu=sub)
+        sf = tk.Menu(m, tearoff=0)
         self._pc_safe_var = tk.BooleanVar(value=self.conf.get("pc_safety", True))
-        sub.add_checkbutton(label="🛡 안전 지킴이 (원격 프로그램·가짜 경고·가짜 사이트·받은 파일)", variable=self._pc_safe_var,
-                            command=lambda: (self.conf.__setitem__("pc_safety", bool(self._pc_safe_var.get())),
-                                             save_conf(self.conf)))
+        sf.add_checkbutton(label="안전 지킴이 켜기 (원격 프로그램·가짜 경고·가짜 사이트·받은 파일)", variable=self._pc_safe_var,
+                           command=lambda: (self.conf.__setitem__("pc_safety", bool(self._pc_safe_var.get())),
+                                            save_conf(self.conf)))
+        sf.add_command(label="지금 안전 검사", command=self.pc_safety_check_now)
+        sf.add_command(label="PC 보호 기능 지금 확인", command=lambda: (self.say_text("확인하고 있어요..."),
+                                                                  self._pc_bg("def", self._pc_check_defender)))
         if self.conf.get("pc_remote_ok"):
-            sub.add_command(label="원격 프로그램 '아는 사람' 목록 지우기",
-                            command=lambda: (self.conf.__setitem__("pc_remote_ok", []), save_conf(self.conf),
-                                             self.say_text("다시 알려 드릴게요.")))
-        sub.add_command(label="PC 보호 기능 지금 확인", command=lambda: (self.say_text("확인하고 있어요..."),
-                                                                   self._pc_bg("def", self._pc_check_defender)))
-        m.add_cascade(label="🖥 PC 사용 도우미" + (" · 늘 도와줌" if self._pc_novice() else ""), menu=sub)
+            sf.add_command(label="원격 프로그램 '아는 사람' 목록 지우기",
+                           command=lambda: (self.conf.__setitem__("pc_remote_ok", []), save_conf(self.conf),
+                                            self.say_text("다시 알려 드릴게요.")))
+        m.add_cascade(label="🛡 안전 지킴이" + (" · 켜짐" if self.conf.get("pc_safety", True) else " · 꺼짐"), menu=sf)
 
 
 # 물어보기 창의 말 → PC 일 (모든 조각이 맞아야 함)
@@ -12021,21 +12238,218 @@ def book_sents(para):
     return [para[a:b] for a, b in book_sent_spans(para)]
 
 
+BOOK_CHAPTER = re.compile(r"^\s*(?:제\s*\d+\s*[장부편화권막절]|\d{1,3}\s*[장화]|[0-9]{1,3}\.\s+\S|chapter\s+\d+|part\s+\d+|"
+                          r"프롤로그|에필로그|들어가며|들어가는 말|머리말|맺음말|나가며|序章|終章|第.{1,4}[章話])", re.I)
+BOOK_FLOW_PAGE = 1200          # TXT·EPUB 한 쪽 글자 수 (글씨 크기를 바꿔도 쪽 번호가 안 흔들리게 글자 수로 나눔)
+
+
+def book_decode(data):
+    """TXT 글자 인코딩 알아맞히기: BOM → UTF-8 → UTF-16 → CP949(EUC-KR) → (마지막) latin-1"""
+    if data.startswith(b"\xef\xbb\xbf"):
+        return data[3:].decode("utf-8", "replace"), "UTF-8"
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return data.decode("utf-16", "replace"), "UTF-16"
+    for enc, name in (("utf-8", "UTF-8"), ("cp949", "CP949(EUC-KR)")):
+        try:
+            return data.decode(enc), name
+        except UnicodeDecodeError:
+            pass
+    if data[:2000].count(b"\x00") > 200:
+        try:
+            return data.decode("utf-16-le"), "UTF-16"
+        except UnicodeDecodeError:
+            pass
+    return data.decode("cp949", "replace"), "CP949(일부 깨짐)"
+
+
+def book_txt_paras(text):
+    """TXT → 문단들. 빈 줄로 문단을 나눈 글이면 빈 줄 기준, 아니면 줄마다 문단이되
+    폭에 맞춰 강제로 줄을 바꾼 글(줄 끝이 문장 끝이 아니고 줄 길이가 거의 같음)은 이어 붙임"""
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    nonblank = [l for l in lines if l.strip()]
+    if not nonblank:
+        return []
+    blanks = sum(1 for l in lines if not l.strip())
+    lens = sorted(len(l.rstrip()) for l in nonblank)
+    p90 = lens[int(len(lens) * 0.9)] if lens else 0
+    paras, cur = [], []
+
+    def flush():
+        if cur:
+            s = re.sub(r"\s+", " ", " ".join(cur)).strip()
+            if s:
+                paras.append(s)
+            cur.clear()
+    by_blank = blanks >= max(3, len(nonblank) * 0.04)      # 빈 줄로 문단을 나눈 글 (빈 줄이 조금이라도 꾸준히 있으면)
+    ind = sum(1 for l in nonblank if l[:1] in (" ", "\t", "\u3000"))
+    by_indent = not by_blank and ind >= 3 and 0.04 <= ind / len(nonblank) <= 0.7   # 들여쓰기로 문단을 시작하는 글
+    for i, l in enumerate(lines):
+        s = l.strip()
+        if not s:
+            flush()
+            continue
+        if len(s) <= 40 and BOOK_CHAPTER.match(s):        # 장 제목은 따로 한 문단
+            flush()
+            cur.append(s)
+            flush()
+            continue
+        if by_blank or by_indent:
+            if by_indent and l[:1] in (" ", "\t", "\u3000"):
+                flush()
+            cur.append(s)
+            continue
+        cur.append(s)
+        hard_wrapped = len(l.rstrip()) >= p90 * 0.85 and p90 >= 30 and not BOOK_SENT_END.search(s[-3:] + " ")
+        nxt = lines[i + 1] if i + 1 < len(lines) else ""
+        if not hard_wrapped or not nxt.strip() or nxt[:1] in (" ", "\t", "　") or BOOK_CHAPTER.match(nxt):
+            flush()
+    flush()
+    return paras
+
+
+def book_html_paras(markup):
+    """EPUB 한 장(XHTML) → [(문단, 제목인가)]  — 글만 꺼냄 (그림·스크립트는 건너뜀)"""
+    from html.parser import HTMLParser
+    BLOCK = {"p", "div", "li", "blockquote", "section", "article", "tr", "dd", "dt", "figcaption", "pre"}
+    HEAD = {"h1", "h2", "h3", "h4", "h5", "h6"}
+    out, buf, st = [], [], {"skip": 0, "head": 0}
+
+    def flush(is_head=False):
+        s = re.sub(r"\s+", " ", "".join(buf)).strip()
+        buf.clear()
+        if s:
+            out.append((s, is_head))
+
+    class P(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            if tag in ("script", "style", "head", "svg", "math"):
+                st["skip"] += 1
+            elif tag in HEAD:
+                flush()
+                st["head"] += 1
+            elif tag in BLOCK:
+                flush(st["head"] > 0)
+            elif tag == "br":
+                buf.append(" ")
+
+        def handle_endtag(self, tag):
+            if tag in ("script", "style", "head", "svg", "math"):
+                st["skip"] = max(0, st["skip"] - 1)
+            elif tag in HEAD:
+                flush(True)
+                st["head"] = max(0, st["head"] - 1)
+            elif tag in BLOCK:
+                flush(st["head"] > 0)
+
+        def handle_data(self, data):
+            if not st["skip"]:
+                buf.append(data)
+    try:
+        P(convert_charrefs=True).feed(markup)
+    except Exception:
+        pass
+    flush()
+    return out
+
+
+def book_epub(path):
+    """EPUB(DRM 없는 것) → (문단 목록, 목차 [(제목, 문단 번호)], 책 제목). DRM이 걸렸으면 ValueError('drm')"""
+    import zipfile
+    import posixpath
+    import xml.etree.ElementTree as ET
+    z = zipfile.ZipFile(path)
+    names = set(z.namelist())
+    if "META-INF/encryption.xml" in names:
+        enc = z.read("META-INF/encryption.xml").decode("utf-8", "replace")
+        algs = re.findall(r'Algorithm="([^"]+)"', enc)
+        if any("font" not in a.lower() and "obfuscation" not in a.lower() for a in algs):
+            raise ValueError("drm")
+    cont = ET.fromstring(z.read("META-INF/container.xml"))
+    opf_path = next(e.get("full-path") for e in cont.iter() if e.tag.endswith("rootfile"))
+    base = posixpath.dirname(opf_path)
+    opf = ET.fromstring(z.read(opf_path))
+    title = next((e.text for e in opf.iter() if e.tag.endswith("}title") and e.text), "")
+    items = {e.get("id"): e for e in opf.iter() if e.tag.endswith("}item")}
+    spine = [e.get("idref") for e in opf.iter() if e.tag.endswith("}itemref")]
+    paras, toc = [], []
+    for sid in spine:
+        it = items.get(sid)
+        if it is None or "html" not in (it.get("media-type") or ""):
+            continue
+        href = posixpath.normpath(posixpath.join(base, it.get("href") or ""))
+        if href not in names:
+            continue
+        raw = z.read(href)
+        try:
+            markup = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            markup = raw.decode("cp949", "replace")
+        first = True
+        for s, is_head in book_html_paras(markup):
+            if is_head and len(s) <= 60 and (first or not toc or toc[-1][1] != len(paras)):
+                toc.append((s, len(paras)))
+            paras.append(s)
+            first = False
+    return paras, toc, (title or "").strip()
+
+
+def book_flow_pages(paras, size=BOOK_FLOW_PAGE):
+    """문단들 → 쪽들 [[문단 번호…]] (문단 중간에서 자르지 않음)"""
+    pages, cur, n = [], [], 0
+    for i, p in enumerate(paras):
+        if cur and n + len(p) > size:
+            pages.append(cur)
+            cur, n = [], 0
+        cur.append(i)
+        n += len(p)
+    if cur:
+        pages.append(cur)
+    return pages
+
+
+BOOK_VOICES = ((0, "여자 목소리 ① (샘플 1번)"), (2, "여자 목소리 ② (샘플 3번)"), (4, "여자 목소리 ③ (샘플 5번)"),
+               (7, "남자 목소리 ① (샘플 8번)"), (8, "남자 목소리 ② (샘플 9번)"), (9, "남자 목소리 ③ (샘플 10번)"))
+
+
+def book_safe_name(t):
+    """파일 이름에 쓸 수 있게 (\\ / : * ? " < > | 와 끝 점·띄어쓰기 빼기)"""
+    t = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", str(t or "")).strip(" .")
+    return re.sub(r"\s+", " ", t)[:80] or "오디오북"
+
+
+def book_id3(album, title, track):
+    """MP3 앞에 붙이는 이름표(ID3v2.3): 앨범=책 제목, 제목=장 제목, 트랙 번호, 만든 이=스누피"""
+    def frame(fid, text):
+        data = b"\x01" + "\ufeff".encode("utf-16-le") + str(text).encode("utf-16-le")
+        return fid.encode() + len(data).to_bytes(4, "big") + b"\x00\x00" + data
+    body = frame("TALB", album) + frame("TIT2", title) + frame("TRCK", str(track)) + frame("TPE1", "스누피 책 읽기") + \
+        frame("TCON", "Audiobook")
+    n = len(body)
+    size = bytes([(n >> 21) & 0x7F, (n >> 14) & 0x7F, (n >> 7) & 0x7F, n & 0x7F])
+    return b"ID3\x03\x00\x00" + size + body
+
+
 class BookReaderMixin:
     # ---------- 열기 ----------
     def book_open(self, path=None):
-        try:
-            import pypdfium2  # noqa: F401
-        except Exception:
-            return self._book_msg("PDF를 여는 부품(pypdfium2)이 없어요. 새로 만든 exe에는 들어 있어요.")
         if not path:
-            path = filedialog.askopenfilename(title="읽을 PDF 고르기", filetypes=[("PDF", "*.pdf"), ("모든 파일", "*.*")])
+            path = filedialog.askopenfilename(title="읽을 책 고르기",
+                                              filetypes=[("책 (PDF·TXT·EPUB)", "*.pdf *.txt *.epub"), ("PDF", "*.pdf"),
+                                                         ("글 파일 (TXT)", "*.txt"), ("전자책 (EPUB)", "*.epub"),
+                                                         ("모든 파일", "*.*")])
         if not path:
             return
+        ext = os.path.splitext(path)[1].lower()
+        kind = "flow" if ext in (".txt", ".epub") else "pdf"
+        if kind == "pdf":
+            try:
+                import pypdfium2  # noqa: F401
+            except Exception:
+                return self._book_msg("PDF를 여는 부품(pypdfium2)이 없어요. 새로 만든 exe에는 들어 있어요.")
         self.book_close(save=True)
         self._book = {"path": path, "name": os.path.basename(path), "state": "load", "token": 0, "page": 0, "idx": 0,
                       "units": {}, "clean": {}, "raw": {}, "tp": {}, "n": 0, "msg": "책을 여는 중…", "follow": True,
-                      "view": 0, "lock": threading.RLock()}
+                      "view": 0, "lock": threading.RLock(), "kind": kind, "ext": ext, "toc": []}
         self._book_view()
         threading.Thread(target=self._book_load, args=(self._book,), daemon=True).start()
 
@@ -12047,6 +12461,8 @@ class BookReaderMixin:
         return hashlib.sha1((os.path.abspath(path).lower() + "|" + str(size)).encode("utf-8")).hexdigest()[:16]
 
     def _book_load(self, b):
+        if b.get("kind") == "flow":
+            return self._book_load_flow(b)
         try:
             import pypdfium2 as pdfium
             with b["lock"]:
@@ -12065,6 +12481,13 @@ class BookReaderMixin:
             sample = [self._book_raw(b, p) for p in range(0, n, step)][:24]
             b["hf"] = book_detect_hf(sample)
             chars = sum(len(re.sub(r"\s", "", s)) for s in sample)
+            b["cpp"] = chars / max(1, len(sample))                # 쪽당 글자 수 (남은 시간 어림용)
+            try:
+                with b["lock"]:
+                    b["toc"] = [(bm.get_title() or "", bm.get_dest().get_index()) for bm in b["pdf"].get_toc()
+                                if bm.get_dest() is not None and bm.get_dest().get_index() is not None][:300]
+            except Exception:
+                b["toc"] = []
             mark = (self.conf.get("book_marks") or {}).get(self._book_key(b["path"]))
             if n and chars < 30 * len(sample):
                 b["scan"] = True
@@ -12093,6 +12516,66 @@ class BookReaderMixin:
             b["state"] = "stop"
             b["msg"] = "이 PDF를 열지 못했어요. (암호가 걸렸거나 망가진 파일일 수 있어요)"
             self.q.put(self._book_refresh)
+
+    def _book_load_flow(self, b):
+        """TXT·EPUB: 글을 꺼내 문단으로 → 글자 수로 쪽 나누기 → 목차"""
+        try:
+            if b["ext"] == ".epub":
+                try:
+                    paras, toc, title = book_epub(b["path"])
+                except ValueError:
+                    b["state"], b["msg"] = "stop", "이 EPUB은 잠금(DRM)이 걸려 있어 열 수 없어요. 산 곳의 앱에서 읽어 주세요."
+                    self.q.put(self._book_refresh)
+                    return
+                if title:
+                    b["title"] = title
+                b["enc"] = "EPUB"
+            else:
+                with open(b["path"], "rb") as f:
+                    data = f.read()
+                text, b["enc"] = book_decode(data)
+                paras = book_txt_paras(text)
+                toc = [(p_[:40], i) for i, p_ in enumerate(paras) if len(p_) <= 40 and BOOK_CHAPTER.match(p_)][:300]
+            paras = [BOOK_NUM_JOIN.sub(r"\1", p_) for p_ in paras]
+            b["paras"] = paras
+            b["fp"] = book_flow_pages(paras)
+            b["n"] = len(b["fp"])
+            first_page = {}
+            for k, pg in enumerate(b["fp"]):
+                for i in pg:
+                    first_page[i] = k
+            b["toc"] = [(t, first_page.get(i, 0)) for t, i in toc]
+            b["cpp"] = sum(len(p_) for p_ in paras) / max(1, b["n"])
+            if not paras:
+                b["state"], b["msg"] = "stop", "이 파일에서 읽을 글을 찾지 못했어요."
+                self.q.put(self._book_refresh)
+                return
+            mark = (self.conf.get("book_marks") or {}).get(self._book_key(b["path"]))
+            if mark and 0 <= mark.get("page", 0) < b["n"]:
+                b["page"], b["idx"] = mark["page"], mark.get("idx", 0)
+                b["msg"] = f"지난번 {mark['page'] + 1}쪽에서 이어서 읽어요."
+            else:
+                b["msg"] = ""
+            if b["idx"] >= len(self._book_units(b, b["page"])):
+                b["idx"] = 0
+            b["view"] = b["page"]
+            b["state"] = "pause"
+            self.q.put(self._book_refresh)
+            if b is getattr(self, "_book", None) and self._nat_ready():
+                self.q.put(self.book_play)
+        except Exception as e:
+            self._log_error(e)
+            b["state"], b["msg"] = "stop", "이 파일을 열지 못했어요."
+            self.q.put(self._book_refresh)
+
+    def _book_flow_text(self, b, p):
+        """쪽에 보일 글과 문단 시작 자리: (글, [(문단 번호, 시작)])"""
+        parts, starts, pos = [], [], 0
+        for i in b["fp"][p]:
+            starts.append((i, pos))
+            parts.append(b["paras"][i])
+            pos += len(b["paras"][i]) + 1
+        return "\n".join(parts), starts
 
     def _book_tp(self, b, p):
         """쪽의 글자 정보(PDFium textpage) — 최근 몇 쪽만 붙잡아 둠"""
@@ -12179,6 +12662,16 @@ class BookReaderMixin:
             return b["units"][p]
         if not (0 <= p < b.get("n", 0)) or b.get("scan"):
             return []
+        if b.get("kind") == "flow":                       # TXT·EPUB: 쪽 글 안의 자리(시작·끝)로
+            text, starts = self._book_flow_text(b, p)
+            units = []
+            for k, (pi, st0) in enumerate(starts):
+                s_ = b["paras"][pi]
+                sp = book_sent_spans(s_)
+                for i, (a, z) in enumerate(sp):
+                    units.append({"t": s_[a:z], "para": k, "end": i == len(sp) - 1, "m": [], "a": st0 + a, "z": st0 + z})
+            b["units"][p] = units
+            return units
         paras, open_end, last_sp = self._book_clean(b, p)
         paras = list(paras)
         if p > 0 and paras:
@@ -12272,26 +12765,21 @@ class BookReaderMixin:
             return 1.0
 
     def _book_render(self, b, page, idx, slot):
-        """문장 하나 → wav 파일 (끝에 쉼: 문단 끝은 길게). 돌려줌: (경로, 길이초) / 읽을 게 없으면 (None, 0)"""
-        us = self._book_units(b, page)
-        if not (0 <= idx < len(us)):
-            return None, 0
-        u = us[idx]
+        """문장 하나 → wav 파일. 미리 만들어 둔 게 있으면 그걸 씀. 돌려줌: (경로, 길이초) / 읽을 게 없으면 (None, 0)"""
         mult = self._book_mult()
-        line = sup_ko_read(sup_speakable(u["t"]))
-        if not re.search(r"[가-힣A-Za-z0-9]", line):
+        key = (page, idx, mult, nat_sid(self.conf), bool(self.conf.get("book_en", True)),
+               tuple(sorted((self.conf.get("book_pron") or {}).items())))
+        pre = b.setdefault("pre", {})
+        if key in pre:
+            return pre.pop(key)
+        out, sr = self._book_line_audio(b, page, idx, mult)
+        if not out:
             return None, 0
-        with self.__dict__.setdefault("_nat_lock", threading.Lock()):
-            out, sr = self._nat_render([line], rate=None, mult=mult)
-        self._nat_touch = time.time()
-        if out is None:
-            raise RuntimeError("voice")
-        out = list(out) + [0.0] * int(sr * (0.85 if u["end"] else 0.35) / mult)
         import wave
         import array
         d = os.path.join(CONF_DIR, "support_tmp")
         os.makedirs(d, exist_ok=True)
-        path = os.path.join(d, f"book_{slot % 3}.wav")
+        path = os.path.join(d, f"book_{slot % 6}.wav")
         pcm = array.array("h", (max(-32768, min(32767, int(x * 32767))) for x in out))
         with wave.open(path, "wb") as w:
             w.setnchannels(1)
@@ -12299,6 +12787,20 @@ class BookReaderMixin:
             w.setframerate(sr)
             w.writeframes(pcm.tobytes())
         return path, len(out) / sr
+
+    def _book_prefetch(self, b, page, idx, slot):
+        """다음다음 문장도 미리 만들어 둠 (PC가 느려도 문장 사이가 안 끊기게)"""
+        mult = self._book_mult()
+        key = (page, idx, mult, nat_sid(self.conf), bool(self.conf.get("book_en", True)),
+               tuple(sorted((self.conf.get("book_pron") or {}).items())))
+        pre = b.setdefault("pre", {})
+        if key in pre:
+            return
+        r = self._book_render(b, page, idx, slot)
+        pre[key] = r
+        if len(pre) > 3:
+            for k in list(pre)[:len(pre) - 3]:
+                pre.pop(k, None)
 
     def _book_worker(self, b, token):
         """한 문장을 틀어 놓고, 그동안 다음 문장 소리를 미리 만듦 → 끊김 없이 이어 읽기"""
@@ -12320,7 +12822,14 @@ class BookReaderMixin:
                 nxt = None
                 if nxt_pos:
                     slot += 1
+                    t1 = time.time()
                     nxt = self._book_render(b, *nxt_pos, slot)
+                    took = time.time() - t1
+                    nn = self._book_next(b, *nxt_pos)
+                    speed_ = getattr(self, "_book_test_speed", 1.0)
+                    if nn and alive() and dur / speed_ - (time.time() - t0) > took * 1.2:   # 시간이 남으면 하나 더
+                        slot += 1
+                        self._book_prefetch(b, *nn, slot)
                 speed = getattr(self, "_book_test_speed", 1.0)        # 시험할 때만 빨리 감기
                 while alive() and time.time() - t0 < dur / speed:
                     time.sleep(0.05)
@@ -12349,6 +12858,7 @@ class BookReaderMixin:
         page = max(0, min(b["n"] - 1, page))
         playing = b.get("state") == "play" if play is None else play
         b["token"] += 1
+        b["pre"] = {}
         self._book_stop_sound()
         us = self._book_units(b, page)
         b["page"], b["idx"] = page, max(0, min(idx, max(0, len(us) - 1)))
@@ -12451,8 +12961,9 @@ class BookReaderMixin:
             return
         b["saved"] = time.time()
         marks = dict(self.conf.get("book_marks") or {})
-        marks[self._book_key(b["path"])] = {"page": b["page"], "idx": b["idx"], "name": b["name"][:80],
-                                            "path": b["path"], "n": b["n"], "t": int(time.time())}
+        old_ = marks.get(self._book_key(b["path"])) or {}
+        marks[self._book_key(b["path"])] = {"page": b["page"], "idx": b["idx"], "name": (b.get("title") or b["name"])[:80],
+                                            "path": b["path"], "n": b["n"], "t": int(time.time()), "bm": old_.get("bm") or []}
         if len(marks) > 30:
             for k, _ in sorted(marks.items(), key=lambda kv: kv[1].get("t", 0))[:len(marks) - 30]:
                 marks.pop(k, None)
@@ -12471,6 +12982,7 @@ class BookReaderMixin:
         b["token"] += 1
         b["state"] = "stop"
         self._book_stop_sound()
+        self._bk_media_keys(False)
         self._book = None
         w = getattr(self, "_book_win", None)
         self._book_win = None
@@ -12503,7 +13015,36 @@ class BookReaderMixin:
                 return v
         return None
 
-    # ---------- 책 보기 창 ----------
+    # ---------- 책 보기 창 (새 디자인: 위 제목줄 · 가운데 책 · 자막 줄 · 아래 한 줄 조절 막대) ----------
+    BOOK_THEMES = {
+        "dark": {"ui": "#1b1b1b", "fg": "#e3e1dc", "sub": "#9aa0a6", "stage": "#121212", "page": "#1e1e1e",
+                 "text": "#cfcac0", "hl": (110, 140, 255, 90), "line": "#8ab4f8", "chip": "#2b2b2b", "chip_on": "#394457",
+                 "btn": "#e3e1dc", "btn_fg": "#1b1b1b", "track": "#333333", "fill": "#8ab4f8", "edge": "#2e2e2e"},
+        "sepia": {"ui": "#efe4cc", "fg": "#3b2f1e", "sub": "#7a6a50", "stage": "#e3d6bb", "page": "#f6ecd6",
+                  "text": "#3b2f1e", "hl": (232, 170, 60, 115), "line": "#b26a00", "chip": "#e6d8ba", "chip_on": "#d9c49a",
+                  "btn": "#3b2f1e", "btn_fg": "#f6ecd6", "track": "#d8c9a8", "fill": "#b26a00", "edge": "#d6c7a5"},
+        "light": {"ui": "#f7f7f5", "fg": "#202124", "sub": "#5f6368", "stage": "#e9e7e2", "page": "#ffffff",
+                  "text": "#1f1f1f", "hl": (253, 214, 99, 130), "line": "#f29900", "chip": "#ececea", "chip_on": "#dbe6fb",
+                  "btn": "#202124", "btn_fg": "#ffffff", "track": "#dcdcd8", "fill": "#1a73e8", "edge": "#d6d4cf"},
+    }
+
+    def _bk_theme(self):
+        t = self.conf.get("book_theme", "dark")
+        return t if t in self.BOOK_THEMES else "dark"
+
+    def _bk_bright(self):
+        try:
+            return min(1.0, max(0.3, float((self.conf.get("book_bright") or {}).get(self._bk_theme(), 1.0))))
+        except (TypeError, ValueError, AttributeError):
+            return 1.0
+
+    @staticmethod
+    def _bk_mix(c1, c2, k):
+        """두 색 섞기 (k=0 → c1, 1 → c2)"""
+        a = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
+        b_ = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
+        return "#%02x%02x%02x" % tuple(int(a[i] + (b_[i] - a[i]) * k) for i in range(3))
+
     def _book_save_geom(self, w):
         try:
             if w.state() == "zoomed":
@@ -12514,8 +13055,23 @@ class BookReaderMixin:
         except Exception:
             pass
 
+    def _bk_dark_titlebar(self, win, on):
+        """Windows 10/11 창 제목줄도 어둡게 (안 되면 그냥 둠)"""
+        if os.name != "nt":
+            return
+        try:
+            import ctypes
+            win.update_idletasks()
+            hwnd = ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
+            v = ctypes.c_int(1 if on else 0)
+            for attr in (20, 19):
+                if ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(v), 4) == 0:
+                    break
+        except Exception:
+            pass
+
     def _book_view(self):
-        """보통 창(크기 조절·최대화 가능): 쪽 그림 + 읽는 문장 형광펜 + 아래 조절 줄"""
+        """보통 창(크기 조절·최대화): 위 제목줄 · 가운데 책 쪽(PDF) 또는 글(TXT·EPUB) · 자막 줄 · 아래 한 줄 조절 막대"""
         from PIL import ImageTk
         F = self._sup_font
         old = getattr(self, "_book_win", None)
@@ -12526,20 +13082,22 @@ class BookReaderMixin:
                 return
         except Exception:
             pass
+        b = getattr(self, "_book", None)
+        flow = bool(b and b.get("kind") == "flow")
         win = tk.Toplevel(self.root)
-        win.title("스누피 PDF 읽기")
+        win.title("스누피 책 읽기")
         try:
-            win.iconphoto(False, ImageTk.PhotoImage(make_tray_image().resize((32, 32))))
+            win._icon = ImageTk.PhotoImage(make_tray_image().resize((32, 32)))
+            win.iconphoto(False, win._icon)
         except Exception:
             pass
-        win.configure(bg="#e8eaed")
-        win.minsize(420, 360)
+        win.minsize(460, 380)
         g = self.conf.get("book_geom")
         if g and g != "zoomed" and re.match(r"^\d+x\d+[+-]-?\d+[+-]-?\d+$", g):
             win.geometry(g)
         else:
-            W = int(min(900, max(500, (self.R - self.L) * 0.5)))
-            H = int(min(1000, max(500, (self.B - self.T) * 0.85)))
+            W = int(min(920, max(520, (self.R - self.L) * 0.5)))
+            H = int(min(1000, max(520, (self.B - self.T) * 0.85)))
             win.geometry(f"{W}x{H}+{int(self.L + (self.R - self.L - W) / 2)}+{int(self.T + 20)}")
             if g == "zoomed":
                 try:
@@ -12548,72 +13106,87 @@ class BookReaderMixin:
                     pass
         self._book_win = win
         w = {}
-        top = tk.Frame(win, bg="#ffffff", padx=8, pady=4)
-        top.pack(fill="x", side="top")
-        bs = dict(font=F(10), relief="flat", padx=9, pady=2, cursor="hand2", bg="#f1f3f4", activebackground="#e8eaed")
-        tk.Button(top, text="📂 다른 책", command=self.book_open, **bs).pack(side="left")
-        w["title"] = tk.Label(top, text="📖", font=F(11, "bold"), bg="#ffffff", fg="#202124", anchor="w")
-        w["title"].pack(side="left", padx=8, fill="x", expand=True)
-        for t, cmd in (("−", lambda: self._bv_zoom(1 / 1.15)), ("+", lambda: self._bv_zoom(1.15)),
-                       ("한 쪽 다 보기", lambda: self._bv_fit("page")), ("가로 맞춤", lambda: self._bv_fit("width"))):
-            tk.Button(top, text=t, command=cmd, **bs).pack(side="right", padx=(4, 0))
-        bot = tk.Frame(win, bg="#ffffff", padx=8, pady=6)
-        bot.pack(fill="x", side="bottom")
-        w["msg"] = tk.Label(bot, text="", font=F(9), bg="#ffffff", fg="#b06000", anchor="w", justify="left")
-        w["msg"].pack(fill="x")
-        row = tk.Frame(bot, bg="#ffffff")
-        row.pack(fill="x", pady=(4, 0))
-        tk.Button(row, text="◀ 이전 문단", command=lambda: self.book_para(-1), **bs).pack(side="left")
-        w["play"] = tk.Button(row, text="▶ 읽기", command=self.book_toggle,
-                              **dict(bs, font=F(10, "bold"), bg="#1a73e8", fg="white", activebackground="#1765cc",
-                                     activeforeground="white"))
-        w["play"].pack(side="left", padx=6)
-        tk.Button(row, text="다음 문단 ▶", command=lambda: self.book_para(1), **bs).pack(side="left")
-        w["here"] = tk.Button(row, text="읽는 곳 보기", command=self._bv_follow, **bs)
-        sv = tk.StringVar(value=f"{self._book_mult():.1f}배")
-
-        def set_speed(v):
-            self.conf["book_mult"] = float(v.replace("배", ""))
-            save_conf(self.conf)
-        om = tk.OptionMenu(row, sv, *[f"{m:.1f}배" for m in SUP_TTS_MULTS], command=set_speed)
-        om.configure(font=F(10), relief="flat", bg="#f1f3f4", highlightthickness=0)
-        om.pack(side="right")
-        tk.Label(row, text="빠르기", font=F(10), bg="#ffffff").pack(side="right", padx=(10, 2))
-        row2 = tk.Frame(bot, bg="#ffffff")
-        row2.pack(fill="x", pady=(4, 0))
-        tk.Button(row2, text="◁ 앞 쪽", command=lambda: self._bv_page(-1), **bs).pack(side="left")
-        w["page"] = tk.Label(row2, text="", font=F(10), bg="#ffffff", fg="#3c4043")
-        w["page"].pack(side="left", padx=6)
-        tk.Button(row2, text="뒤 쪽 ▷", command=lambda: self._bv_page(1), **bs).pack(side="left")
-        ent = tk.Entry(row2, width=5, font=F(10), relief="solid", bd=1)
-        ent.pack(side="left", padx=(12, 2))
-
-        def go(_e=None):
-            try:
-                b = getattr(self, "_book", None)
-                p = int(re.sub(r"\D", "", ent.get())) - 1
-                if b and b.get("n"):
-                    b["view"], b["follow"] = max(0, min(b["n"] - 1, p)), False
-                    self._book_refresh()
-            except ValueError:
-                pass
-            ent.delete(0, "end")
-        ent.bind("<Return>", go)
-        tk.Button(row2, text="쪽으로 가기", command=go, **bs).pack(side="left")
-        tk.Label(row2, text="글을 누르면 거기서부터 읽어요", font=F(9), bg="#ffffff", fg="#80868b").pack(side="right")
-        mid = tk.Frame(win, bg="#e8eaed")
-        mid.pack(fill="both", expand=True)
-        cv = tk.Canvas(mid, bg="#e8eaed", highlightthickness=0, cursor="hand2")
-        vs = tk.Scrollbar(mid, orient="vertical", command=cv.yview)
-        hs = tk.Scrollbar(mid, orient="horizontal", command=cv.xview)
-        cv.configure(yscrollcommand=vs.set, xscrollcommand=hs.set)
-        vs.pack(side="right", fill="y")
-        hs.pack(side="bottom", fill="x")
-        cv.pack(side="left", fill="both", expand=True)
-        w["cv"] = cv
         win._book_w = w
-        win._bv = {"fit": self.conf.get("book_fit", "width"), "scale": float(self.conf.get("book_scale", 1.3)),
-                   "shown": None, "img": None, "job": None}
+        # 위 제목줄
+        top = tk.Frame(win, padx=12, pady=7)
+        top.pack(fill="x", side="top")
+        w["top"] = top
+        try:
+            w["dog"] = ImageTk.PhotoImage(make_tray_image().resize((26, 26)))
+            w["dogl"] = tk.Label(top, image=w["dog"])
+            w["dogl"].pack(side="left", padx=(0, 8))
+        except Exception:
+            w["dogl"] = tk.Label(top, text="📖")
+            w["dogl"].pack(side="left", padx=(0, 8))
+        tbox = tk.Frame(top)
+        tbox.pack(side="left", fill="x", expand=True)
+        w["tbox"] = tbox
+        w["title"] = tk.Label(tbox, text="", font=F(12, "bold"), anchor="w")
+        w["title"].pack(fill="x")
+        w["status"] = tk.Label(tbox, text="", font=F(9), anchor="w")
+        w["status"].pack(fill="x")
+        w["chips"] = []
+        for lab, cmd in (("서재", self.book_library), ("⋯", self._bk_more_menu), ("모드", self._bk_mode_menu),
+                         ("보기", self._bk_view_menu), ("목차", self._bk_toc_menu)):
+            c = self._bk_chip(top, lab, cmd)
+            c.pack(side="right", padx=(6, 0))
+            w["chips"].append(c)
+            w["chip_" + lab] = c
+        # 아래 조절 막대
+        bot = tk.Frame(win, padx=12, pady=8)
+        bot.pack(fill="x", side="bottom")
+        w["bot"] = bot
+        w["prev"] = self._bk_round(bot, "prev", 38, lambda: self.book_para(-1), "이전 문단 (←)")
+        w["prev"].pack(side="left")
+        w["play"] = self._bk_round(bot, "play", 50, self.book_toggle, "읽기·멈춤 (Space)")
+        w["play"].pack(side="left", padx=8)
+        w["next"] = self._bk_round(bot, "next", 38, lambda: self.book_para(1), "다음 문단 (→)")
+        w["next"].pack(side="left")
+        w["cc"] = self._bk_chip(bot, "자막", self._bk_toggle_cc)
+        w["cc"].pack(side="right", padx=(6, 0))
+        w["speed"] = self._bk_chip(bot, f"{self._book_mult():.1f}배", self._bk_speed_menu)
+        w["speed"].pack(side="right", padx=(6, 0))
+        prog = tk.Frame(bot)
+        prog.pack(side="left", fill="x", expand=True, padx=(14, 10))
+        w["prog"] = prog
+        w["track"] = tk.Canvas(prog, height=14, highlightthickness=0, bd=0, cursor="hand2")
+        w["track"].pack(fill="x")
+        w["track"].bind("<Button-1>", self._bk_track_click)
+        w["track"].bind("<B1-Motion>", self._bk_track_drag)
+        w["track"].bind("<ButtonRelease-1>", self._bk_track_release)
+        w["track"].bind("<Configure>", lambda e: self._bk_draw_track())
+        info = tk.Frame(prog)
+        info.pack(fill="x")
+        w["info"] = info
+        w["pg"] = tk.Label(info, text="", font=F(9), anchor="w")
+        w["pg"].pack(side="left")
+        w["left"] = tk.Label(info, text="", font=F(9), anchor="e")
+        w["left"].pack(side="right")
+        w["here"] = self._bk_chip(bot, "읽는 곳 보기", self._bv_follow)
+        w["big"] = self._bk_chip(bot, "크게", self._bk_mini)
+        # 자막 줄
+        w["sub"] = tk.Label(win, text="", font=F(15), wraplength=700, justify="center", padx=16, pady=10)
+        w["msg"] = tk.Label(win, text="", font=F(10), anchor="w", justify="left", padx=14, pady=4)
+        # 가운데
+        mid = tk.Frame(win)
+        mid.pack(fill="both", expand=True)
+        w["mid"] = mid
+        # 글로 보기 (TXT·EPUB, 또는 PDF를 글로)
+        tx = tk.Text(mid, wrap="word", bd=0, highlightthickness=0, cursor="hand2", padx=48, pady=28,
+                     font=self._bk_flow_font(), spacing1=4, spacing2={"tight": 2, "normal": 6, "wide": 12}.get(
+                         self.conf.get("book_spacing", "normal"), 6), spacing3=16, insertwidth=0)
+        w["tvs"] = self._bk_scroll(mid, "vertical", tx.yview)
+        tx.configure(yscrollcommand=w["tvs"].set)
+        tx.bind("<ButtonRelease-1>", self._bk_flow_click)
+        tx.bind("<Key>", lambda e: "break" if e.keysym not in ("Prior", "Next", "Up", "Down", "Home", "End") else None)
+        tx.bind("<Control-MouseWheel>", lambda e: (self._bk_font(1 if e.delta > 0 else -1), "break")[1])
+        w["tx"] = tx
+        # 쪽 그림 (PDF)
+        cv = tk.Canvas(mid, highlightthickness=0, cursor="hand2")
+        vs = self._bk_scroll(mid, "vertical", cv.yview)
+        hs = self._bk_scroll(mid, "horizontal", cv.xview)
+        cv.configure(yscrollcommand=vs.set, xscrollcommand=hs.set)
+        w["cv"], w["vs"], w["hs"] = cv, vs, hs
 
         def wheel(e):
             if e.state & 0x4:                                 # Ctrl + 휠 = 확대·축소
@@ -12625,12 +13198,379 @@ class BookReaderMixin:
         cv.bind("<Button-5>", lambda e: cv.yview_scroll(3, "units"))
         cv.bind("<ButtonRelease-1>", self._bv_click)
         cv.bind("<Configure>", lambda e: self._bv_resized())
+        w["flow"], w["mid_on"] = None, False
+        win._bv = {"fit": self.conf.get("book_fit", "width"), "scale": float(self.conf.get("book_scale", 1.3)),
+                   "shown": None, "img": None, "job": None}
         for k, f in (("<space>", lambda e: self.book_toggle()), ("<Prior>", lambda e: self._bv_page(-1)),
-                     ("<Next>", lambda e: self._bv_page(1)), ("<Escape>", lambda e: self.book_close(save=True))):
+                     ("<Next>", lambda e: self._bv_page(1)), ("<Left>", lambda e: self.book_sent(-1)),
+                     ("<Right>", lambda e: self.book_sent(1)), ("<Control-Left>", lambda e: self.book_para(-1)),
+                     ("<Control-Right>", lambda e: self.book_para(1)), ("<r>", lambda e: self.book_sent(0)),
+                     ("<R>", lambda e: self.book_sent(0)), ("<F11>", lambda e: self._bk_fullscreen()),
+                     ("<Control-f>", lambda e: self.book_search_dialog()), ("<b>", lambda e: self.book_add_mark()),
+                     ("<Escape>", lambda e: self._bk_escape())):
             win.bind(k, f)
+        win.bind("<Motion>", lambda e: self._bk_wake_bars(), add="+")
         win.protocol("WM_DELETE_WINDOW", lambda: self.book_close(save=True))
-        win.after(50, self._book_refresh)
+        self._bk_switch_view()
+        self._bk_apply_theme()
+        self._bk_media_keys(True)
+        win.after(60, self._book_refresh)
 
+    def _bk_scroll(self, parent, orient, cmd):
+        """모드 색을 따르는 얇은 스크롤 막대 (Windows 기본 막대는 다크에서도 하얘서 clam 모양을 빌려 씀)"""
+        st = ttk.Style()
+        name = ("Book.Vertical.TScrollbar" if orient == "vertical" else "Book.Horizontal.TScrollbar")
+        if not getattr(BookReaderMixin, "_bk_style_ok", False):
+            try:
+                for o in ("Vertical", "Horizontal"):
+                    for part in ("trough", "thumb"):
+                        st.element_create(f"Book.{o}.Scrollbar.{part}", "from", "clam")
+                    st.layout(f"Book.{o}.TScrollbar",
+                              [(f"Book.{o}.Scrollbar.trough", {"sticky": "ns" if o == "Vertical" else "ew", "children": [
+                                  (f"Book.{o}.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})]})])
+                BookReaderMixin._bk_style_ok = True
+            except Exception:
+                BookReaderMixin._bk_style_ok = None
+        try:
+            if BookReaderMixin._bk_style_ok:
+                return ttk.Scrollbar(parent, orient=orient, command=cmd, style=name)
+        except Exception:
+            pass
+        return tk.Scrollbar(parent, orient=orient, command=cmd)
+
+    # ----- 그려서 만든 둥근 버튼·칩 (Tk 기본 버튼보다 부드럽게) -----
+    def _bk_round(self, parent, kind, size, cmd, tip=""):
+        cv = tk.Canvas(parent, width=size, height=size, highlightthickness=0, bd=0, cursor="hand2")
+        cv._kind, cv._size, cv._hot = kind, size, False
+        cv.bind("<Enter>", lambda e: (setattr(cv, "_hot", True), self._bk_draw_round(cv)))
+        cv.bind("<Leave>", lambda e: (setattr(cv, "_hot", False), self._bk_draw_round(cv)))
+        cv.bind("<ButtonRelease-1>", lambda e: cmd())
+        cv._tip = tip
+        return cv
+
+    def _bk_draw_round(self, cv):
+        t = self.BOOK_THEMES[self._bk_theme()]
+        s = cv._size
+        cv.delete("all")
+        cv.configure(bg=t["ui"])
+        main = cv._kind in ("play", "pause")
+        fill = t["btn"] if main else (t["chip_on"] if cv._hot else t["chip"])
+        if main and cv._hot:
+            fill = self._bk_mix(t["btn"], t["ui"], 0.18)
+        ink = t["btn_fg"] if main else t["fg"]
+        cv.create_oval(1, 1, s - 1, s - 1, fill=fill, outline="")
+        c = s / 2
+        u = s * 0.16
+        if cv._kind == "play":
+            cv.create_polygon(c - u * 0.8, c - u * 1.3, c - u * 0.8, c + u * 1.3, c + u * 1.4, c, fill=ink, outline="")
+        elif cv._kind == "pause":
+            cv.create_rectangle(c - u * 1.1, c - u * 1.2, c - u * 0.3, c + u * 1.2, fill=ink, outline="")
+            cv.create_rectangle(c + u * 0.3, c - u * 1.2, c + u * 1.1, c + u * 1.2, fill=ink, outline="")
+        elif cv._kind == "prev":
+            cv.create_rectangle(c - u * 1.4, c - u * 1.1, c - u * 0.9, c + u * 1.1, fill=ink, outline="")
+            cv.create_polygon(c + u * 1.2, c - u * 1.1, c + u * 1.2, c + u * 1.1, c - u * 0.8, c, fill=ink, outline="")
+        elif cv._kind == "next":
+            cv.create_rectangle(c + u * 0.9, c - u * 1.1, c + u * 1.4, c + u * 1.1, fill=ink, outline="")
+            cv.create_polygon(c - u * 1.2, c - u * 1.1, c - u * 1.2, c + u * 1.1, c + u * 0.8, c, fill=ink, outline="")
+
+    def _bk_chip(self, parent, text, cmd):
+        lb = tk.Label(parent, text=text, font=self._sup_font(9), padx=11, pady=3, cursor="hand2")
+        lb._on = False
+        lb.bind("<Enter>", lambda e: lb.configure(bg=self.BOOK_THEMES[self._bk_theme()]["chip_on"]))
+        lb.bind("<Leave>", lambda e: self._bk_style_chip(lb))
+        lb.bind("<ButtonRelease-1>", lambda e: cmd())
+        return lb
+
+    def _bk_style_chip(self, lb):
+        t = self.BOOK_THEMES[self._bk_theme()]
+        lb.configure(bg=t["chip_on"] if lb._on else t["chip"], fg=t["fg"], activebackground=t["chip_on"])
+
+    def _bk_flow_font(self):
+        fam = self.conf.get("book_font", "맑은 고딕")
+        return (fam, int(self.conf.get("book_font_size", 15)))
+
+    def _bk_font(self, step=0, family=None, spacing=None):
+        if family:
+            self.conf["book_font"] = family
+        if step:
+            self.conf["book_font_size"] = max(10, min(32, int(self.conf.get("book_font_size", 15)) + step))
+        if spacing is not None:
+            self.conf["book_spacing"] = spacing
+        save_conf(self.conf)
+        w = getattr(self, "_book_win", None)
+        if w is not None and w._book_w.get("tx") is not None:
+            sp = self.conf.get("book_spacing", "normal")
+            w._book_w["tx"].configure(font=self._bk_flow_font(), spacing2={"tight": 2, "normal": 6, "wide": 12}.get(sp, 6))
+            self._book_refresh()
+
+    def _bk_apply_theme(self):
+        """모드(다크·세피아·라이트)와 밝기를 창 전체에 칠하기"""
+        win = getattr(self, "_book_win", None)
+        if win is None:
+            return
+        w = win._book_w
+        name = self._bk_theme()
+        t = self.BOOK_THEMES[name]
+        br = self._bk_bright()
+        try:
+            win.configure(bg=t["ui"])
+            for k in ("top", "tbox", "bot", "prog", "info"):
+                w[k].configure(bg=t["ui"])
+            w["dogl"].configure(bg=t["ui"])
+            w["title"].configure(bg=t["ui"], fg=t["fg"])
+            for k in ("status", "pg", "left"):
+                w[k].configure(bg=t["ui"], fg=t["sub"])
+            w["mid"].configure(bg=t["stage"])
+            for c in w["chips"] + [w["here"], w["cc"], w["speed"], w["big"]]:
+                self._bk_style_chip(c)
+            w["cc"]._on = bool(self.conf.get("book_cc", False))
+            self._bk_style_chip(w["cc"])
+            for k in ("prev", "play", "next"):
+                self._bk_draw_round(w[k])
+            page_c = self._bk_mix("#000000", t["page"], br) if name != "dark" else self._bk_mix("#000000", t["page"], 0.6 + 0.4 * br)
+            text_c = self._bk_mix(t["page"], t["text"], 0.55 + 0.45 * br) if name == "dark" else t["text"]
+            w["sub"].configure(bg=self._bk_mix(t["stage"], t["page"], 0.6), fg=text_c)
+            w["msg"].configure(bg=t["ui"], fg=t["line"])
+            if True:
+                hl = t["hl"]
+                hl_c = "#%02x%02x%02x" % tuple(int(int(page_c[1 + 2 * i:3 + 2 * i], 16) * (1 - hl[3] / 255) + hl[i] * hl[3] / 255)
+                                               for i in range(3))
+                w["tx"].configure(bg=page_c, fg=text_c, selectbackground=hl_c, inactiveselectbackground=hl_c)
+                w["tx"].tag_configure("hl", background=hl_c, underline=False)
+                w["tx"].tag_configure("hd", font=(self._bk_flow_font()[0], self._bk_flow_font()[1] + 3, "bold"))
+                w["tx"].tag_configure("dim", foreground=self._bk_mix(text_c, page_c, 0.55))
+                w["tx"].tag_raise("hl")
+                w["mid"].configure(bg=page_c if w.get("flow") else t["stage"])
+                w["cv"].configure(bg=t["stage"])
+                win._bv["shown"] = None
+            try:
+                st = ttk.Style()
+                for nm in ("Book.Vertical.TScrollbar", "Book.Horizontal.TScrollbar"):
+                    st.configure(nm, troughcolor=t["stage"] if not w.get("flow") else self._bk_mix(t["stage"], t["page"], 0.5),
+                                 background=t["chip_on"], bordercolor=t["stage"], lightcolor=t["chip_on"],
+                                 darkcolor=t["chip_on"], arrowcolor=t["fg"], gripcount=0, width=11)
+                    st.map(nm, background=[("active", t["sub"])])
+            except Exception:
+                pass
+            for sb in (w.get("vs"), w.get("hs")):
+                if isinstance(sb, tk.Scrollbar):
+                    try:
+                        sb.configure(bg=t["ui"], troughcolor=t["stage"], activebackground=t["chip_on"])
+                    except Exception:
+                        pass
+        except Exception as e:
+            self._log_error(e)
+        self._bk_dark_titlebar(win, name == "dark")
+        self._book_refresh()
+
+    # ----- 메뉴들 -----
+    def _bk_popup(self, m, chip):
+        try:
+            m.tk_popup(chip.winfo_rootx(), chip.winfo_rooty() + chip.winfo_height() + 2)
+        finally:
+            m.grab_release()
+
+    def _bk_menu(self):
+        t = self.BOOK_THEMES[self._bk_theme()]
+        return tk.Menu(self.root, tearoff=0, font=self._sup_font(10), bg=t["ui"], fg=t["fg"],
+                       activebackground=t["chip_on"], activeforeground=t["fg"], selectcolor=t["fg"])
+
+    def _bk_mode_menu(self):
+        m = self._bk_menu()
+        cur = self._bk_theme()
+        for k, lab in (("dark", "다크 (어두운 바탕 · 눈이 편해요)"), ("sepia", "세피아 (누런 종이)"), ("light", "라이트 (흰 종이)")):
+            m.add_command(label=("● " if k == cur else "○ ") + lab, command=lambda kk=k: self._bk_set_theme(kk))
+        m.add_separator()
+        br = round(self._bk_bright() * 100)
+        for v in (100, 90, 80, 70, 60, 50, 40, 30):
+            m.add_command(label=("● " if abs(v - br) < 5 else "○ ") + f"밝기 {v}%", command=lambda vv=v: self._bk_set_bright(vv / 100))
+        if not (self._book and self._book.get("kind") == "flow"):
+            m.add_separator()
+            keep = self.conf.get("book_keep_photo", True)
+            m.add_command(label=("☑ " if keep else "☐ ") + "사진은 원래 색으로 (다크·세피아에서)",
+                          command=lambda: (self.conf.__setitem__("book_keep_photo", not keep), save_conf(self.conf),
+                                           self._bk_apply_theme()))
+        self._bk_popup(m, self._book_win._book_w["chip_모드"])
+
+    def _bk_set_theme(self, k):
+        self.conf["book_theme"] = k
+        save_conf(self.conf)
+        self._bk_apply_theme()
+
+    def _bk_set_bright(self, v):
+        d = dict(self.conf.get("book_bright") or {})
+        d[self._bk_theme()] = v
+        self.conf["book_bright"] = d
+        save_conf(self.conf)
+        self._bk_apply_theme()
+
+    def _bk_view_menu(self):
+        m = self._bk_menu()
+        if self._book and self._book.get("kind") == "flow":
+            m.add_command(label="글씨 크게  (Ctrl + 휠)", command=lambda: self._bk_font(1))
+            m.add_command(label="글씨 작게", command=lambda: self._bk_font(-1))
+            m.add_separator()
+            sp = self.conf.get("book_spacing", "normal")
+            for k, lab in (("tight", "줄 간격 좁게"), ("normal", "줄 간격 보통"), ("wide", "줄 간격 넓게")):
+                m.add_command(label=("● " if k == sp else "○ ") + lab, command=lambda kk=k: self._bk_font(spacing=kk))
+            m.add_separator()
+            try:
+                import tkinter.font as tkfont
+                fams = set(tkfont.families())
+            except Exception:
+                fams = set()
+            cur = self.conf.get("book_font", "맑은 고딕")
+            for fam in ("맑은 고딕", "나눔고딕", "나눔명조", "바탕", "굴림", "Noto Serif CJK KR", "Noto Sans CJK KR"):
+                if fam in fams or fam == "맑은 고딕":
+                    m.add_command(label=("● " if fam == cur else "○ ") + fam, command=lambda f=fam: self._bk_font(family=f))
+        else:
+            m.add_command(label="가로 맞춤", command=lambda: self._bv_fit("width"))
+            m.add_command(label="한 쪽 다 보기", command=lambda: self._bv_fit("page"))
+            m.add_separator()
+            m.add_command(label="크게  (Ctrl + 휠)", command=lambda: self._bv_zoom(1.15))
+            m.add_command(label="작게", command=lambda: self._bv_zoom(1 / 1.15))
+            m.add_separator()
+            m.add_command(label=("☑ " if self.conf.get("book_crop", True) else "☐ ") + "여백 자르기 (글씨가 더 크게)",
+                          command=self._bk_toggle_crop)
+        b = getattr(self, "_book", None)
+        if b and b.get("kind") != "flow":
+            m.add_command(label=("☑ " if self.conf.get("book_pdf_text", False) else "☐ ") +
+                                "글로 보기 (작은 글씨·여러 단 PDF를 다시 흘려 보기)", command=self._bk_toggle_pdf_text)
+        if self._bk_is_text_view():
+            m.add_command(label=("☑ " if self.conf.get("book_focus", False) else "☐ ") + "집중 모드 (지금 문단만 또렷하게)",
+                          command=self._bk_toggle_focus)
+            if b and b.get("kind") != "flow":
+                m.add_separator()
+                m.add_command(label="글씨 크게  (Ctrl + 휠)", command=lambda: self._bk_font(1))
+                m.add_command(label="글씨 작게", command=lambda: self._bk_font(-1))
+        m.add_separator()
+        m.add_command(label="전체 화면  (F11)", command=self._bk_fullscreen)
+        m.add_command(label="작게 띄우기 (늘 위에 · 일하면서 듣기)", command=self._bk_mini)
+        self._bk_popup(m, self._book_win._book_w["chip_보기"])
+
+    def _bk_more_menu(self):
+        b = getattr(self, "_book", None)
+        m = self._bk_menu()
+        m.add_command(label="🎧 MP3 오디오북으로 저장…", command=self.book_export_dialog)
+        m.add_command(label="🔎 책에서 찾기…  (Ctrl+F)", command=self.book_search_dialog)
+        m.add_command(label="🔖 지금 자리에 책갈피  (B)", command=self.book_add_mark)
+        m.add_separator()
+        m.add_command(label="🔤 발음 사전…", command=self.book_pron_dialog)
+        en = self.conf.get("book_en", True)
+        m.add_command(label=("☑ " if en else "☐ ") + "영어 낱말은 영어로 읽기",
+                      command=lambda: (self.conf.__setitem__("book_en", not en), save_conf(self.conf)))
+        mk = self.conf.get("book_media_keys", True)
+        m.add_command(label=("☑ " if mk else "☐ ") + "키보드 ⏯ 키·이어폰 버튼으로 조절",
+                      command=lambda: (self.conf.__setitem__("book_media_keys", not mk), save_conf(self.conf),
+                                       self._bk_media_keys(False), (not mk) and self._bk_media_keys(True)))
+        m.add_separator()
+        m.add_command(label="단축키: Space 읽기·멈춤 · ←/→ 한 문장 · Ctrl+←/→ 문단 · R 다시 듣기 · PageUp/Down 쪽 · F11 전체 화면",
+                      state="disabled")
+        self._bk_popup(m, self._book_win._book_w["chip_⋯"])
+
+    def _bk_toc_menu(self):
+        b = getattr(self, "_book", None)
+        m = self._bk_menu()
+        toc = (b or {}).get("toc") or []
+        if not toc:
+            m.add_command(label="이 책에는 목차가 없어요", state="disabled")
+        else:
+            cur = self._bk_chapter(b)
+            target = m
+            for i, (title, page) in enumerate(toc[:240]):
+                if i and i % 30 == 0:                      # 너무 길면 30개씩 나눠 '더 보기'
+                    nxt = self._bk_menu()
+                    target.add_cascade(label="더 보기 ▸", menu=nxt)
+                    target = nxt
+                target.add_command(label=("● " if title == cur else "   ") + f"{title[:40]}   · {page + 1}쪽",
+                                   command=lambda pg=page: self._book_jump(pg, 0))
+        if b:
+            bms = self._bk_marks(b)
+            m.add_separator()
+            m.add_command(label="🔖 지금 자리에 책갈피 꽂기  (B)", command=self.book_add_mark)
+            if bms:
+                dm = self._bk_menu()
+                for k, bm in enumerate(bms):
+                    lab = f"🔖 {bm['page'] + 1}쪽 · " + (bm.get("memo") or bm.get("text") or "")[:28]
+                    m.add_command(label=lab, command=lambda q=bm: self._book_jump(q["page"], q.get("idx", 0)))
+                    dm.add_command(label=lab, command=lambda kk=k: self._bk_del_mark(kk))
+                m.add_cascade(label="책갈피 빼기 ▸", menu=dm)
+        self._bk_popup(m, self._book_win._book_w["chip_목차"])
+
+    def _bk_speed_menu(self):
+        m = self._bk_menu()
+        cur = self._book_mult()
+        for v in SUP_TTS_MULTS:
+            m.add_command(label=("● " if abs(v - cur) < 0.01 else "○ ") + f"{v:.1f}배" + (" (또박또박)" if v == 1.0 else ""),
+                          command=lambda vv=v: (self.conf.__setitem__("book_mult", vv), save_conf(self.conf), self._book_refresh()))
+        m.add_separator()
+        sid = nat_sid(self.conf)
+        for v, lab in BOOK_VOICES:
+            m.add_command(label=("● " if v == sid else "○ ") + lab, command=lambda vv=v: self._bk_set_voice(vv))
+        self._bk_popup(m, self._book_win._book_w["speed"])
+
+    def _bk_toggle_cc(self):
+        self.conf["book_cc"] = not self.conf.get("book_cc", False)
+        save_conf(self.conf)
+        self._bk_apply_theme()
+
+    def _bk_chapter(self, b):
+        cur = ""
+        for title, page in (b.get("toc") or []):
+            if page <= b.get("page", 0):
+                cur = title
+            else:
+                break
+        return cur
+
+    # ----- 진행 막대 -----
+    def _bk_draw_track(self, drag_page=None):
+        b = getattr(self, "_book", None)
+        win = getattr(self, "_book_win", None)
+        if not b or win is None:
+            return
+        w = win._book_w
+        tr = w["track"]
+        t = self.BOOK_THEMES[self._bk_theme()]
+        tr.delete("all")
+        tr.configure(bg=t["ui"])
+        W = max(10, tr.winfo_width())
+        n = max(1, b.get("n", 1))
+        p = drag_page if drag_page is not None else b.get("view", 0)
+        frac = (p + 1) / n if b.get("n") else 0
+        tr.create_rectangle(0, 4, W, 10, fill=t["track"], outline="")
+        tr.create_rectangle(0, 4, int(W * frac), 10, fill=t["fill"], outline="")
+        rp = (b.get("page", 0) + 1) / n if b.get("n") else 0          # 읽는 곳 표시 (보는 곳과 다를 때)
+        if b.get("view") != b.get("page"):
+            tr.create_line(int(W * rp), 1, int(W * rp), 13, fill=t["line"], width=2)
+        x = int(W * frac)
+        tr.create_oval(x - 6, 1, x + 6, 13, fill=t["fill"], outline=t["ui"], width=2)
+
+    def _bk_track_page(self, e):
+        b = getattr(self, "_book", None)
+        tr = self._book_win._book_w["track"]
+        W = max(10, tr.winfo_width())
+        return max(0, min(b["n"] - 1, int(e.x / W * b["n"]))) if b and b.get("n") else 0
+
+    def _bk_track_click(self, e):
+        self._bk_drag_page = self._bk_track_page(e)
+        self._bk_draw_track(self._bk_drag_page)
+
+    def _bk_track_drag(self, e):
+        self._bk_drag_page = self._bk_track_page(e)
+        self._bk_draw_track(self._bk_drag_page)
+        try:
+            self._book_win._book_w["pg"].configure(text=f"{self._bk_drag_page + 1} / {self._book['n']}쪽")
+        except Exception:
+            pass
+
+    def _bk_track_release(self, e):
+        p = getattr(self, "_bk_drag_page", None)
+        self._bk_drag_page = None
+        if p is not None:
+            self._book_jump(p, 0)
+
+    # ----- PDF 보기 (쪽 그림) -----
     def _bv_resized(self):
         win = getattr(self, "_book_win", None)
         if win is None:
@@ -12671,10 +13611,6 @@ class BookReaderMixin:
         b["view"] = max(0, min(b["n"] - 1, b.get("view", 0) + step))
         b["follow"] = b["view"] == b["page"]
         self._book_refresh()
-        try:
-            self._book_win._book_w["cv"].yview_moveto(0 if step > 0 else 0)
-        except Exception:
-            pass
 
     def _bv_follow(self):
         b = getattr(self, "_book", None)
@@ -12692,11 +13628,47 @@ class BookReaderMixin:
             return
         x, y = cv.canvasx(e.x) - bv["ox"], cv.canvasy(e.y) - bv["oy"]
         s, (pw, ph) = bv["s"], bv["size"]
-        if not (0 <= x <= pw * s and 0 <= y <= ph * s):
+        cl, cb, cr, ct = bv.get("crop") or (0, 0, 0, 0)
+        if not (0 <= x <= (pw - cl - cr) * s and 0 <= y <= (ph - cb - ct) * s):
             return
-        hit = self._book_hit(b, b["view"], x / s, ph - y / s)
+        hit = self._book_hit(b, b["view"], x / s + cl, ph - ct - y / s)
         if hit:
             self._book_jump(hit[0], hit[1], play=True)
+
+    def _bk_tone(self, b, p, im):
+        """쪽 그림을 모드에 맞게: 다크·세피아는 글자색·종이색으로 다시 칠하고(사진 자리는 원래 색), 밝기 조절"""
+        from PIL import ImageOps, ImageEnhance
+        name = self._bk_theme()
+        t = self.BOOK_THEMES[name]
+        br = self._bk_bright()
+        out = im
+        if name != "light":
+            out = ImageOps.colorize(im.convert("L"), black=t["text"], white=t["page"]).convert("RGB")
+            if self.conf.get("book_keep_photo", True):
+                try:
+                    import pypdfium2.raw as pdfium_c
+                    with b["lock"]:
+                        if b.get("closed"):
+                            return out
+                        pg = b["pdf"][p]
+                        ph = pg.get_size()[1]
+                        boxes = [o.get_pos() for o in pg.get_objects(filter=[pdfium_c.FPDF_PAGEOBJ_IMAGE], max_depth=2)]
+                        pg.close()
+                    cl, cb, cr, ct = (b.get("pdf_crop") or {}).get(p, (0, 0, 0, 0))
+                    pw_ = (b.get("pdf_w") or {}).get(p)
+                    s = im.width / max(1.0, pw_ - cl - cr) if pw_ else None
+                    if s:
+                        for l, bt, r, tp in boxes:
+                            x1, y1, x2, y2 = int((l - cl) * s), int((ph - ct - tp) * s), int((r - cl) * s), int((ph - ct - bt) * s)
+                            x1, y1 = max(0, x1), max(0, y1)
+                            x2, y2 = min(im.width, x2), min(im.height, y2)
+                            if x2 - x1 > 8 and y2 - y1 > 8:
+                                out.paste(im.crop((x1, y1, x2, y2)), (x1, y1))
+                except Exception:
+                    pass
+        if br < 0.999:
+            out = ImageEnhance.Brightness(out).enhance(0.6 + 0.4 * br if name == "dark" else br)
+        return out
 
     def _bv_draw(self, b, win):
         """보는 쪽 그림 그리기(바뀔 때만) + 형광펜"""
@@ -12705,25 +13677,34 @@ class BookReaderMixin:
         cv = w["cv"]
         p = b.get("view", 0)
         cw, ch = max(50, cv.winfo_width()), max(50, cv.winfo_height())
-        key = (p, bv["fit"], round(bv["scale"], 3), cw if bv["fit"] else 0, ch if bv["fit"] == "page" else 0)
+        key = (p, bv["fit"], round(bv["scale"], 3), cw if bv["fit"] else 0, ch if bv["fit"] == "page" else 0,
+               self._bk_theme(), round(self._bk_bright(), 2), self.conf.get("book_keep_photo", True))
+        t = self.BOOK_THEMES[self._bk_theme()]
+        key = key + (bool(self.conf.get("book_crop", True)),)
         if bv["shown"] != key:
             try:
-                with b["lock"]:                               # PDFium은 한 번에 하나씩만 (그림·글자 꺼내기 모두)
+                cf = self._bk_crop(b) if self.conf.get("book_crop", True) else (0, 0, 0, 0)
+                with b["lock"]:
                     if b.get("closed"):
                         return
                     pg = b["pdf"][p]
                     pw, ph = pg.get_size()
+                    crop = (cf[0] * pw, cf[1] * ph, cf[2] * pw, cf[3] * ph)    # 여백 자르기 (왼·아래·오른·위, PDF 단위)
+                    ew, eh = pw - crop[0] - crop[2], ph - crop[1] - crop[3]
+                    b.setdefault("pdf_w", {})[p] = pw
+                    b.setdefault("pdf_crop", {})[p] = crop
                     if bv["fit"] == "width":
-                        s = (cw - 24) / pw
+                        s = (cw - 48) / ew
                     elif bv["fit"] == "page":
-                        s = min((cw - 24) / pw, (ch - 24) / ph)
+                        s = min((cw - 48) / ew, (ch - 40) / eh)
                     else:
                         s = bv["scale"]
                     s = max(0.2, min(6.0, s))
-                    bm = pg.render(scale=s)
+                    bm = pg.render(scale=s, crop=crop)
                     im = bm.to_pil().copy()
                     bm.close()
                     pg.close()
+                im = self._bk_tone(b, p, im)
             except Exception as ex:
                 self._log_error(ex)
                 return
@@ -12732,12 +13713,12 @@ class BookReaderMixin:
             bv["base"], bv["hlkey"] = im, None
             bv["img"] = ImageTk.PhotoImage(im)
             cv.delete("all")
-            ox = max(12, (cw - im.width) // 2)
-            oy = 12
-            cv.create_rectangle(ox - 1, oy - 1, ox + im.width, oy + im.height, outline="#bdc1c6", fill="#ffffff")
+            ox = max(24, (cw - im.width) // 2)
+            oy = 20
+            cv.create_rectangle(ox - 1, oy - 1, ox + im.width, oy + im.height, outline=t["edge"], fill=t["page"])
             cv.create_image(ox, oy, image=bv["img"], anchor="nw", tags="pg")
             cv.configure(scrollregion=(0, 0, max(cw, im.width + 2 * ox), im.height + 2 * oy))
-            bv.update({"shown": key, "s": s, "size": (pw, ph), "ox": ox, "oy": oy})
+            bv.update({"shown": key, "s": s, "size": (pw, ph), "ox": ox, "oy": oy, "crop": crop})
             cv.yview_moveto(0)
         boxes = []
         if not (b.get("scan") or b.get("state") == "load"):
@@ -12745,7 +13726,8 @@ class BookReaderMixin:
             if 0 <= b["idx"] < len(us):
                 boxes = self._book_boxes(b, p, us[b["idx"]])
         s, (pw, ph), ox, oy = bv["s"], bv["size"], bv["ox"], bv["oy"]
-        rects = [(l * s - 2, (ph - t) * s - 1, r * s + 2, (ph - bt) * s + 2) for l, bt, r, t in boxes]
+        cl, _cb, _cr, ct = bv.get("crop") or (0, 0, 0, 0)
+        rects = [((l - cl) * s - 2, (ph - ct - tp) * s - 1, (r - cl) * s + 2, (ph - ct - bt) * s + 2) for l, bt, r, tp in boxes]
         hk = (bv["shown"], tuple(tuple(round(v) for v in rc) for rc in rects))
         if bv.get("hlkey") != hk:                          # 형광펜은 쪽 그림 위에 직접 칠함 (Windows에서도 반투명으로 또렷하게)
             bv["hlkey"] = hk
@@ -12753,9 +13735,11 @@ class BookReaderMixin:
                 from PIL import Image, ImageDraw
                 over = Image.new("RGBA", bv["base"].size, (0, 0, 0, 0))
                 dr = ImageDraw.Draw(over)
+                hl = t["hl"]
+                line = tuple(int(t["line"][i:i + 2], 16) for i in (1, 3, 5)) + (230,)
                 for x1, y1, x2, y2 in rects:
-                    dr.rectangle((x1, y1, x2, y2), fill=(253, 214, 99, 120))
-                    dr.rectangle((x1, y2 - 2, x2, y2), fill=(242, 153, 0, 230))
+                    dr.rectangle((x1, y1, x2, y2), fill=hl)
+                    dr.rectangle((x1, y2 - 2, x2, y2), fill=line)
                 img = Image.alpha_composite(bv["base"].convert("RGBA"), over).convert("RGB")
             else:
                 img = bv["base"]
@@ -12769,6 +13753,126 @@ class BookReaderMixin:
             if top < v0 + 20 or bot > v1 - 20:
                 cv.yview_moveto(max(0.0, (top - ch * 0.3) / max(1.0, total)))
 
+    # ----- TXT·EPUB 보기 (글 흘려 보여 주기) -----
+    def _bk_page_text(self, b, p):
+        """글로 보기용: (쪽 글, [문장마다 (시작, 끝)], [제목 (시작, 끝)], [문단마다 (시작, 끝)])"""
+        cache = b.setdefault("ptext", {})
+        if p in cache:
+            return cache[p]
+        us = self._book_units(b, p)
+        if b.get("kind") == "flow":
+            text, starts = self._book_flow_text(b, p)
+            offs = [(u["a"], u["z"]) for u in us]
+            toc_titles = {t_ for t_, pg in (b.get("toc") or []) if pg == p}
+            heads = [(st0, st0 + len(b["paras"][pi])) for pi, st0 in starts
+                     if b["paras"][pi] in toc_titles or (len(b["paras"][pi]) <= 40 and BOOK_CHAPTER.match(b["paras"][pi]))]
+        else:                                             # PDF를 글로: 문장을 문단별로 이어 붙임
+            parts, offs, pos, last_para, heads = [], [], 0, None, []
+            for u in us:
+                if last_para is not None:
+                    sep = " " if u["para"] == last_para else "\n"
+                    parts.append(sep)
+                    pos += 1
+                offs.append((pos, pos + len(u["t"])))
+                parts.append(u["t"])
+                pos += len(u["t"])
+                last_para = u["para"]
+            text = "".join(parts)
+            for (a0, z0), u in zip(offs, us):
+                if u["end"] and len(u["t"]) <= 40 and BOOK_CHAPTER.match(u["t"]):
+                    heads.append((a0, z0))
+        paras = {}
+        for (a0, z0), u in zip(offs, us):
+            pa = paras.get(u["para"])
+            paras[u["para"]] = (min(pa[0], a0), max(pa[1], z0)) if pa else (a0, z0)
+        cache[p] = (text, offs, heads, paras)
+        if len(cache) > 60:
+            for k in list(cache)[:20]:
+                cache.pop(k, None)
+        return cache[p]
+
+    def _bk_flow_draw(self, b, win):
+        w = win._book_w
+        tx = w["tx"]
+        p = b.get("view", 0)
+        key = (p, b.get("n"), b.get("kind"))
+        text, offs, heads, paras = self._bk_page_text(b, p)
+        if w.get("shown") != key:
+            tx.configure(state="normal")
+            tx.delete("1.0", "end")
+            tx.insert("1.0", text if text else "(이 쪽에는 읽을 글이 없어요)")
+            for a0, z0 in heads:
+                tx.tag_add("hd", f"1.0+{a0}c", f"1.0+{z0}c")
+            tx.configure(state="disabled")
+            tx.yview_moveto(0)
+            w["shown"] = key
+        tx.tag_remove("hl", "1.0", "end")
+        tx.tag_remove("dim", "1.0", "end")
+        tx.tag_remove("cur", "1.0", "end")
+        if b["page"] == p and not b.get("state") == "load" and 0 <= b["idx"] < len(offs):
+            a0, z0 = offs[b["idx"]]
+            a, z = f"1.0+{a0}c", f"1.0+{z0}c"
+            if self.conf.get("book_focus", False):         # 집중 모드: 지금 문단만 또렷하게
+                us = self._book_units(b, p)
+                pa = paras.get(us[b["idx"]]["para"], (a0, z0))
+                tx.tag_add("dim", "1.0", "end")
+                tx.tag_remove("dim", f"1.0+{pa[0]}c", f"1.0+{pa[1]}c")
+            tx.tag_add("hl", a, z)
+            if b.get("follow"):
+                tx.see(z)
+                tx.see(a)
+
+    def _bk_flow_click(self, e):
+        b = getattr(self, "_book", None)
+        win = getattr(self, "_book_win", None)
+        if not b or win is None or not b.get("n") or b.get("scan"):
+            return
+        tx = win._book_w["tx"]
+        try:
+            if tx.tag_ranges("sel"):                       # 글을 끌어 고른 거면 읽기 시작 안 함
+                return
+            off = int(tx.count("1.0", tx.index(f"@{e.x},{e.y}"), "chars")[0] or 0)
+        except Exception:
+            return
+        p = b.get("view", 0)
+        _t, offs, _h, _pa = self._bk_page_text(b, p)
+        for i, (a0, z0) in enumerate(offs):
+            if a0 <= off < z0 + 1:
+                return self._book_jump(p, i, play=True)
+
+    def _bk_is_text_view(self, b=None):
+        b = b or getattr(self, "_book", None)
+        return bool(b and (b.get("kind") == "flow" or self.conf.get("book_pdf_text", False)))
+
+    def _bk_switch_view(self):
+        """가운데를 쪽 그림(PDF) ↔ 글로 보기로 바꿔 끼움"""
+        win = getattr(self, "_book_win", None)
+        if win is None:
+            return
+        w = win._book_w
+        flow = self._bk_is_text_view()
+        if flow == w.get("flow") and w.get("mid_on"):
+            return
+        for k in ("cv", "vs", "hs", "tx", "tvs"):
+            if w.get(k) is not None:
+                w[k].pack_forget()
+        if flow:
+            w["tvs"].pack(side="right", fill="y")
+            w["tx"].pack(side="left", fill="both", expand=True)
+        else:
+            w["vs"].pack(side="right", fill="y")
+            w["hs"].pack(side="bottom", fill="x")
+            w["cv"].pack(side="left", fill="both", expand=True)
+        w["flow"], w["mid_on"], w["shown"] = flow, True, None
+        win._bv["shown"] = None
+
+    def _bk_toggle_pdf_text(self):
+        self.conf["book_pdf_text"] = not self.conf.get("book_pdf_text", False)
+        save_conf(self.conf)
+        self._bk_switch_view()
+        self._bk_apply_theme()
+
+    # ----- 새로 그리기 -----
     def _book_refresh(self, busy=False):
         b = getattr(self, "_book", None)
         win = getattr(self, "_book_win", None)
@@ -12778,25 +13882,859 @@ class BookReaderMixin:
         except Exception:
             return
         w = win._book_w
-        nm = b["name"][:60] + ("…" if len(b["name"]) > 60 else "")
-        w["title"].configure(text="📖 " + nm)
-        win.title(f"{b['name']} - 스누피 PDF 읽기")
+        name = b.get("title") or os.path.splitext(b["name"])[0]
+        w["title"].configure(text=name[:60] + ("…" if len(name) > 60 else ""))
+        win.title(f"{name} - 스누피 책 읽기")
+        st = b.get("state")
         if b.get("follow") and b.get("n"):
             b["view"] = b["page"]
-        if b.get("n") and b.get("pdf") is not None:
+        chap = self._bk_chapter(b) if b.get("n") else ""
+        stxt = {"play": "스누피가 읽는 중", "pause": "멈춤", "stop": "멈춤", "load": "책을 여는 중…"}.get(st, "")
+        if busy:
+            stxt = "소리를 만드는 중…"
+        w["status"].configure(text=stxt + (f" · {chap[:30]}" if chap else "") +
+                              (f" · {b.get('enc')}" if b.get("enc") and b.get("ext") == ".txt" else ""))
+        w["play"]._kind = "pause" if st == "play" else "play"
+        self._bk_draw_round(w["play"])
+        w["speed"].configure(text=f"{self._book_mult():.1f}배")
+        msg = b.get("msg") or ""
+        mini = getattr(win, "_mini", False)
+        if msg and not mini:
+            w["msg"].configure(text=msg)
+            if not w["msg"].winfo_ismapped():
+                w["msg"].pack(fill="x", side="bottom", after=w["bot"])
+        elif w["msg"].winfo_ismapped():
+            w["msg"].pack_forget()
+        if b.get("n"):
+            n = b["n"]
+            w["pg"].configure(text=f"{b.get('view', 0) + 1} / {n}쪽")
+            left_chars = max(0, (n - b["page"] - 1) * b.get("cpp", 0))
             us = b["units"].get(b["page"]) or []
-            reading = f" · 읽는 곳 {b['page'] + 1}쪽" + (f" {b['idx'] + 1}/{len(us)}문장" if us else "")
-            w["page"].configure(text=f"{b.get('view', 0) + 1} / {b['n']}쪽" + ("" if b.get("scan") else reading))
-            self._bv_draw(b, win)
-        st = b.get("state")
-        msg = b.get("msg") or ("소리를 만드는 중이에요…" if busy else "")
-        w["msg"].configure(text=msg)
-        w["play"].configure(text="■ 멈춤" if st == "play" else "▶ 읽기")
+            left_chars += sum(len(u["t"]) for u in us[b["idx"]:])
+            secs = left_chars * 0.22 / self._book_mult()
+            h, mnt = int(secs // 3600), int(secs % 3600 // 60)
+            w["left"].configure(text=("남은 시간 약 " + (f"{h}시간 " if h else "") + f"{mnt}분") if not b.get("scan") else "")
+            if b.get("pdf") is not None or b.get("kind") == "flow":
+                if w["flow"]:
+                    self._bk_flow_draw(b, win)
+                else:
+                    self._bv_draw(b, win)
+            cc = (self.conf.get("book_cc", False) or mini) and not b.get("scan")
+            if cc and 0 <= b["idx"] < len(us):
+                w["sub"].configure(text=us[b["idx"]]["t"], wraplength=max(300, win.winfo_width() - 80))
+                if not w["sub"].winfo_ismapped():
+                    if mini:
+                        w["sub"].pack(fill="x", side="top")
+                    else:
+                        w["sub"].pack(fill="x", side="bottom", after=w["msg"] if w["msg"].winfo_ismapped() else w["bot"])
+            elif w["sub"].winfo_ismapped():
+                w["sub"].pack_forget()
+        self._bk_draw_track()
         if b.get("n") and b.get("view") != b.get("page") and not b.get("scan"):
             if not w["here"].winfo_ismapped():
-                w["here"].pack(side="left", padx=6)
+                w["here"].pack(side="right", padx=(6, 0))
         elif w["here"].winfo_ismapped():
             w["here"].pack_forget()
+
+    # ---------- 문장 단위 이동 · 다시 듣기 ----------
+    def book_sent(self, step):
+        """step 0: 이 문장 다시 / -1: 한 문장 뒤로 / +1: 한 문장 앞으로"""
+        b = getattr(self, "_book", None)
+        if not b or not b.get("n"):
+            return
+        p, i = b["page"], b["idx"]
+        if step > 0:
+            nx = self._book_next(b, p, i)
+            if nx:
+                return self._book_jump(*nx)
+            return
+        if step < 0:
+            if i > 0:
+                return self._book_jump(p, i - 1)
+            q = p - 1
+            while q >= 0 and not self._book_units(b, q):
+                q -= 1
+            if q >= 0:
+                return self._book_jump(q, len(self._book_units(b, q)) - 1)
+            return
+        return self._book_jump(p, i, play=True)
+
+    # ---------- 전체 화면 · 작게 띄우기 ----------
+    def _bk_escape(self):
+        win = getattr(self, "_book_win", None)
+        if win is None:
+            return
+        if getattr(win, "_full", False):
+            return self._bk_fullscreen()
+        if getattr(win, "_mini", False):
+            return self._bk_mini()
+        self.book_close(save=True)
+
+    def _bk_fullscreen(self):
+        win = getattr(self, "_book_win", None)
+        if win is None or getattr(win, "_mini", False):
+            return
+        win._full = not getattr(win, "_full", False)
+        try:
+            win.attributes("-fullscreen", win._full)
+        except Exception:
+            pass
+        self._bk_bars(True)
+        if win._full:
+            self._bk_wake_bars()
+
+    def _bk_bars(self, show):
+        win = getattr(self, "_book_win", None)
+        if win is None:
+            return
+        w = win._book_w
+        if show and not w["top"].winfo_ismapped():
+            w["top"].pack(fill="x", side="top", before=w["mid"])
+            w["bot"].pack(fill="x", side="bottom", before=w["mid"])
+        elif not show and w["top"].winfo_ismapped():
+            w["top"].pack_forget()
+            w["bot"].pack_forget()
+
+    def _bk_wake_bars(self):
+        """전체 화면에서는 마우스를 3초 가만두면 위아래 막대가 숨고, 움직이면 다시 나옴"""
+        win = getattr(self, "_book_win", None)
+        if win is None or not getattr(win, "_full", False):
+            return
+        self._bk_bars(True)
+        if getattr(win, "_hide_job", None):
+            try:
+                win.after_cancel(win._hide_job)
+            except Exception:
+                pass
+        win._hide_job = win.after(3000, lambda: getattr(win, "_full", False) and self._bk_bars(False))
+
+    def _bk_mini(self):
+        """작게 띄우기: 지금 문장 + 조절 막대만, 늘 위에 (일하면서 듣기)"""
+        win = getattr(self, "_book_win", None)
+        if win is None:
+            return
+        w = win._book_w
+        if getattr(win, "_full", False):
+            self._bk_fullscreen()
+        win._mini = not getattr(win, "_mini", False)
+        if win._mini:
+            win._big_geom = win.geometry()
+            for k in ("top", "mid", "msg"):
+                w[k].pack_forget()
+            w["sub"].pack_forget()
+            w["sub"].configure(font=self._sup_font(12), pady=6)
+            w["sub"].pack(fill="x", side="top")
+            w["big"].pack(side="right", padx=(6, 0), before=w["prog"])
+            win.minsize(360, 100)
+            win.attributes("-topmost", True)
+            g = self.conf.get("book_mini_geom")
+            win.geometry(g if g and re.match(r"^\d+x\d+[+-]-?\d+[+-]-?\d+$", g) else
+                         f"560x150+{int(self.R - 580)}+{int(self.B - 190)}")
+        else:
+            self.conf["book_mini_geom"] = win.geometry()
+            save_conf(self.conf)
+            w["big"].pack_forget()
+            w["sub"].pack_forget()
+            w["sub"].configure(font=self._sup_font(15), pady=10)
+            win.attributes("-topmost", False)
+            win.minsize(460, 380)
+            w["top"].pack(fill="x", side="top", before=w["bot"])
+            w["mid"].pack(fill="both", expand=True)
+            if getattr(win, "_big_geom", None):
+                win.geometry(win._big_geom)
+        self._book_refresh()
+
+    # ---------- PDF 여백 자르기 ----------
+    def _bk_crop(self, b):
+        """책 전체에 같은 비율로 자를 여백 (왼·아래·오른·위, 쪽 크기 대비 비율). 몇 쪽을 작게 그려 글이 있는 곳을 찾음"""
+        if "crop" in b:
+            return b["crop"]
+        b["crop"] = (0, 0, 0, 0)
+        try:
+            n = b["n"]
+            picks = sorted({min(n - 1, max(0, int(n * f))) for f in (0.15, 0.3, 0.45, 0.6, 0.75, 0.9)} | ({2} if n > 3 else set()))
+            L = T_ = 1.0
+            R = B_ = 0.0
+            for p in picks:
+                with b["lock"]:
+                    if b.get("closed"):
+                        return b["crop"]
+                    pg = b["pdf"][p]
+                    bm = pg.render(scale=0.3)
+                    im = bm.to_pil().convert("L")
+                    bm.close()
+                    pg.close()
+                box = im.point(lambda v: 255 if v < 225 else 0).getbbox()
+                if not box:
+                    continue
+                W, H = im.size
+                L, T_ = min(L, box[0] / W), min(T_, box[1] / H)
+                R, B_ = max(R, box[2] / W), max(B_, box[3] / H)
+            if R > L and B_ > T_:
+                pad = 0.025
+                fl, ft = max(0.0, L - pad), max(0.0, T_ - pad)
+                fr, fb = max(0.0, 1 - R - pad), max(0.0, 1 - B_ - pad)
+                if fl + fr < 0.6 and ft + fb < 0.6 and (fl + fr + ft + fb) > 0.06:
+                    b["crop"] = (fl, fb, fr, ft)
+        except Exception as e:
+            self._log_error(e)
+        return b["crop"]
+
+    def _bk_toggle_crop(self):
+        self.conf["book_crop"] = not self.conf.get("book_crop", True)
+        save_conf(self.conf)
+        w = getattr(self, "_book_win", None)
+        if w is not None:
+            w._bv["shown"] = None
+        self._book_refresh()
+
+    def _bk_toggle_focus(self):
+        self.conf["book_focus"] = not self.conf.get("book_focus", False)
+        save_conf(self.conf)
+        self._book_refresh()
+
+    # ---------- 목소리 · 영어 · 발음 사전 ----------
+    def _bk_set_voice(self, sid):
+        self.conf["nat_sid"] = sid
+        save_conf(self.conf)
+        b = getattr(self, "_book", None)
+        if b and b.get("state") == "play":
+            self._book_jump(b["page"], b["idx"], play=True)      # 지금 문장부터 새 목소리로
+        else:
+            self._sup_speak([f"{sid + 1}번 목소리예요. 이 목소리로 읽어 드릴게요."])
+
+    def book_pron_dialog(self):
+        """내 발음 사전: '이렇게 적힌 말' → '이렇게 읽기' (책 읽기·오디오북에 씀)"""
+        F = self._sup_font
+        win = CardWin(self.root, self)
+        win.title("발음 사전")
+        win.pos_key = "book_pron"
+        fr = tk.Frame(win, bg="#ffffff", padx=8, pady=6)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text="🔤 내 발음 사전", font=F(11, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        tk.Label(fr, text="책에 적힌 말을 내가 정한 소리로 읽어요.  예) CEO → 씨이오,  Heath → 히스,  鄭 → 정",
+                 font=F(9), fg="#5f6368", bg="#ffffff", anchor="w").pack(fill="x", pady=(2, 6))
+        lb = tk.Listbox(fr, height=8, width=46, font=F(10), activestyle="none")
+        lb.pack(fill="x")
+
+        def fill():
+            lb.delete(0, "end")
+            for a, b_ in sorted((self.conf.get("book_pron") or {}).items()):
+                lb.insert("end", f"{a}  →  {b_}")
+        fill()
+        row = tk.Frame(fr, bg="#ffffff")
+        row.pack(fill="x", pady=(6, 0))
+        e1 = tk.Entry(row, width=14, font=F(10))
+        e1.pack(side="left")
+        tk.Label(row, text="→", bg="#ffffff").pack(side="left", padx=4)
+        e2 = tk.Entry(row, width=14, font=F(10))
+        e2.pack(side="left")
+
+        def add():
+            a, b_ = e1.get().strip(), e2.get().strip()
+            if a and b_:
+                d = dict(self.conf.get("book_pron") or {})
+                d[a[:40]] = b_[:60]
+                self.conf["book_pron"] = d
+                save_conf(self.conf)
+                e1.delete(0, "end")
+                e2.delete(0, "end")
+                fill()
+
+        def rm():
+            sel = lb.curselection()
+            if sel:
+                key = lb.get(sel[0]).split("  →  ")[0]
+                d = dict(self.conf.get("book_pron") or {})
+                d.pop(key, None)
+                self.conf["book_pron"] = d
+                save_conf(self.conf)
+                fill()
+
+        def hear():
+            a, b_ = e1.get().strip(), e2.get().strip()
+            if b_:
+                self._sup_speak([b_])
+        tk.Button(row, text="더하기", font=F(9), relief="flat", bg="#1a73e8", fg="white", padx=8, command=add).pack(side="left", padx=6)
+        tk.Button(row, text="들어 보기", font=F(9), relief="flat", bg="#f1f3f4", padx=8, command=hear).pack(side="left")
+        row2 = tk.Frame(fr, bg="#ffffff")
+        row2.pack(fill="x", pady=(6, 0))
+        tk.Button(row2, text="고른 것 지우기", font=F(9), relief="flat", bg="#f1f3f4", padx=8, command=rm).pack(side="left")
+        tk.Button(row2, text="닫기", font=F(9), relief="flat", bg="#f1f3f4", padx=8, command=win._close).pack(side="right")
+        e1.bind("<Return>", lambda e: e2.focus_set())
+        e2.bind("<Return>", lambda e: add())
+
+    # ---------- 찾기 · 책갈피 ----------
+    def book_search_dialog(self):
+        b = getattr(self, "_book", None)
+        if not b or not b.get("n") or b.get("scan"):
+            return
+        F = self._sup_font
+        win = CardWin(self.root, self)
+        win.title("책에서 찾기")
+        win.pos_key = "book_find"
+        fr = tk.Frame(win, bg="#ffffff", padx=8, pady=6)
+        fr.pack(fill="both", expand=True)
+        row = tk.Frame(fr, bg="#ffffff")
+        row.pack(fill="x")
+        ent = tk.Entry(row, width=30, font=F(11))
+        ent.pack(side="left", fill="x", expand=True)
+        st = tk.Label(fr, text="찾을 말을 적고 Enter", font=F(9), fg="#5f6368", bg="#ffffff", anchor="w")
+        st.pack(fill="x", pady=(4, 2))
+        lb = tk.Listbox(fr, height=12, width=60, font=F(10), activestyle="none")
+        lb.pack(fill="both", expand=True)
+        hits = []
+        job = {"tok": 0}
+
+        def run(q):
+            job["tok"] += 1
+            tok = job["tok"]
+            hits.clear()
+            lb.delete(0, "end")
+
+            def work():
+                ql = q.lower()
+                for p in range(b["n"]):
+                    if tok != job["tok"] or b is not getattr(self, "_book", None):
+                        return
+                    try:
+                        us = self._book_units(b, p)
+                    except Exception:
+                        us = []
+                    for i, u in enumerate(us):
+                        k = u["t"].lower().find(ql)
+                        if k >= 0 and len(hits) < 300:
+                            ctx = u["t"][max(0, k - 18):k + len(q) + 28]
+                            hits.append((p, i))
+                            self.q.put(lambda p=p, c=ctx: lb.insert("end", f"{p + 1}쪽 · …{c}…"))
+                    if p % 10 == 0:
+                        self.q.put(lambda p=p: st.configure(text=f"찾는 중… {p + 1}/{b['n']}쪽 · {len(hits)}곳"))
+                self.q.put(lambda: st.configure(text=f"다 찾았어요: {len(hits)}곳" + (" (300곳까지만 보여요)" if len(hits) >= 300 else "")
+                                                + " · 누르면 그 문장으로"))
+            threading.Thread(target=work, daemon=True).start()
+
+        def go(_e=None):
+            sel = lb.curselection()
+            if sel and sel[0] < len(hits):
+                p, i = hits[sel[0]]
+                self._book_jump(p, i)
+        ent.bind("<Return>", lambda e: ent.get().strip() and run(ent.get().strip()))
+        lb.bind("<Double-Button-1>", go)
+        lb.bind("<Return>", go)
+        lb.bind("<ButtonRelease-1>", go)
+        tk.Button(fr, text="닫기", font=F(9), relief="flat", bg="#f1f3f4", padx=8, command=win._close).pack(anchor="e", pady=(6, 0))
+        ent.focus_set()
+
+    def book_add_mark(self, memo=None):
+        b = getattr(self, "_book", None)
+        if not b or not b.get("n") or b.get("scan"):
+            return
+        if memo is None:
+            memo = self._ask_text("책갈피", f"{b['page'] + 1}쪽에 책갈피를 꽂아요. 짧은 메모 (안 적어도 돼요)") or ""
+        us = b["units"].get(b["page"]) or []
+        first = us[b["idx"]]["t"][:30] if 0 <= b["idx"] < len(us) else ""
+        self._book_save_mark(force=True)
+        marks = dict(self.conf.get("book_marks") or {})
+        ent = dict(marks.get(self._book_key(b["path"])) or {})
+        bm = list(ent.get("bm") or [])
+        bm.append({"page": b["page"], "idx": b["idx"], "memo": memo.strip()[:60], "text": first, "t": int(time.time())})
+        ent["bm"] = bm[-100:]
+        marks[self._book_key(b["path"])] = ent
+        self.conf["book_marks"] = marks
+        save_conf(self.conf)
+        b["msg"] = f"🔖 {b['page'] + 1}쪽에 책갈피를 꽂았어요." + (f" ({memo.strip()[:20]})" if memo.strip() else "")
+        self._book_refresh()
+
+    def _bk_marks(self, b):
+        return list(((self.conf.get("book_marks") or {}).get(self._book_key(b["path"])) or {}).get("bm") or [])
+
+    def _bk_del_mark(self, k):
+        b = getattr(self, "_book", None)
+        if not b:
+            return
+        marks = dict(self.conf.get("book_marks") or {})
+        ent = dict(marks.get(self._book_key(b["path"])) or {})
+        bm = list(ent.get("bm") or [])
+        if 0 <= k < len(bm):
+            bm.pop(k)
+        ent["bm"] = bm
+        marks[self._book_key(b["path"])] = ent
+        self.conf["book_marks"] = marks
+        save_conf(self.conf)
+
+    # ---------- 내 서재 ----------
+    def book_library(self):
+        """최근 책들: 표지 · 읽은 만큼 · 마지막 읽은 날 · 열기 / 목록에서 빼기 / 새 책 열기"""
+        F = self._sup_font
+        old = getattr(self, "_lib_win", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old._close()
+        except Exception:
+            pass
+        win = CardWin(self.root, self)
+        win.title("내 서재")
+        win.pos_key = "book_lib"
+        self._lib_win = win
+        fr = tk.Frame(win, bg="#ffffff", padx=8, pady=6)
+        fr.pack(fill="both", expand=True)
+        head = tk.Frame(fr, bg="#ffffff")
+        head.pack(fill="x")
+        tk.Label(head, text="📚 내 서재", font=F(12, "bold"), bg="#ffffff").pack(side="left")
+        tk.Button(head, text="새 책 열기…", font=F(9), relief="flat", bg="#1a73e8", fg="white", padx=10,
+                  command=lambda: (win._close(), self.book_open())).pack(side="right")
+        marks = self.conf.get("book_marks") or {}
+        items = sorted(marks.items(), key=lambda kv: -kv[1].get("t", 0))[:20]
+        if not items:
+            tk.Label(fr, text="아직 읽은 책이 없어요. '새 책 열기'로 PDF·TXT·EPUB을 골라 보세요.", font=F(10), bg="#ffffff",
+                     fg="#5f6368").pack(fill="x", pady=16)
+        win._thumbs = {}
+        for key, v in items:
+            row = tk.Frame(fr, bg="#ffffff", pady=4)
+            row.pack(fill="x")
+            th = tk.Label(row, text="📖", font=F(18), bg="#f1f3f4", width=3)
+            th.pack(side="left", padx=(0, 8))
+            col = tk.Frame(row, bg="#ffffff")
+            col.pack(side="left", fill="x", expand=True)
+            exists = bool(v.get("path")) and os.path.exists(v["path"])
+            n = max(1, v.get("n") or 1)
+            pct = int((v.get("page", 0) + 1) * 100 / n)
+            when = datetime.datetime.fromtimestamp(v.get("t", 0)).strftime("%m월 %d일") if v.get("t") else ""
+            tk.Label(col, text=(v.get("name") or "?")[:46], font=F(10, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+            tk.Label(col, text=(f"{v.get('page', 0) + 1} / {n}쪽 · {pct}% · {when}" if exists else "파일이 옮겨졌거나 지워졌어요"),
+                     font=F(9), fg="#5f6368" if exists else "#c5221f", bg="#ffffff", anchor="w").pack(fill="x")
+            bar = tk.Canvas(col, height=4, bg="#e8eaed", highlightthickness=0)
+            bar.pack(fill="x", pady=(2, 0))
+            bar.bind("<Configure>", lambda e, c=bar, k=pct: (c.delete("all"), c.create_rectangle(0, 0, e.width * k / 100, 4,
+                                                                                                      fill="#1a73e8", outline="")))
+            if exists:
+                tk.Button(row, text="열기", font=F(9), relief="flat", bg="#e8f0fe", fg="#1a73e8", padx=10,
+                          command=lambda p=v["path"]: (win._close(), self.book_open(p))).pack(side="right", padx=(4, 0))
+            tk.Button(row, text="빼기", font=F(9), relief="flat", bg="#f1f3f4", padx=6,
+                      command=lambda k=key: (self._bk_lib_remove(k), self.book_library())).pack(side="right")
+            if exists:
+                self._bk_cover_async(key, v["path"], th, win)
+        tk.Label(fr, text="빼기는 목록에서만 빼요. 책 파일은 그대로예요.", font=F(8), fg="#80868b", bg="#ffffff",
+                 anchor="w").pack(fill="x", pady=(6, 0))
+
+    def _bk_lib_remove(self, key):
+        marks = dict(self.conf.get("book_marks") or {})
+        marks.pop(key, None)
+        self.conf["book_marks"] = marks
+        save_conf(self.conf)
+
+    def _bk_cover_async(self, key, path, label, win):
+        """표지 작은 그림 (PDF 첫 쪽 · EPUB 표지) — 한 번 만들면 저장해 둠"""
+        d = os.path.join(CONF_DIR, "book_covers")
+        fn = os.path.join(d, key + ".png")
+
+        def show(fp):
+            try:
+                from PIL import Image, ImageTk
+                if not label.winfo_exists():
+                    return
+                im = ImageTk.PhotoImage(Image.open(fp))
+                win._thumbs[key] = im
+                label.configure(image=im, text="", width=0)
+            except Exception:
+                pass
+        if os.path.exists(fn):
+            return show(fn)
+
+        def work():
+            try:
+                from PIL import Image
+                ext = os.path.splitext(path)[1].lower()
+                im = None
+                if ext == ".pdf":
+                    import pypdfium2 as pdfium
+                    with self.__dict__.setdefault("_cover_lock", threading.Lock()):
+                        doc = pdfium.PdfDocument(path)
+                        pg = doc[0]
+                        bm = pg.render(scale=0.25)
+                        im = bm.to_pil().copy()
+                        bm.close()
+                        pg.close()
+                        doc.close()
+                elif ext == ".epub":
+                    import zipfile
+                    z = zipfile.ZipFile(path)
+                    cands = [n for n in z.namelist() if re.search(r"cover.*\.(jpe?g|png)$", n, re.I)] or \
+                            [n for n in z.namelist() if re.search(r"\.(jpe?g|png)$", n, re.I)]
+                    if cands:
+                        im = Image.open(io.BytesIO(z.read(cands[0]))).convert("RGB")
+                if im is None:
+                    return
+                im.thumbnail((40, 56))
+                os.makedirs(d, exist_ok=True)
+                im.save(fn)
+                self.q.put(lambda: show(fn))
+            except Exception:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    # ---------- 미디어 키 · 이어폰 버튼 ----------
+    def _bk_media_keys(self, on):
+        """책 창이 열려 있는 동안: 키보드 ⏯·⏭·⏮ 키와 블루투스 이어폰 버튼으로 읽기·멈춤·문단 이동"""
+        if os.name != "nt":
+            return
+        if not on:
+            tid = getattr(self, "_mk_tid", None)
+            self._mk_tid = None
+            if tid:
+                try:
+                    import ctypes
+                    ctypes.windll.user32.PostThreadMessageW(tid, 0x0012, 0, 0)    # WM_QUIT
+                except Exception:
+                    pass
+            return
+        if getattr(self, "_mk_tid", None) or not self.conf.get("book_media_keys", True):
+            return
+
+        def run():
+            try:
+                import ctypes
+                from ctypes import wintypes
+                u = ctypes.windll.user32
+                self._mk_tid = ctypes.windll.kernel32.GetCurrentThreadId()
+                keys = {0x5B01: (0xB3, self.book_toggle), 0x5B02: (0xB0, lambda: self.book_para(1)),
+                        0x5B03: (0xB1, lambda: self.book_para(-1)), 0x5B04: (0xB2, self.book_pause)}
+                got = [hid for hid, (vk, _f) in keys.items() if u.RegisterHotKey(None, hid, 0x4000, vk)]
+                msg = wintypes.MSG()
+                while u.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                    if msg.message == 0x0312 and msg.wParam in keys:
+                        f = keys[msg.wParam][1]
+                        self.q.put(f)
+                for hid in got:
+                    u.UnregisterHotKey(None, hid)
+            except Exception as e:
+                self._log_error(e)
+            finally:
+                self._mk_tid = None
+        threading.Thread(target=run, daemon=True).start()
+
+    # ---------- MP3 오디오북 만들기 ----------
+    def _book_line_audio(self, b, page, idx, mult):
+        """문장 하나 → (소리, 표본수) — 끝에 쉼 포함 (문단 끝은 길게)"""
+        us = self._book_units(b, page)
+        if not (0 <= idx < len(us)):
+            return [], 44100
+        u = us[idx]
+        line = sup_ko_read(book_speakable(u["t"], self.conf.get("book_pron") or {}))
+        if not re.search(r"[가-힣A-Za-z0-9]", line):
+            return [], 44100
+        with self.__dict__.setdefault("_nat_lock", threading.Lock()):
+            out, sr = self._nat_render([line], rate=None, mult=mult, en=self.conf.get("book_en", True))
+        self._nat_touch = time.time()
+        if out is None:
+            raise RuntimeError("voice")
+        return list(out) + [0.0] * int(sr * (1.0 if u["end"] else 0.55) / mult), sr
+
+    def book_export_dialog(self):
+        b = getattr(self, "_book", None)
+        if not b or not b.get("n") or b.get("scan"):
+            return
+        if not self._nat_ready():
+            return self._book_need_voice()
+        try:
+            import lameenc  # noqa: F401
+        except Exception:
+            return self._book_msg("MP3를 만드는 부품(lameenc)이 없어요. 새로 만든 exe에는 들어 있어요.")
+        F = self._sup_font
+        win = CardWin(self.root, self)
+        win.title("오디오북 만들기")
+        win.pos_key = "book_export"
+        fr = tk.Frame(win, bg="#ffffff", padx=8, pady=6)
+        fr.pack(fill="both", expand=True)
+        title = b.get("title") or os.path.splitext(b["name"])[0]
+        tk.Label(fr, text=f"🎧 MP3 오디오북 만들기 — {title[:30]}", font=F(11, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        tk.Label(fr, text="이동 중에 이어폰으로 듣는 공부용. 만든 파일은 이 PC에만 저장돼요.", font=F(9), fg="#5f6368",
+                 bg="#ffffff", anchor="w").pack(fill="x", pady=(2, 8))
+        rng = tk.StringVar(value="here")
+        toc = b.get("toc") or []
+        chap = self._bk_chapter(b)
+        opts = [("all", "책 전체"), ("here", f"지금 읽는 곳({b['page'] + 1}쪽)부터 끝까지")]
+        if chap:
+            opts.append(("chap", f"이 장만: {chap[:24]}"))
+        opts.append(("pages", "쪽 범위:"))
+        if toc:
+            opts.append(("chaps", "장 고르기 (아래 목록에서 여러 개)"))
+        pf = None
+        for v, lab in opts:
+            r = tk.Radiobutton(fr, text=lab, value=v, variable=rng, font=F(10), bg="#ffffff", anchor="w")
+            r.pack(fill="x")
+            if v == "pages":
+                pf = tk.Frame(fr, bg="#ffffff")
+                pf.pack(fill="x", padx=(26, 0))
+                e_a = tk.Entry(pf, width=6, font=F(10))
+                e_a.insert(0, str(b["page"] + 1))
+                e_a.pack(side="left")
+                tk.Label(pf, text="쪽 ~", bg="#ffffff", font=F(10)).pack(side="left", padx=4)
+                e_b = tk.Entry(pf, width=6, font=F(10))
+                e_b.insert(0, str(min(b["n"], b["page"] + 30)))
+                e_b.pack(side="left")
+                tk.Label(pf, text=f"쪽  (전체 {b['n']}쪽)", bg="#ffffff", font=F(9), fg="#5f6368").pack(side="left", padx=4)
+        lb = None
+        if toc:
+            lb = tk.Listbox(fr, height=min(8, len(toc)), selectmode="multiple", font=F(9), activestyle="none", exportselection=False)
+            for t_, pg in toc:
+                lb.insert("end", f"{t_[:40]}  · {pg + 1}쪽")
+            lb.pack(fill="x", padx=(26, 0), pady=(2, 4))
+            lb.bind("<<ListboxSelect>>", lambda e: rng.set("chaps"))
+        tk.Label(fr, text="파일 나누기", font=F(10, "bold"), bg="#ffffff", anchor="w").pack(fill="x", pady=(8, 0))
+        split = tk.StringVar(value="chapter" if toc else "30")
+        sr_ = tk.Frame(fr, bg="#ffffff")
+        sr_.pack(fill="x")
+        if toc:
+            tk.Radiobutton(sr_, text="장마다", value="chapter", variable=split, font=F(10), bg="#ffffff").pack(side="left")
+        tk.Radiobutton(sr_, text="30분마다", value="30", variable=split, font=F(10), bg="#ffffff").pack(side="left")
+        tk.Radiobutton(sr_, text="한 파일로", value="one", variable=split, font=F(10), bg="#ffffff").pack(side="left")
+        tk.Label(fr, text="음질", font=F(10, "bold"), bg="#ffffff", anchor="w").pack(fill="x", pady=(8, 0))
+        kb = tk.IntVar(value=int(self.conf.get("book_mp3_kbps", 64)))
+        qr = tk.Frame(fr, bg="#ffffff")
+        qr.pack(fill="x")
+        tk.Radiobutton(qr, text="64kbps (1시간 약 28MB · 추천)", value=64, variable=kb, font=F(10), bg="#ffffff").pack(side="left")
+        tk.Radiobutton(qr, text="48kbps (1시간 약 21MB)", value=48, variable=kb, font=F(10), bg="#ffffff").pack(side="left")
+        default_dir = os.path.join(os.path.expanduser("~"), "Documents", "스누피 오디오북", book_safe_name(title))
+        out_dir = tk.StringVar(value=self.conf.get("book_mp3_dir_" + self._book_key(b["path"])) or default_dir)
+        dr = tk.Frame(fr, bg="#ffffff")
+        dr.pack(fill="x", pady=(8, 0))
+        tk.Label(dr, text="저장할 곳:", font=F(9), bg="#ffffff").pack(side="left")
+        tk.Label(dr, textvariable=out_dir, font=F(9), fg="#1a73e8", bg="#ffffff", anchor="w").pack(side="left", fill="x", expand=True)
+
+        def pick_dir():
+            d_ = filedialog.askdirectory(title="오디오북 저장할 폴더")
+            if d_:
+                out_dir.set(os.path.join(d_, book_safe_name(title)))
+        tk.Button(dr, text="바꾸기", font=F(9), relief="flat", bg="#f1f3f4", padx=8, command=pick_dir).pack(side="right")
+        tk.Label(fr, text=f"빠르기 {self._book_mult():.1f}배 · 목소리 {nat_sid(self.conf) + 1}번 · 영어 읽기 "
+                          f"{'켬' if self.conf.get('book_en', True) else '끔'} · 발음 사전 그대로 들어가요. 만드는 동안 PC는 평소처럼 써도 돼요.",
+                 font=F(8), fg="#5f6368", bg="#ffffff", anchor="w", justify="left", wraplength=440).pack(fill="x", pady=(6, 0))
+
+        def start():
+            r = rng.get()
+            n = b["n"]
+            if r == "all":
+                pages = list(range(n))
+            elif r == "here":
+                pages = list(range(b["page"], n))
+            elif r == "chap":
+                s0 = max(pg for t_, pg in toc if pg <= b["page"])
+                nxts = [pg for t_, pg in toc if pg > s0]
+                pages = list(range(s0, nxts[0] if nxts else n))
+            elif r == "pages":
+                try:
+                    a0 = max(1, int(re.sub(r"\D", "", e_a.get()))) - 1
+                    z0 = min(n, int(re.sub(r"\D", "", e_b.get())))
+                except ValueError:
+                    return
+                pages = list(range(a0, max(a0 + 1, z0)))
+            else:
+                sel = list(lb.curselection()) if lb else []
+                if not sel:
+                    return
+                pages = []
+                for k in sel:
+                    s0 = toc[k][1]
+                    e0 = toc[k + 1][1] if k + 1 < len(toc) else n
+                    pages += list(range(s0, max(s0 + 1, e0)))
+                pages = sorted(set(pages))
+            self.conf["book_mp3_kbps"] = kb.get()
+            self.conf["book_mp3_dir_" + self._book_key(b["path"])] = out_dir.get()
+            save_conf(self.conf)
+            win._close()
+            self._bk_export_start(b, pages, split.get(), kb.get(), out_dir.get(), title)
+        row = tk.Frame(fr, bg="#ffffff")
+        row.pack(fill="x", pady=(10, 0))
+        tk.Button(row, text="만들기 시작", font=F(10, "bold"), relief="flat", bg="#1a73e8", fg="white", padx=12,
+                  command=start).pack(side="left")
+        tk.Button(row, text="닫기", font=F(9), relief="flat", bg="#f1f3f4", padx=8, command=win._close).pack(side="right")
+
+    def _bk_export_start(self, b, pages, split, kbps, out_dir, title):
+        if getattr(self, "_exp", None) and self._exp.get("run"):
+            return self._book_msg("오디오북을 이미 만들고 있어요. 다 끝난 뒤에 다시 해 주세요.")
+        ex = {"run": True, "pause": False, "cancel": False, "pages": pages, "split": split, "kbps": kbps, "dir": out_dir,
+              "title": title, "done": 0, "files": [], "t0": time.time(), "audio_s": 0.0, "msg": "준비 중…", "b": b,
+              "mult": self._book_mult(), "total": max(1, sum(1 for _ in pages))}
+        self._exp = ex
+        self._bk_export_card()
+        threading.Thread(target=self._bk_export_work, args=(ex,), daemon=True).start()
+
+    def _bk_export_work(self, ex):
+        import lameenc
+        b = ex["b"]
+        os.makedirs(ex["dir"], exist_ok=True)
+        prog_fn = os.path.join(ex["dir"], "_스누피_진행.json")
+        resume = {}
+        try:
+            with open(prog_fn, encoding="utf-8") as f:
+                resume = json.load(f)
+            if resume.get("key") != self._book_key(b["path"]) or resume.get("pages") != ex["pages"] or resume.get("split") != ex["split"]:
+                resume = {}
+        except Exception:
+            resume = {}
+        toc = b.get("toc") or []
+
+        def chapter_of(p):
+            cur = None
+            for k, (t_, pg) in enumerate(toc):
+                if pg <= p:
+                    cur = k
+            return cur
+        track_no, enc, fh, part, cur_ch, secs = 0, None, None, None, None, 0.0
+        done_tracks = list(resume.get("done") or [])
+        skip_until = int(resume.get("tracks_done", 0))
+
+        def open_track(name_hint):
+            nonlocal enc, fh, part, track_no, secs
+            track_no += 1
+            secs = 0.0
+            if track_no <= skip_until:
+                enc = fh = part = None
+                return
+            nm = f"{track_no:02d} {book_safe_name(name_hint)[:60]}.mp3"
+            part = os.path.join(ex["dir"], nm)
+            fh = open(part + ".part", "wb")
+            fh.write(book_id3(ex["title"], name_hint, track_no))
+            enc = lameenc.Encoder()
+            enc.set_bit_rate(ex["kbps"])
+            enc.set_in_sample_rate(44100)
+            enc.set_channels(1)
+            enc.set_quality(2)
+
+        def close_track():
+            nonlocal enc, fh, part
+            if fh is not None:
+                fh.write(enc.flush())
+                fh.close()
+                os.replace(part + ".part", part)
+                ex["files"].append(os.path.basename(part))
+                done_tracks.append(os.path.basename(part))
+                with open(prog_fn, "w", encoding="utf-8") as f:
+                    json.dump({"key": self._book_key(b["path"]), "pages": ex["pages"], "split": ex["split"],
+                               "tracks_done": track_no, "done": done_tracks}, f, ensure_ascii=False)
+            enc = fh = part = None
+        try:
+            for pi, p in enumerate(ex["pages"]):
+                ch = chapter_of(p)
+                if ex["split"] == "chapter" and (track_no == 0 or ch != cur_ch):
+                    close_track()
+                    open_track(toc[ch][0] if ch is not None else f"{p + 1}쪽부터")
+                    cur_ch = ch
+                elif track_no == 0:
+                    open_track(ex["title"] if ex["split"] == "one" else f"{p + 1}쪽부터")
+                us = self._book_units(b, p)
+                for i in range(len(us)):
+                    while ex["pause"] and not ex["cancel"]:
+                        time.sleep(0.3)
+                    if ex["cancel"]:
+                        raise KeyboardInterrupt
+                    if fh is None:                            # 이미 다 만든 트랙: 건너뜀 (이어 만들기)
+                        if ex["split"] == "30" and us[i]["end"]:
+                            secs += len(us[i]["t"]) * 0.22 / ex["mult"]
+                            if secs >= 1800:
+                                open_track(f"{p + 1}쪽부터")
+                        continue
+                    smp, sr = self._book_line_audio(b, p, i, ex["mult"])
+                    if smp:
+                        import array
+                        pcm = array.array("h", (max(-32768, min(32767, int(x * 32767))) for x in smp))
+                        fh.write(enc.encode(pcm.tobytes()))
+                        secs += len(smp) / sr
+                        ex["audio_s"] += len(smp) / sr
+                    if ex["split"] == "30" and secs >= 1800 and us[i]["end"]:
+                        close_track()
+                        open_track(f"{p + 1}쪽부터")
+                ex["done"] = pi + 1
+                ex["msg"] = f"{p + 1}쪽까지 만들었어요"
+                self.q.put(self._bk_export_card_update)
+            close_track()
+            try:
+                os.remove(prog_fn)
+            except OSError:
+                pass
+            ex["msg"] = f"다 만들었어요! MP3 {len(done_tracks)}개"
+            self.q.put(lambda: self.say_text("오디오북을 다 만들었어요! 폴더를 열어 볼게요."))
+            self.q.put(lambda: self._bk_open_dir(ex["dir"]))
+        except KeyboardInterrupt:
+            try:
+                if fh is not None:
+                    fh.close()
+                    os.remove(part + ".part")
+            except Exception:
+                pass
+            ex["msg"] = "그만 만들었어요. 다 만든 파일은 그대로 있어요. 같은 범위로 다시 시작하면 이어서 만들어요."
+        except Exception as e:
+            self._log_error(e)
+            ex["msg"] = "만들다가 멈췄어요. 다시 시작하면 다 만든 트랙 다음부터 이어서 만들어요."
+        finally:
+            ex["run"] = False
+            self.q.put(self._bk_export_card_update)
+
+    def _bk_open_dir(self, d):
+        try:
+            if os.name == "nt":
+                os.startfile(d)
+        except Exception:
+            pass
+
+    def _bk_export_card(self):
+        F = self._sup_font
+        old = getattr(self, "_exp_win", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.lift()
+                return
+        except Exception:
+            pass
+        win = CardWin(self.root, self)
+        win.title("오디오북 만드는 중")
+        win.pos_key = "book_export_run"
+        self._exp_win = win
+        fr = tk.Frame(win, bg="#ffffff", padx=8, pady=6)
+        fr.pack(fill="both", expand=True)
+        win._t = tk.Label(fr, text="🎧 오디오북 만드는 중", font=F(11, "bold"), bg="#ffffff", anchor="w")
+        win._t.pack(fill="x")
+        win._bar = tk.Canvas(fr, height=8, bg="#e8eaed", highlightthickness=0, width=380)
+        win._bar.pack(fill="x", pady=6)
+        win._m = tk.Label(fr, text="", font=F(9), fg="#3c4043", bg="#ffffff", anchor="w", justify="left", wraplength=400)
+        win._m.pack(fill="x")
+        row = tk.Frame(fr, bg="#ffffff")
+        row.pack(fill="x", pady=(8, 0))
+        win._pb = tk.Button(row, text="잠깐 멈춤", font=F(9), relief="flat", bg="#f1f3f4", padx=8,
+                            command=lambda: self._exp and (self._exp.__setitem__("pause", not self._exp["pause"]),
+                                                           self._bk_export_card_update()))
+        win._pb.pack(side="left")
+        tk.Button(row, text="그만 만들기", font=F(9), relief="flat", bg="#f1f3f4", padx=8,
+                  command=lambda: self._exp and self._exp.__setitem__("cancel", True)).pack(side="left", padx=6)
+        tk.Button(row, text="폴더 열기", font=F(9), relief="flat", bg="#e8f0fe", fg="#1a73e8", padx=8,
+                  command=lambda: self._exp and self._bk_open_dir(self._exp["dir"])).pack(side="right")
+        self._bk_export_card_update()
+
+    def _bk_export_card_update(self):
+        ex = getattr(self, "_exp", None)
+        win = getattr(self, "_exp_win", None)
+        try:
+            if not ex or win is None or not win.winfo_exists():
+                return
+        except Exception:
+            return
+        tot = max(1, len(ex["pages"]))
+        frac = ex["done"] / tot
+        el = time.time() - ex["t0"]
+        left = (el / frac - el) if frac > 0.02 else None
+        win._bar.delete("all")
+        W = max(10, win._bar.winfo_width())
+        win._bar.create_rectangle(0, 0, int(W * frac), 8, fill="#1a73e8", outline="")
+        mins = int(ex["audio_s"] // 60)
+        txt = (f"{ex['done']} / {tot}쪽 · {int(frac * 100)}% · 지금까지 소리 {mins // 60}시간 {mins % 60}분 · MP3 {len(ex['files'])}개"
+               + (f"\n남은 시간 약 {int(left // 3600)}시간 {int(left % 3600 // 60)}분" if left and ex["run"] else "")
+               + (f"\n{ex['msg']}" if ex.get("msg") else ""))
+        if ex["pause"] and ex["run"]:
+            txt += "\n(잠깐 멈춤 · '이어 만들기'를 누르세요)"
+        win._m.configure(text=txt)
+        win._pb.configure(text="이어 만들기" if ex["pause"] else "잠깐 멈춤", state="normal" if ex["run"] else "disabled")
+        win._t.configure(text="🎧 오디오북 " + ("만드는 중" if ex["run"] else "만들기 끝"))
 
     def _book_msg(self, text):
         F = self._sup_font
@@ -12827,14 +14765,24 @@ class BookReaderMixin:
 
     def _book_menu(self, m):
         b = getattr(self, "_book", None)
+        sub = tk.Menu(m, tearoff=0)
         if b:
-            m.add_command(label=f"📖 읽는 중인 책 창 보기 ({b['name'][:20]})", command=self._book_view)
-            return
-        m.add_command(label="📖 PDF 책 읽기…", command=self.book_open)
-        last = self.book_last()
-        if last:
-            m.add_command(label=f"📖 이어 읽기: {last['name'][:24]} ({last['page'] + 1}쪽)",
-                          command=lambda p=last["path"]: self.book_open(p))
+            sub.add_command(label=f"읽는 중인 책 보기 ({b['name'][:24]})", command=self._book_view)
+            if b.get("state") == "play":
+                sub.add_command(label="책 읽기 멈춤", command=self.book_pause)
+            sub.add_command(label="다른 책 열기…", command=self.book_open)
+        else:
+            sub.add_command(label="책 열기 (PDF·TXT·EPUB)…", command=self.book_open)
+            last = self.book_last()
+            if last:
+                sub.add_command(label=f"이어 읽기: {last['name'][:24]} ({last['page'] + 1}쪽)",
+                                command=lambda p=last["path"]: self.book_open(p))
+        sub.add_command(label="📚 내 서재…", command=self.book_library)
+        ex = getattr(self, "_exp", None)
+        if ex and ex.get("run"):
+            sub.add_command(label=f"🎧 오디오북 만드는 중 ({int(ex['done'] * 100 / max(1, len(ex['pages'])))}%) 보기",
+                            command=self._bk_export_card)
+        m.add_cascade(label="📖 책 읽기 (PDF·TXT·EPUB)" + (" · 읽는 중" if b and b.get("state") == "play" else ""), menu=sub)
 
 
 class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
@@ -14367,7 +16315,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
                 "\n\n" + self._brain_report_text() +
                 f"\n\n【습관】 기록 {h}개 (최근 30일)\n" +
                 ("\n".join(f"· {n}: {c}번" for (k, n), c in top) if top else "· 아직 기록이 없어요") +
-                "\n\n지울 때: 우클릭 → AI 연결하기 → 스누피 학습 → 학습 내용 지우기")
+                "\n\n지울 때: 우클릭 → 🧠 스누피 학습·기억 → 학습 내용 지우기")
         self.show_notice_card(f"{self.name}가 배운 것", body)
 
     TEACHER_PROMPT = (
@@ -15865,7 +17813,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
             "【확인·지우기】\n"
             "· '내 이름 뭐야?', '나에 대해 뭐 알아?'처럼 물어보면 대답해요.\n"
             "· '취미 잊어줘', '나에 대한 거 다 잊어줘'라고 하면 지워요. 아래 [모두 지우기]도 있어요.\n"
-            "· 기억하기를 끄려면 우클릭 → 스누피 학습 → '대화에서 나에 대해 기억하기'를 끄세요.")
+            "· 기억하기를 끄려면 우클릭 → 🧠 스누피 학습·기억 → '대화에서 나에 대해 기억하기'를 끄세요.")
 
         self.show_notice_card("스누피가 기억하는 나", body)
 
@@ -16886,6 +18834,26 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
         self._last_prompt = prompt.strip()
         if getattr(self, "_log_cur", None) is not None:
             self._log_cur["q"] = prompt.strip()
+        kind_ = "talk" if ov else getattr(self, "_ask_kind", "talk")
+        self._ask_kind = "talk"
+        if kind_ == "pc":                          # 'PC 도움'을 고름: PC 사용법 따라 하기로
+            pk = self.pc_task_match(prompt) or self.pc_task_match(prompt + " 방법")
+            self._log_route("PC 도움 (직접 고름)")
+            if pk:
+                self.root.after(250, lambda: self.pc_guide(pk))
+            else:
+                self.say_text("어떤 일인지 잘 모르겠어요. 서포트 버튼 → PC 사용법 따라 하기에서 골라 주세요. "
+                              "지금 창 설명부터 해 볼게요.")
+                self.root.after(400, lambda: self.support_help_now(""))
+            return
+        if kind_ == "shop":                        # '쇼핑·검색 도움'을 고름: 지금 화면을 읽고 할 일 짚기
+            self._log_route("쇼핑·검색 도움 (직접 고름)")
+            where = sup_where_word(prompt)
+            goal = sup_help_goal(prompt) or sup_help_goal(prompt + " 도와줘")
+            if not goal and not where:
+                goal = prompt.strip()[:80]           # 직접 골랐으니 적은 말 그대로 목적으로 ('환불하고 싶어')
+            self.root.after(250, lambda: self.support_help_now(goal or "", query=None if goal else where))
+            return
         if not flags.get("force_ai") and self._sup_route(prompt):
             return                                # '도와줘'·'환불 어디 있어?' → 서포트 모드(화면 도우미)
         force = bool(flags.get("force_ai"))      # 사용자가 'AI에게 물어보기'를 직접 고른 경우: 스누피 판단 건너뜀
@@ -17935,7 +19903,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
         "③ 고치기: 표에서 단계를 더블클릭하면 값(초·키·위치)을 바꿀 수 있어요.\n"
         "   ▲ ▼ 로 순서를 바꾸고, [빼기]로 단계를 지워요.\n"
         "④ 반복 횟수를 정하고 [저장] → [▶ 시험 실행]으로 한 번 돌려 보세요.\n\n"
-        "【실행하기】 스누피 우클릭 → PC 도우미 → 매크로 → 매크로 이름\n"
+        "【실행하기】 스누피 우클릭 → 🚀 프로그램 열기·매크로 → 매크로 → 매크로 이름\n"
         "   → 지금 실행(5초 뒤) / 몇 분 뒤 실행 / 시각 정해서 실행(예: 15:30)\n\n"
         "【멈추기】 Ctrl + Alt + S  또는  마우스를 화면 왼쪽 위 모서리로 휙\n\n"
         "【주의】 클릭 위치는 화면 좌표예요. 대상 창을 옮기거나 크기를 바꾸면 위치를 다시 찍어 주세요.\n"
@@ -18214,7 +20182,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
             name_box.config(values=list(ms.keys()))
             self.build_menu()
             if not quiet:
-                say(f"'{nm}'을(를) 저장했어요. 실행: 스누피 우클릭 → PC 도우미 → 매크로", "#188038")
+                say(f"'{nm}'을(를) 저장했어요. 실행: 스누피 우클릭 → 🚀 프로그램 열기·매크로 → 매크로", "#188038")
             return nm
 
         def test_run():
@@ -18429,9 +20397,33 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
         """물어보기 입력창. (질문, 'fast'|'deep'|'auto') 반환, 취소면 (None, None)"""
         win = CardWin(self.root, self)
         win.title(f"{self.name}에게 물어보기")
+        win.pos_key = "ask"                             # 닫은 자리 기억
         win.resizable(False, False)
         frame = tk.Frame(win, padx=16, pady=14)
         frame.pack(fill="both", expand=True)
+        # 할 일 고르기: 대화(기본 · 지금처럼 알아서) / PC 도움 / 쇼핑·검색 도움 — 스누피가 헷갈릴 때 사람이 정해 주는 칸
+        kind = {"v": "talk"}
+        seg = tk.Frame(frame)
+        seg.pack(fill="x", pady=(0, 8))
+        KINDS = (("talk", "💬 대화"), ("pc", "🖥 PC 도움"), ("shop", "🛒 쇼핑·검색 도움"))
+        HINTS = {"talk": "평소처럼 말해요. 스누피가 알아서 대화·계산·날씨·알람·PC 도움·화면 도움으로 골라요.",
+                 "pc": "PC 쓰는 법을 물어보면 화면에서 짚으며 따라 하게 해요.  예) 화면 캡처, 글씨 크게, USB에 옮기기",
+                 "shop": "지금 보는 쇼핑·외국 사이트를 읽고 할 일을 짚어요.  예) 환불하고 싶어, 쿠폰 찾아줘, 배송 확인"}
+        seg_btns = {}
+        hint_lbl = tk.Label(frame, text=HINTS["talk"], font=("맑은 고딕", 8), fg="#5f6368", anchor="w", justify="left",
+                            wraplength=500)
+
+        def pick_kind(k):
+            kind["v"] = k
+            for kk, bt in seg_btns.items():
+                bt.configure(bg="#e8f0fe" if kk == k else "#f1f3f4", fg="#1a73e8" if kk == k else "#3c4043",
+                             font=("맑은 고딕", 9, "bold") if kk == k else ("맑은 고딕", 9))
+            hint_lbl.configure(text=HINTS[k])
+        for k, lab in KINDS:
+            seg_btns[k] = tk.Button(seg, text=lab, relief="flat", padx=10, pady=2, cursor="hand2",
+                                    command=lambda kk=k: pick_kind(kk))
+            seg_btns[k].pack(side="left", padx=(0, 6))
+        pick_kind("talk")
         prov = self._provider()
         if prov == "gemini":
             fast_m, deep_m = self._fast_model(), self._deep_model()
@@ -18451,6 +20443,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
                     + "   (바꾸기: 우클릭 → AI 연결하기)")
         tk.Label(frame, text=head, font=("맑은 고딕", 8), fg="#1a73e8" if linked else "#5f6368",
                  anchor="w", wraplength=500, justify="left").pack(fill="x", pady=(2, 0))
+        hint_lbl.pack(fill="x", pady=(0, 8), after=seg)
         txt = tk.Text(frame, width=56, height=4, font=("맑은 고딕", 10), wrap="word")
         txt.pack(fill="x", pady=(6, 4))
         # 사용법: 평소엔 숨겨 두고, [❔ 사용법 보기]를 누르면 펼쳐짐
@@ -18482,10 +20475,10 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
             + ("" if linked else "· 설명·뉴스(무료): 블랙홀이 뭐야? → 위키백과 요약 / 오늘 뉴스 → 구글 뉴스 제목\n") +
             "· 메모: 메모: 우유 사기 / 은행 가기 메모해 줘\n"
             "    → 3시간마다 '이거 잊지 마~'라고 알려 줘요(노래 중이면 노래가 끝난 뒤).\n"
-            "    → 다 하면 우클릭 → 간단 메모 → '✔ 다 했어요'로 지워요.\n"
+            "    → 다 하면 우클릭 → 📝 메모·알람 → '✔ 다 했어요'로 지워요.\n"
             "· 타이머·알람: 10분 뒤 알려줘 / 1시간 30분 후 회의 / 3시에 회의 / 오후 3시 반 병원 / 15:30 회의 / 내일 9시 출근\n"
             "    → 시간이 되면 '⏰ 오후 3시야! 회의 시간이에요!'라고 알려 줘요. 스누피를 눌러 확인할 때까지 떠 있어요.\n"
-            "    → 취소는 우클릭 → 타이머·알람.\n\n"
+            "    → 취소는 우클릭 → 📝 메모·알람.\n\n"
             "【AI로 하는 일】\n"
             "· " + search_line + "\n"
             "· ○○ 찾아줘 / 알아봐줘 / 검색해줘 → 언제나 검색해서 대답해요.\n"
@@ -18515,7 +20508,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
         def send(mode):
             out["text"] = txt.get("1.0", "end").strip()
             out["mode"] = mode
-            win.destroy()
+            self._ask_kind = kind["v"]
+            win._close() if hasattr(win, "_close") else win.destroy()
 
         deep_once = tk.BooleanVar(value=False)
 
@@ -18558,7 +20552,12 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
             tk.Button(row, text="자동", command=lambda: send("auto"), padx=8).pack(side="right")
             tk.Button(row, text=f"빠르게 묻기 ({fast_m})", command=lambda: send("fast"),
                       bg="#1a73e8", fg="white", padx=8).pack(side="left")
+        self._ask_kind = "talk"
         self._place_clear_of_pet(win)
+        win.update_idletasks()
+        saved = self.card_pos_get("ask", win.winfo_reqwidth(), win.winfo_reqheight())
+        if saved:
+            win.geometry(f"+{saved[0]}+{saved[1]}")
         txt.focus_force()
         win.grab_set()
         self.root.wait_window(win)
@@ -20877,15 +22876,23 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
     def build_menu(self):
         m = self.menu
         m.delete(0, "end")
-        self._sup_menu(m)                         # 맨 위: 서포트 모드 (화면 도우미)
-        self._pc_menu(m)                          # PC 사용 도우미 · 안전 지킴이
-        self._book_menu(m)                        # 📖 PDF 책 읽기 (보기 + 읽어 주기)
-        m.add_command(label=f"{self.name}에게 물어보기" + (" (AI)" if self._ai_on() else ""), command=self.ask_ai)
+        # ── 매일 쓰는 일 ──
+        m.add_command(label=f"💬 {self.name}에게 물어보기" + (" (AI)" if self._ai_on() else ""), command=self.ask_ai)
         ll = getattr(self, "_last_local", None)
         if ll and time.time() - ll[1] < 600:     # 방금 스누피가 대화로 받은 말 → 판단 고치기
             m.add_command(label=f"↪ 방금 말 다르게 처리하기: “{ll[0][:16]}”",
                           command=lambda t=ll[0]: self.open_redo_card(t))
-        memo_m = tk.Menu(m, tearoff=0)
+        hk = "" if getattr(self, "_sup_hk_ok", True) else " · 단축키는 다른 프로그램이 쓰는 중"
+        m.add_command(label=f"🙋 지금 화면 도와줘 (Ctrl+Shift+H){hk}", command=lambda: self.support_help_now(""))
+        m.add_command(label="🔎 화면에서 말 찾기…", command=self.support_search_dialog)
+        if getattr(self, "_sup_marks", None):
+            m.add_command(label="    화면 표시 지우기", command=self._sup_clear_marks)
+        self._book_menu(m)                        # 📖 PDF 책 읽기 (보기 + 읽어 주기)
+        self._pc_task_menu(m)                     # 🖥 PC 사용법 따라 하기
+        m.add_separator()
+        # ── 메모·알람 / 날씨 / 프로그램 ──
+        ma_m = tk.Menu(m, tearoff=0)
+        memo_m = ma_m
         memo_m.add_command(label="메모 추가...", command=self.add_memo_dialog)
         memos = self._memos()
         if memos:
@@ -20894,12 +22901,11 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
                 memo_m.add_command(label=f"✔ 다 했어요: {mm['text'][:30]}", command=lambda k=i: self.remove_memo(k))
             memo_m.add_separator()
             memo_m.add_command(label="메모 모두 지우기", command=lambda: self.remove_memo(None))
-        memo_m.add_separator()
         self.memo_alert_var = tk.BooleanVar(value=self.conf.get("memo_alert", True))
         memo_m.add_checkbutton(label="3시간마다 메모 알려 주기", variable=self.memo_alert_var,
                                command=self.toggle_memo_alert)
-        m.add_cascade(label=f"간단 메모 ({len(memos)}개)", menu=memo_m)
-        al_m = tk.Menu(m, tearoff=0)
+        memo_m.add_separator()
+        al_m = ma_m
         al_m.add_command(label="타이머·알람 맞추기...", command=self.add_alarm_dialog)
         alarms = self._alarms()
         if alarms:
@@ -20909,19 +22915,25 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
                 al_m.add_command(label=f"✖ 취소: {when} {a.get('label') or ''}".strip(),
                                  command=lambda k=i: self.cancel_alarm(k))
             al_m.add_command(label="알람 모두 취소", command=lambda: self.cancel_alarm(None))
-        m.add_cascade(label=f"타이머·알람 ({len(alarms)}개)", menu=al_m)
-        m.add_command(label="매일/매주 알림 규칙 관리", command=self.open_rules_dialog)
-        m.add_command(label="날씨 보기", command=lambda: self._do_intent("weather", ""))
-        m.add_command(label="날씨 지역 · 기상 알림 설정...", command=self.open_weather_settings)
-        m.add_separator()
-        talk_m = tk.Menu(m, tearoff=0)
+        ma_m.add_separator()
+        ma_m.add_command(label="매일/매주 알림 규칙 관리", command=self.open_rules_dialog)
+        m.add_cascade(label=f"📝 메모·알람 (메모 {len(memos)} · 알람 {len(alarms)})", menu=ma_m)
+        wt_m = tk.Menu(m, tearoff=0)
+        wt_m.add_command(label="날씨 보기", command=lambda: self._do_intent("weather", ""))
+        wt_m.add_command(label="날씨 지역 · 기상 알림 설정...", command=self.open_weather_settings)
+        m.add_cascade(label="☀ 날씨", menu=wt_m)
+        set_m = tk.Menu(m, tearoff=0)             # ⚙ 설정 (맨 아래 쪽에 붙임)
+        talk_m = tk.Menu(set_m, tearoff=0)
         self.talk_var = tk.StringVar(value=self.conf.get("click_talk", "cheer"))
         for key, label in self.TALKS:
             talk_m.add_radiobutton(label=label, value=key, variable=self.talk_var,
                                    command=lambda k=key: self.set_click_talk(k))
         cur_talk = dict(self.TALKS).get(self.conf.get("click_talk", "cheer"), "응원해 줘")
-        m.add_cascade(label=f"클릭하면 할 말 (지금: {cur_talk})", menu=talk_m)
-        m.add_separator()
+        self._sup_menu(set_m)                     # 서포트 모드 설정
+        self._voice_menu(set_m)                   # 목소리·읽기
+        self._pc_menu(set_m)                      # PC가 서툰 분 · 안전 지킴이
+        set_m.add_cascade(label=f"클릭하면 할 말 (지금: {cur_talk})", menu=talk_m)
+        set_m.add_command(label="안내 카드 자리 처음처럼 (마지막 닫은 자리 잊기)", command=self.reset_card_pos)
         ai_m = tk.Menu(m, tearoff=0)
         brain_m = tk.Menu(m, tearoff=0)
         self.brain_var = tk.BooleanVar(value=self.conf.get("brain_on", True))
@@ -20972,8 +22984,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
                                 command=lambda: self.toggle_conf_flag("talk_log", "판단 기록을 남길게요!", "판단 기록을 껐어요."))
         brain_m.add_command(label="판단 기록 파일 열기", command=self.open_talk_log)
         brain_m.add_command(label="판단 기록 지우기...", command=self.clear_talk_log)
-        # 스누피 학습은 AI 연결과 상관없이 쓰니까 우클릭 메뉴에 바로 ('AI 연결하기' 바로 위)
-        m.add_cascade(label="스누피 학습 (내 PC에서만 · 무료)", menu=brain_m)
+        # (스누피 학습·기억은 'AI 연결하기' 바로 아래에 붙임 — 아래 참고)
         self.ai_on_var = tk.BooleanVar(value=self._ai_on())
         ai_m.add_checkbutton(label="AI 기능 사용 (끄면 프로그램 열기·계산·시간·날씨·메모·알람만)",
                              variable=self.ai_on_var, command=self.toggle_ai_on)
@@ -21046,10 +23057,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
                 label=f"Gemini 무료 한도: 빠르게 하루 {fr or '?'}번 · 깊게 하루 {dr or '?'}번 · 매일 {quota_reset_text()} 초기화",
                 state="disabled")
         conn = [PROVIDER_SHORT[k] for k in PROVIDERS if self._prov_ready(k)]
-        m.add_cascade(label="AI 연결하기   " + (f"✅ {', '.join(conn)}" if conn else "(연결 안 함)"), menu=ai_m)
         # 성격·모습(성격, 이름, 그림)은 작업표시줄 트레이 아이콘 메뉴로 옮김
-        m.add_separator()
-        # PC 도우미: 프로그램 열기 / 매크로 / 화면 보호기 막기
+        # 프로그램 열기 / 매크로 / 화면 보호기 막기
         pc_m = tk.Menu(m, tearoff=0)
         prog_m = tk.Menu(pc_m, tearoff=0)
         custom = self.conf.get("custom_programs", {})
@@ -21095,7 +23104,13 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
         pc_m.add_checkbutton(label="화면 보호기·절전 막기", variable=self.awake_var, command=self.toggle_keep_awake)
         pc_m.add_command(label=f"흔들기 간격 바꾸기... (지금 {self.conf.get('awake_minutes', 4)}분)",
                          command=self.change_awake_minutes)
-        m.add_cascade(label="PC 도우미", menu=pc_m)
+        m.add_cascade(label="🚀 프로그램 열기·매크로", menu=pc_m)
+        m.add_separator()
+        # ── AI 연결 · 학습 · 설정 (B안: 설정 바로 위에 따로) ──
+        m.add_cascade(label="🔌 AI 연결하기   " + (f"✅ {', '.join(conn)} 연결됨" if conn else "⚠ 연결 안 됨"), menu=ai_m)
+        m.add_cascade(label="🧠 스누피 학습·기억 (내 PC에서만 · 무료)", menu=brain_m)
+        m.add_cascade(label="⚙ 설정", menu=set_m)
+        m.add_separator()
         m.add_command(label="숨기기 (트레이 아이콘으로 다시 보기)", command=self.hide)
         m.add_command(label=f"잘 가, {call_name(self.name)} (종료)", command=self.quit_from_menu)
         try:
