@@ -5466,7 +5466,7 @@ MUNGI_RIG = {
               # 앞다리(가까운 쪽) · 뒷다리(먼 쪽) · 앞다리(먼 쪽, 앞으로 뻗은 발) · 뒷다리(가까운 쪽)
               ([(248, 462), (348, 462), (368, 500), (368, 556), (248, 556)], (0, 480, _BIG, _BIG), (0, 462, _BIG, _BIG), (302, 480)),
               ([(128, 436), (238, 436), (238, 530), (128, 530)], (0, 470, _BIG, _BIG), (0, 0, _BIG, _BIG), (176, 470), "뒤"),
-              ([(392, 392), (470, 380), (538, 420), (538, 512), (414, 512), (392, 470)], (428, 0, _BIG, _BIG), (0, 0, _BIG, _BIG), (428, 448), "뒤"),
+              ([(392, 392), (470, 380), (538, 420), (538, 512), (414, 512), (392, 470)], (428, 404, _BIG, _BIG), (0, 0, _BIG, _BIG), (428, 448), "뒤"),
               ([(14, 436), (98, 436), (96, 470), (92, 542), (14, 542)], (0, 458, _BIG, _BIG), (0, 438, _BIG, _BIG), (58, 458))],
     "walk2": [_MUNGI_TAIL_STAND],
     "look": [_MUNGI_TAIL_STAND],
@@ -7021,7 +7021,7 @@ CHARACTERS = {
         "rig": CAT_WHITE_RIG,
         "base_h": 241,
         "pad": 36,                      # 꼬리가 흔들려도 안 잘리게 왼쪽·위 여백
-        "scale": 1.0,
+        "scale": 1.2,                   # 서 있을 때 키를 멍이와 맞춤 (그림판 위쪽에 폴짝·여백 공간이 있어서)
         "eyes": CAT_WHITE_EYES,
         "eye_poses": ("walk1", "walk2", "look", "sit"),
         "eye_box": CAT_WHITE_EYE_BOX,
@@ -7038,7 +7038,7 @@ CHARACTERS = {
         "rig": CAT_COCO_RIG,
         "base_h": 251,
         "pad": 36,
-        "scale": 1.0,
+        "scale": 1.2,
         "eyes": CAT_COCO_EYES,
         "eye_poses": ("walk1", "walk2", "look", "sit"),
         "eye_box": CAT_COCO_EYE_BOX,
@@ -7054,6 +7054,34 @@ DEFAULT_CHARACTER = "mungi"
 def char_def(key=None):
     """캐릭터 이름 → 캐릭터 묶음 (모르는 이름이면 기본 멍이)"""
     return CHARACTERS.get(key or DEFAULT_CHARACTER) or CHARACTERS[DEFAULT_CHARACTER]
+
+
+def gait_leg(p, amp, bend, stance=0.6):
+    """다리 하나의 걸음: p(0~1) → (다리 각도, 발목 굽힘). 딛는 동안(60%)은 앞→뒤로 천천히,
+    옮기는 동안(40%)은 발목을 굽혀 발을 들고 뒤→앞으로 빨리"""
+    p %= 1.0
+    if p < stance:
+        u = p / stance
+        return round(amp - 2 * amp * u), 0
+    u = (p - stance) / (1 - stance)
+    e = u * u * (3 - 2 * u)
+    return round(-amp + 2 * amp * e), round(bend * math.sin(math.pi * u))
+
+
+# ----- 걷기 개선 실험 (저장만 · 아직 어떤 캐릭터도 쓰지 않음) -----
+# 멍이 샘플에서 맞춘 발목 관절 (뼈대 좌표 560 기준: x, y, 원 반지름) — 순서: 가까운 앞다리 · 먼 뒷다리 · 먼 앞다리 · 가까운 뒷다리
+# 켜는 법: CHARACTERS["mungi"]의 rig["walk1"] 다리 조각마다 6번째 칸에 {"joint": (x, y, r)}를 넣고
+#          "steps": 24, "walk": lambda q: animal_gait(q, 24) 로 바꾸기 (2026-12-11 샘플 기준)
+# 남은 일: 보름·코코 발목 재기, 가까운 앞다리의 1픽셀 점 정리, 걸음 빠르기 다듬기
+MUNGI_GAIT_JOINTS = ((303, 511, 28), (190, 492, 22), (486, 480, 22), (56, 501, 26))
+
+
+def animal_gait(q, steps=24, legs=((0.25, 15, 34), (0.5, 10, 24), (0.75, 7, 12), (0.0, 15, 26))):
+    """네 발 걷기 (실제 개·고양이처럼 뒷발 → 같은 쪽 앞발 → 반대쪽 뒷발 → 반대쪽 앞발 순서).
+    돌려줌: (꼬리, 가까운 앞다리, 먼 뒷다리, 먼 앞다리, 가까운 뒷다리) — 다리는 (각도, 발목 굽힘)"""
+    p = q / steps
+    tail = round(7 * math.sin(4 * math.pi * p))
+    return (tail,) + tuple(gait_leg(p + ph, a, b) for ph, a, b in legs)
 
 
 def _flatten_pet_image(im):
@@ -7102,7 +7130,8 @@ class CharRig:
         pieces = []
         for part in parts:
             poly, rm, inc, piv = part[:4]
-            behind = len(part) > 4                          # 먼 쪽 다리: 몸 뒤에 그려서 이음새를 가림
+            behind = len(part) > 4 and part[4] == "뒤"      # 먼 쪽 다리: 몸 뒤에 그려서 이음새를 가림
+            opt = part[5] if len(part) > 5 else {}
             m = Image.new("L", big.size, 0)
             ImageDraw.Draw(m).polygon([(x * k2, y * k2) for x, y in poly], fill=255)
 
@@ -7115,10 +7144,38 @@ class CharRig:
             pm = ImageChops.multiply(m, rect(inc))
             piece = Image.new("RGBA", big.size, (0, 0, 0, 0))
             piece.paste(big, (0, 0), pm)
+            if opt.get("fill") and opt.get("under"):        # 앞다리에 가려 그림에 없는 곳: 살색으로 채워 둠 (다리가 벌어지면 보임)
+                fm = Image.new("L", big.size, 0)
+                ImageDraw.Draw(fm).polygon([(x * k2, y * k2) for x, y in opt["under"]], fill=255)
+                fm = ImageChops.multiply(fm, pm)
+                piece.paste(Image.new("RGBA", big.size, tuple(opt["fill"]) + (255,)), (0, 0), fm)
             bb = piece.getchannel("A").getbbox() or (0, 0, 1, 1)
             pad = int(0.45 * max(bb[2] - bb[0], bb[3] - bb[1]))   # 돌려도 잘리지 않게 여유
             box = (max(0, bb[0] - pad), max(0, bb[1] - pad), min(big.width, bb[2] + pad), min(big.height, bb[3] + pad))
-            pieces.append((piece.crop(box), box, (piv[0] * k2 - box[0], piv[1] * k2 - box[1]), behind))
+            lower, jrel = None, None
+            if opt.get("joint"):                            # 발목(무릎) 관절: 관절 둘레를 원으로 잘라 위·아래 두 조각
+                jx, jy, jr = opt["joint"]
+                disc = Image.new("L", big.size, 0)
+                ImageDraw.Draw(disc).ellipse(((jx - jr) * k2, (jy - jr) * k2, (jx + jr) * k2, (jy + jr) * k2), fill=255)
+                # 위·아래를 다리 방향에 수직인 선으로 나눔 (앞으로 쭉 뻗은 다리도 발이 반으로 잘리지 않게)
+                dx_, dy_ = jx - piv[0], jy - piv[1]
+                nrm = math.hypot(dx_, dy_) or 1.0
+                ux, uy = dx_ / nrm, dy_ / nrm
+                far_ = 4 * max(big.size)
+                cx_, cy_ = jx * k2, jy * k2
+                above = Image.new("L", big.size, 0)
+                ImageDraw.Draw(above).polygon([(cx_ - uy * far_, cy_ + ux * far_), (cx_ + uy * far_, cy_ - ux * far_),
+                                               (cx_ + uy * far_ - ux * far_, cy_ - ux * far_ - uy * far_),
+                                               (cx_ - uy * far_ - ux * far_, cy_ + ux * far_ - uy * far_)], fill=255)
+                up_m = ImageChops.multiply(pm, ImageChops.lighter(above, disc))
+                lo_m = ImageChops.multiply(pm, ImageChops.lighter(ImageChops.invert(above), disc))
+                upper = Image.new("RGBA", big.size, (0, 0, 0, 0))
+                upper.paste(piece, (0, 0), up_m)
+                low = Image.new("RGBA", big.size, (0, 0, 0, 0))
+                low.paste(piece, (0, 0), lo_m)
+                piece, lower = upper, low.crop(box)
+                jrel = (jx * k2 - box[0], jy * k2 - box[1])
+            pieces.append((piece.crop(box), box, (piv[0] * k2 - box[0], piv[1] * k2 - box[1]), behind, lower, jrel))
         body = big.copy()
         body.putalpha(ImageChops.subtract(body.getchannel("A"), removed))
         self.body[name], self.pieces[name] = body, pieces
@@ -7151,10 +7208,18 @@ class CharRig:
             if layer == "body":
                 img.alpha_composite(self.body[name])
                 continue
-            for i, (piece, box, piv, behind) in enumerate(self.pieces[name]):
+            for i, (piece, box, piv, behind, lower, jrel) in enumerate(self.pieces[name]):
                 if behind != (layer == "behind"):
                     continue
                 ang = angles[i] if i < len(angles) else 0
+                bend = 0
+                if isinstance(ang, tuple):                  # (다리 각도, 발목 굽힘)
+                    ang, bend = ang
+                if lower is not None:                       # 아래 조각을 관절에서 굽힌 뒤 위 조각과 합침
+                    comb = Image.new("RGBA", piece.size, (0, 0, 0, 0))
+                    comb.alpha_composite(lower if bend == 0 else lower.rotate(-bend, resample=Image.BICUBIC, center=jrel))
+                    comb.alpha_composite(piece)
+                    piece = comb
                 t = piece if ang == 0 else piece.rotate(ang, resample=Image.BICUBIC, center=piv)
                 img.alpha_composite(t, (box[0], box[1]))
         small = img.resize((self.pose_w(name), self.h), Image.LANCZOS, reducing_gap=2.0)
@@ -7267,6 +7332,10 @@ class CharRig:
             def avg(lst, dflt):
                 return tuple(int(sum(v[i] for v in lst) / len(lst)) for i in range(3)) if lst else dflt
             i3, f3 = avg(iris, (58, 34, 24)), avg(fur, (206, 158, 96))
+            if self.cd.get("lid"):                      # 눈꺼풀 색을 정해 둔 캐릭터(사람: 살색) — 눈 위가 머리카락이면 어둡게 칠해져서
+                f3 = tuple(self.cd["lid"])
+                out.append((i3 + (255,), f3 + (255,), tuple(int(v * 0.9) for v in f3) + (255,)))
+                continue
             out.append((i3 + (255,), f3 + (255,), tuple(int(v * 0.72) for v in f3) + (255,)))
         self.cache[("eye_colors", pose)] = out
         return out
@@ -7287,7 +7356,7 @@ def load_default_rig(S, char=None):
             w, h = mask.size
             bb = mask.getbbox() or (0, 0, w, h)
             col = mask.crop((bb[0], 0, min(bb[0] + 3, w), h)).getbbox()
-            imgs[name] = {1: f0[1], -1: f0[-1], "w": w, "h": h,
+            imgs[name] = {1: f0[1], -1: f0[-1], "w": w, "h": h, "top": bb[1],
                           "back": w / 2 - bb[0], "front": bb[2] - w / 2,
                           "hand": h - (col[1] + col[3]) / 2 if col else h / 2, "pad": h - bb[3]}
         imgs["_rig"] = rig
@@ -9126,7 +9195,7 @@ def sup_ko_read(t):
     t=re.sub(r"(?<![\d.])(\d+)\s*째(?=[\s,.!?]|$)", lambda m:{"1": "첫", "2": "둘", "3": "셋", "4": "넷"}.get(m[1], sup_ko_native(m[1]))+"째", t)
     t=re.sub(r"(?<![\d.])(\d{1,2})\s*시(?!간|대|즌|작|절|청|장|각|기|점|험|설|민|도|리|스|트|공|상|외|내)",
              lambda m:sup_ko_native(m[1])+" 시", t)                              # 1시 → 한 시 (1시간·시대는 그대로)
-    t=re.sub(r"(?<![\d.])(\d+)\s*(달|곳|배|골|세트|차례|가지|군데|켤레|벌|그릇|송이|채|척|통|판|쪽짜리)(?![가-힣]{0,0}\d)",
+    t=re.sub(r"(?<![\d.])(\d+)\s*(달(?![성러라리려콤걀빛력팽래])|곳|배(?![달송우경려치터])|골(?![드프목])|세트|차례|가지|군데|켤레|벌(?![레써금])|그릇|송이|채(?![널팅식])|척|통(?![화신장계과])|판(?![매단사정])|쪽짜리)(?![가-힣]{0,0}\d)",
              lambda m:sup_ko_native(m[1])+" "+m[2], t)
     t=re.sub(r"(?<![\d.])(\d+)\s*번(?=\s*(?:더|만|씩|정도|이상|넘게|쯤|다시|해|했|하|봤|본|읽|들|가|와|왔|먹|만에|이나|도|은|은요)(?:[\s,.!?]|[가-힣]|$))",
              lambda m:sup_ko_native(m[1])+" 번", t)                              # '3번 해 봐' → 세 번 (번호는 '삼 번')
@@ -9244,6 +9313,9 @@ def book_speakable(text, pron=None):
     t = re.sub(r"[(（)）\[\]{}]", " ", t)                     # 괄호는 소리 없이
     t = re.sub(r"[•▪■□◆◇▶▷►●○※†‡§¶]+", " ", t).replace("—", ", ").replace("―", ", ").replace("…", ", ").replace("...", ", ")
     t = re.sub(r"[‘’“”「」『』〈〉《》\"']", " ", t)                  # 따옴표·책 제목 괄호는 소리 없이
+    t = re.sub(r"^\s*[-–—=]+\s*(.{1,30}?)\s*[-–—=]+\s*$", r"\1", t)   # - 링크 - (소제목 꾸밈 줄표) → 링크
+    t = re.sub(r"(?<![\d])\s+[-–]\s+|\s+[-–]\s+(?![\d])", ", ", t)     # 분류 - 액티브 (항목 사이 줄표) → 짧게 쉼 (3 - 5 같은 숫자 사이는 그대로)
+    t = re.sub(r"(?<![A-Za-z])[Ll][Vv]\.?\s*(?=\d)", "레벨 ", t)          # lv 0 · Lv.3 → 레벨 영 · 레벨 삼
     t = re.sub(r"(?<=[가-힣])-+(?=[\s!?.,]|$)", "", t)              # 쾅-! → 쾅!  (의성어 뒤 줄표)
     t = re.sub(r"([!?])[!?]+", r"\1", t)                             # !! → !
     t = re.sub(r"([아어오우으이])\1{2,}", r"\1\1", t)                 # 쿠어어어 → 쿠어어 (너무 긴 늘임)
@@ -15055,36 +15127,46 @@ class BookReaderMixin:
             w.writeframes(pcm.tobytes())
         return path, len(out) / sr
 
-    def _book_render_first(self, b, page, idx, slot):
-        """읽기를 막 시작할 때: 긴 문장은 앞 조각('~했지만,')만 먼저 만들어 바로 틀고, 나머지는 트는 동안 만듦
-        → ▶를 누르고 소리가 나기까지 기다림이 줄어듦. 돌려줌: [(경로, 길이), ...] (나눌 수 없으면 None)"""
+    BOOK_CHUNK = 45                               # 긴 문장을 나눌 때 한 조각 길이(글자) — 짧을수록 빨리 시작
+
+    def _book_chunks(self, b, page, idx, first=False):
+        """긴 문장 → [(조각 글, 뒤 쉼)] (나눌 필요 없으면 None).
+        만드는 데 오래 걸리는 긴 문장 앞에서 소리가 몇 초씩 멈추지 않게, '~지만,' 같은 곳에서 나눠 차례로 만듦"""
         us = self._book_units(b, page)
         if not (0 <= idx < len(us)):
             return None
         u = us[idx]
         line = sup_ko_read(book_speakable(u["t"][:400], self.conf.get("book_pron") or {}))[:600]
+        if len(line) < (30 if first else 60):
+            return None
         parts = sup_split_long(line)
-        if len(parts) < 2 or len(line) < 30:
+        if len(parts) < 2:
+            return None
+        lim = self.BOOK_CHUNK
+        groups, cur = [], ""
+        for pt in parts:
+            if cur and len(cur) + 1 + len(pt) > lim:
+                groups.append(cur)
+                cur = pt
+            else:
+                cur = (cur + " " + pt).strip()
+        if cur:
+            groups.append(cur)
+        if len(groups) < 2:
             return None
         mult = self._book_mult()
-        k = 1                                     # 앞 조각이 너무 짧으면 뒤를 만드는 동안 틈이 생김 → 40%쯤까지 붙임
-        while k < len(parts) - 1 and len(" ".join(parts[:k])) < len(line) * 0.4:
-            k += 1
-        head, rest = " ".join(parts[:k]), " ".join(parts[k:])
-        return self._book_render_first_gen(u, mult, head, rest, slot)
+        end_gap = (1.0 if u["end"] else 0.55)
+        return [(g_, (SUP_NAT_GAP["clause"] if i < len(groups) - 1 else end_gap) / mult) for i, g_ in enumerate(groups)]
 
-    def _book_render_first_gen(self, u, mult, head, rest, slot):
-        res = []
-        for k, txt in enumerate((head, rest)):
-            with self.__dict__.setdefault("_nat_lock", threading.Lock()):
-                out, sr = self._nat_render([txt], rate=None, mult=mult, en=self.conf.get("book_en", True))
-            self._nat_touch = time.time()
-            if out is None:
-                raise RuntimeError("voice")
-            tail = SUP_NAT_GAP["clause"] if k == 0 else (1.0 if u["end"] else 0.55)
-            out = list(out) + [0.0] * int(sr * tail / mult)
-            res.append(self._book_wav(out, sr, slot + k))
-            yield res[-1]
+    def _book_render_text(self, txt, tail, slot):
+        mult = self._book_mult()
+        with self.__dict__.setdefault("_nat_lock", threading.Lock()):
+            out, sr = self._nat_render([txt], rate=None, mult=mult, en=self.conf.get("book_en", True))
+        self._nat_touch = time.time()
+        if out is None:
+            raise RuntimeError("voice")
+        out = list(out) + [0.0] * int(sr * tail)
+        return self._book_wav(out, sr, slot)
 
     def _book_prefetch(self, b, page, idx, slot):
         """다음다음 문장도 미리 만들어 둠 (PC가 느려도 문장 사이가 안 끊기게)"""
@@ -15118,21 +15200,25 @@ class BookReaderMixin:
                             cv.wait(0.2)
                     if not alive():
                         return
-                    first_parts = None
-                    if n_ == 0:                           # 처음 문장이 길면 앞 조각부터 틀기 (빨리 시작)
-                        try:
-                            first_parts = self._book_render_first(b, pos[0], pos[1], base)
-                            if first_parts is not None:
-                                for r in first_parts:
-                                    with cv:
-                                        ready.append((pos, r))
-                                        cv.notify_all()
-                                n_ = 2
-                        except RuntimeError:
-                            raise
-                        except Exception:
-                            first_parts = None
-                    if first_parts is None:
+                    chunks = None
+                    try:
+                        chunks = self._book_chunks(b, pos[0], pos[1], first=(n_ == 0))
+                    except Exception:
+                        chunks = None
+                    if chunks:                            # 긴 문장: 앞 조각부터 만들어 바로 틀고, 나머지는 트는 동안 (긴 문장 앞에서 멈추지 않게)
+                        for k_, (txt_, tail_) in enumerate(chunks):
+                            if k_:
+                                with cv:
+                                    while alive() and len(ready) >= 3:
+                                        cv.wait(0.2)
+                            if not alive():
+                                return
+                            r = self._book_render_text(txt_, tail_, base + n_ % 8)
+                            n_ += 1
+                            with cv:
+                                ready.append((pos, r))
+                                cv.notify_all()
+                    else:
                         r = self._book_render(b, pos[0], pos[1], base + n_ % 8)
                         n_ += 1
                         with cv:
@@ -15991,6 +16077,7 @@ class BookReaderMixin:
             return
         b["view"] = max(0, min(b["n"] - 1, b.get("view", 0) + step))
         b["follow"] = b["view"] == b["page"]
+        b["user_t"] = time.time()
         self._book_refresh()
 
     def _bk_read_view(self):
@@ -16006,6 +16093,9 @@ class BookReaderMixin:
         except Exception:
             return False
         now = time.time()
+        b_ = getattr(self, "_book", None)
+        if b_ is not None:
+            b_["user_t"] = now                          # 사용자가 넘겨 보는 중 (잠깐은 읽는 곳으로 끌어당기지 않음)
         if delta < 0 and bot >= 0.999:
             if now - getattr(self, "_bk_edge_t", 0) > 0.6:      # 한 번 더 굴려야 넘어감 (실수로 넘기지 않게)
                 self._bk_edge_t = now
@@ -16159,7 +16249,7 @@ class BookReaderMixin:
                 img = bv["base"]
             bv["img"] = ImageTk.PhotoImage(img)
             cv.itemconfigure("pg", image=bv["img"])
-        if rects and b.get("follow"):                      # 형광펜이 창 밖이면 보이게 굴림
+        if rects and b.get("follow") and time.time() - b.get("user_t", 0) > 4:                      # 형광펜이 창 밖이면 보이게 굴림
             top, bot = oy + min(r[1] for r in rects), oy + max(r[3] for r in rects)
             sr = cv.cget("scrollregion")
             total = float(sr.split()[3]) if sr else ch
@@ -16232,7 +16322,7 @@ class BookReaderMixin:
                 tx.tag_add("dim", "1.0", "end")
                 tx.tag_remove("dim", f"1.0+{pa[0]}c", f"1.0+{pa[1]}c")
             tx.tag_add("hl", a, z)
-            if b.get("follow"):
+            if b.get("follow") and time.time() - b.get("user_t", 0) > 4:   # 휠로 굴리는 중이면 잠깐 끌어당기지 않음
                 tx.see(z)
                 tx.see(a)
 
@@ -16300,6 +16390,10 @@ class BookReaderMixin:
         w["title"].configure(text=name[:60] + ("…" if len(name) > 60 else ""))
         win.title(f"{name} - 스누피 책 읽기")
         st = b.get("state")
+        # 넘겨 보다가 손을 뗀 지 6초가 지났거나, 읽는 곳이 보고 있던 쪽에 오면 다시 읽는 곳을 따라감
+        if not b.get("follow") and b.get("n") and st == "play" and (
+                time.time() - b.get("user_t", 0) > 6 or b.get("view") == b.get("page")):
+            b["follow"] = True
         if b.get("follow") and b.get("n"):
             b["view"] = b["page"]
         chap = self._bk_chapter(b) if b.get("n") else ""
@@ -25028,6 +25122,9 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
             self.W = int(max(280 * S, iw + 130 * S))
             self.H = int(max(250 * S, ih + 150 * S))
             self.head_top = ih / S
+            top = min(self.imgs[k].get("top", 0) for k in ("walk1", "look") if isinstance(self.imgs.get(k), dict))
+            if top > 6:                                   # 그림 위쪽이 비어 있으면(고양이: 폴짝 높이·꼬리 여백) 실제 머리 위로 (말풍선 자리)
+                self.head_top = (ih - top) / S
             self.half_w = iw / 2 / S
         else:
             self.W, self.H = int(280 * S), int(240 * S)
@@ -25870,7 +25967,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
                 checked=lambda item, k=k: cur_ch() == k, radio=True) for k, cd_ in CHARACTERS.items()],
         )
         looks = pystray.Menu(
-            M(lambda item: f"캐릭터 고르기 (지금: {char_def(cur_ch())['label'].split(' (')[0]})", chars),
+            *([M(lambda item: f"캐릭터 고르기 (지금: {char_def(cur_ch())['label'].split(' (')[0]})", chars)]
+              if len(CHARACTERS) > 1 else []),                 # 캐릭터가 하나뿐인 프로그램(체리)은 숨김
             M(lambda item: f"이름 바꾸기... (지금: {self.name})", post(self.rename)),
             pystray.Menu.SEPARATOR,
             *[M(f"{label} 그림 고르기...", post(lambda s=slot: self.pick_image(s))) for slot, label in SLOTS],
