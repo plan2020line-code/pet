@@ -7640,8 +7640,16 @@ PageUp/PageDown 쪽 넘기기 · Ctrl+휠 확대 · Ctrl+F 찾기 · B 책갈피
 
     ("safe", "🛡 안전·개인정보", """【안전 지킴이 (기본 켜짐)】
 · 원격 조종 프로그램이 켜지면 경고해요. [지금 끄기]를 내가 눌렀을 때만 꺼요.
-· 가짜 바이러스 경고, 기관 사칭, 가짜 쇼핑몰 주소, 위험한 받은 파일, 새로 생긴 자동 실행을 알려 줘요.
-· 지금 검사: 서포트 말풍선 → 안전 검사, 또는 ⚙ 설정 → 🛡 안전 지킴이.
+· 원격 프로그램이 켜진 채 은행·카드·결제 화면이 열리면 빨간 경고를 띄워요 (전화 사기 대비).
+· 가짜 바이러스 경고, 기관 사칭, 가짜 쇼핑몰 주소, 위험한 받은 파일, 새로 생긴 자동 실행·예약 작업을 알려 줘요.
+· 받은 프로그램은 Windows 보안으로 그 파일만 검사해요 (찾아도 지우지 않고 알리기만).
+· Windows 보안이 위험한 걸 막으면 쉬운 말로 알려 줘요. 백신 정보가 3일 넘게 오래되면 알려 줘요.
+· V3 같은 다른 백신을 쓰면 그 백신이 켜져 있는지도 봐요.
+· 몰래 바뀌면 안 되는 설정: 방화벽 · 사용자 계정 컨트롤(UAC) · 프록시 · hosts 파일 · 원격 데스크톱.
+  [알고 있어요]를 누르면 그 값이 다시 바뀔 때까지 조용히 있어요.
+· 브라우저(크롬·엣지·웨일·브레이브): 알림을 허용한 사이트나 확장 프로그램이 새로 생기면 알려 줘요 (읽기만 해요).
+· 지금 검사: 서포트 말풍선 → 안전 검사, 또는 ⚙ 설정 → 🛡 안전 지킴이. 결과를 한 장으로 보여 주고,
+  [🔍 Windows 보안으로 빠른 검사]도 바로 누를 수 있어요.
 
 【스누피가 절대 하지 않는 일】
 · 파일을 지우지 않아요.
@@ -13175,6 +13183,124 @@ def pc_scam_scan(text):
             out.append((lvl, msg))
     return out
 
+# ----- 돈이 오가는 사이트 (원격 프로그램이 켜진 채 열리면 경고) -----
+PC_MONEY_SITES = {
+    "kbstar.com", "kbcard.com", "shinhan.com", "shinhancard.com", "wooribank.com", "wooricard.com", "hanabank.com",
+    "hanacard.co.kr", "nonghyup.com", "nhcard.co.kr", "kakaobank.com", "kakaopay.com", "toss.im", "tossbank.com",
+    "kbanknow.com", "epostbank.go.kr", "ibk.co.kr", "kdb.co.kr", "busanbank.co.kr", "dgb.co.kr", "imbank.co.kr",
+    "knbank.co.kr", "kjbank.com", "jbbank.co.kr", "suhyup-bank.com", "cu.co.kr", "kfcc.co.kr", "standardchartered.co.kr",
+    "citibank.co.kr", "samsungcard.com", "hyundaicard.com", "lottecard.co.kr", "bccard.com", "samsungpop.com",
+    "miraeasset.com", "kiwoom.com", "nhqv.com", "truefriend.com", "koreainvestment.com", "kbsec.com", "shinhansec.com",
+    "hanaw.com", "daishin.com", "paypal.com", "hometax.go.kr", "wetax.go.kr", "payco.com", "inicis.com", "kcp.co.kr",
+    "tosspayments.com", "nicepay.co.kr", "upbit.com", "bithumb.com", "korbit.co.kr", "coinone.co.kr", "yessign.or.kr",
+}
+PC_MONEY_HOSTS = ("pay.naver.com", "new-m.pay.naver.com", "order.pay.naver.com")
+PC_MONEY_TITLE = r"(인터넷\s*뱅킹|뱅킹|은행|카드사|증권|계좌\s*이체|이체|송금|결제|공동\s*인증|금융\s*인증|Online\s*Banking)"
+
+
+def pc_money_site(url, title=""):
+    """은행·카드·증권·결제·세금 사이트면 보기 좋은 이름(주소), 아니면 ''. 주소를 못 읽으면 창 제목으로"""
+    u = (url or "").strip()
+    if u:
+        m = re.match(r"^(?:[a-z][a-z0-9+.-]*://)?([^/:?#\s]+)", u, re.I)
+        host = (m.group(1) if m else "").lower()
+        if host and (pc_registered(host) in PC_MONEY_SITES or host in PC_MONEY_HOSTS):
+            return host
+        return ""
+    t = str(title or "")
+    m = re.search(PC_MONEY_TITLE, t, re.I)
+    return t[:30] if m else ""
+
+
+# ----- Chromium 계열 브라우저 (알림 허용 사이트·확장 프로그램을 '읽기만' 함) -----
+PC_CHROMIUM = [("크롬", r"Google\Chrome\User Data"), ("엣지", r"Microsoft\Edge\User Data"),
+               ("웨일", r"Naver\Naver Whale\User Data"), ("브레이브", r"BraveSoftware\Brave-Browser\User Data")]
+PC_EXT_PAGE = {"크롬": "chrome://extensions", "엣지": "edge://extensions", "웨일": "whale://extensions",
+               "브레이브": "brave://extensions"}
+PC_NOTIF_PAGE = {"크롬": "chrome://settings/content/notifications", "엣지": "edge://settings/content/notifications",
+                 "웨일": "whale://settings/content/notifications", "브레이브": "brave://settings/content/notifications"}
+
+
+def pc_ext_name(ext_dir):
+    """확장 프로그램 폴더(…/Extensions/<id>) → 이름. '__MSG_이름__'은 한국어·기본·영어 순으로 풀어 줌"""
+    try:
+        vers = sorted(os.listdir(ext_dir))
+    except Exception:
+        return ""
+    for v in reversed(vers):
+        mp = os.path.join(ext_dir, v, "manifest.json")
+        try:
+            with open(mp, encoding="utf-8-sig") as f:
+                man = json.load(f)
+        except Exception:
+            continue
+        name = str(man.get("name") or "")
+        m = re.fullmatch(r"__MSG_(\w+)__", name)
+        if m:
+            key = m.group(1).lower()
+            for loc in ("ko", man.get("default_locale") or "en", "en", "en_US"):
+                try:
+                    with open(os.path.join(ext_dir, v, "_locales", loc, "messages.json"), encoding="utf-8-sig") as f:
+                        msgs = {k.lower(): val for k, val in json.load(f).items()}
+                    if key in msgs:
+                        name = str(msgs[key].get("message") or "")
+                        break
+                except Exception:
+                    continue
+        return name[:60] if not name.startswith("__MSG_") else ""
+    return ""
+
+
+def pc_hosts_odd(text):
+    """hosts 파일 글 → [(주소, 가리키는 IP, 은행·포털 흉내 여부)]. localhost 같은 기본 줄은 뺌"""
+    out = []
+    for line in str(text or "").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        ip = parts[0]
+        for h in parts[1:]:
+            h = h.lower().strip(".")
+            if h in ("localhost", "localhost.localdomain", "local", "broadcasthost", "ip6-localhost", "ip6-loopback"):
+                continue
+            reg = pc_registered(h)
+            official = any(reg in offs for _n, offs in PC_OFFICIAL.values())
+            out.append((h, ip, bool(reg in PC_MONEY_SITES or official)))
+    return out
+
+
+def pc_av_state(state):
+    """보안 센터 productState → (켜짐, 최신)"""
+    try:
+        s = int(state)
+    except Exception:
+        return False, False
+    return ((s >> 12) & 0xF) in (1, 3), ((s >> 4) & 0xF) == 0
+
+
+# Windows 보안 상태를 한 번에 묻는 PowerShell (읽기만 함). 한글 백신 이름이 깨지지 않게 UTF-8로
+PC_HEALTH_PS = r"""[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$o = @{}
+try { $m = Get-MpComputerStatus -ErrorAction Stop; $o.rtp = [bool]$m.RealTimeProtectionEnabled; $o.av = [bool]$m.AntivirusEnabled
+      $o.sig = [int]$m.AntivirusSignatureAge; $o.mode = [string]$m.AMRunningMode } catch { $o.def = 'unknown' }
+try { $o.avp = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop |
+      ForEach-Object { @{ n = [string]$_.displayName; s = [int]$_.productState } }) } catch {}
+try { $o.fwp = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName FirewallProduct -ErrorAction Stop |
+      ForEach-Object { @{ n = [string]$_.displayName; s = [int]$_.productState } }) } catch {}
+try { $o.fw = @(Get-NetFirewallProfile -ErrorAction Stop | ForEach-Object { @{ n = [string]$_.Name; e = ([string]$_.Enabled -eq 'True') } }) } catch {}
+[Console]::Out.Write((ConvertTo-Json $o -Depth 4 -Compress))"""
+
+# Windows 보안이 잡은 위협 목록 (읽기만 함)
+PC_THREATS_PS = r"""[Console]::OutputEncoding = [Text.Encoding]::UTF8
+try { $names = @{}; Get-MpThreat -ErrorAction SilentlyContinue | ForEach-Object { $names[[string]$_.ThreatID] = [string]$_.ThreatName }
+  $r = @(Get-MpThreatDetection -ErrorAction Stop | ForEach-Object { @{ id = [string]$_.ThreatID;
+        t = $_.InitialDetectionTime.ToString('yyyy-MM-dd HH:mm'); f = (@($_.Resources) -join ' ; ');
+        ok = [bool]$_.ActionSuccess; n = [string]$names[[string]$_.ThreatID] } })
+  [Console]::Out.Write((ConvertTo-Json @{ list = $r } -Depth 4 -Compress)) } catch { [Console]::Out.Write('{"err":1}') }"""
+
 
 # PC 도우미가 알려 주는 일. 단계: t 제목, x 설명, find 화면에서 찾을 버튼 이름(Windows 접근성 이름, 여러 개면 아무거나),
 # run [열어 주기]로 열 것(프로그램·설정 화면만 · 삭제·설치는 안 함), keys 누를 키
@@ -13283,6 +13409,49 @@ PC_TASKS = {
         {"t": "Windows 보안 열기", "x": "[열어 주기]를 눌러요.", "run": "windowsdefender:"},
         {"t": "'바이러스 및 위협 방지'", "x": "'바이러스 및 위협 방지'를 눌러요.", "find": ["바이러스 및 위협 방지", "Virus & threat protection"]},
         {"t": "실시간 보호 켜기", "x": "'설정 관리'에서 '실시간 보호'가 켬인지 확인해요.", "find": ["설정 관리", "Manage settings"]}]),
+    "notif_off": ("🔔 이상한 알림 끄기 (가짜 바이러스 알림)", "안전", [
+        {"t": "무엇인지", "x": "화면 오른쪽 아래에 '바이러스 감염' 같은 알림이 자꾸 뜨면, 예전에 어떤 사이트에서 [허용]을 눌러서 그래요. "
+                            "진짜 바이러스가 아니에요. 알림 속 버튼·번호는 누르지 마세요."},
+        {"t": "알림 설정 열기", "x": "브라우저 주소창에 chrome://settings/content/notifications 를 적고 Enter를 눌러요. "
+                              "(엣지는 edge://settings/content/notifications, 웨일은 whale://settings/content/notifications)"},
+        {"t": "모르는 사이트 차단", "x": "'알림 전송이 허용됨' 목록에서 모르는 사이트 옆 ⋮ 를 눌러 '차단'이나 '삭제'를 골라요.",
+         "find": ["차단", "Block", "삭제", "Remove"]},
+        {"t": "다음부터", "x": "처음 가는 사이트가 '알림을 허용하시겠어요?'라고 물으면 '차단'을 누르세요."}]),
+    "ext_check": ("🧩 브라우저 확장 프로그램 확인", "안전", [
+        {"t": "확장 프로그램 화면 열기", "x": "브라우저 주소창에 chrome://extensions 를 적고 Enter를 눌러요. "
+                                  "(엣지는 edge://extensions, 웨일은 whale://extensions)"},
+        {"t": "모르는 것 찾기", "x": "직접 설치하지 않은 이름, '검색 도우미'·'쿠폰'·'PDF 변환'처럼 애매한 이름을 찾아봐요."},
+        {"t": "끄거나 지우기", "x": "스위치를 눌러 끄거나 '삭제'를 눌러요. 지우는 건 내가 직접 해요(스누피는 지우지 않아요).",
+         "find": ["삭제", "Remove"]}]),
+    "firewall_on": ("🧱 방화벽 켜기", "안전", [
+        {"t": "방화벽 화면 열기", "x": "[열어 주기]를 누르면 Windows 보안의 '방화벽 및 네트워크 보호'가 열려요.",
+         "run": "windowsdefender://network"},
+        {"t": "꺼진 곳 켜기", "x": "'꺼짐'이라고 적힌 네트워크(공용·개인·도메인)를 눌러 'Microsoft Defender 방화벽'을 켬으로 바꿔요.",
+         "find": ["공용 네트워크", "개인 네트워크", "Public network", "Private network"]},
+        {"t": "다른 백신을 쓰면", "x": "V3 같은 백신이 방화벽을 대신 맡고 있으면 꺼져 있어도 괜찮아요. 그 백신의 방화벽이 켜져 있는지 확인해요."}]),
+    "proxy_check": ("🌐 인터넷 경로(프록시) 확인", "안전", [
+        {"t": "무엇인지", "x": "프록시는 인터넷이 다른 컴퓨터를 거쳐 가게 하는 설정이에요. 회사 PC가 아닌데 켜져 있으면 "
+                            "가짜 은행 사이트로 보내는 악성 프로그램일 수 있어요."},
+        {"t": "프록시 설정 열기", "x": "[열어 주기]를 눌러요.", "run": "ms-settings:network-proxy"},
+        {"t": "모르는 설정 끄기", "x": "'프록시 서버 사용'과 '설정 스크립트 사용'이 켜져 있고 직접 한 게 아니면 꺼요. 그다음 Windows 보안으로 검사해요.",
+         "find": ["프록시 서버 사용", "Use a proxy server", "설정 스크립트 사용", "Use setup script"]}]),
+    "uac_on": ("🛡 사용자 계정 컨트롤(UAC) 켜기", "안전", [
+        {"t": "무엇인지", "x": "프로그램이 PC를 바꾸려고 할 때 '허용하시겠어요?' 하고 물어보는 기능이에요. 꺼져 있으면 악성 프로그램이 몰래 설치될 수 있어요."},
+        {"t": "설정 열기", "x": "[열어 주기]를 눌러요.", "run": "uac"},
+        {"t": "막대 올리기", "x": "막대를 위에서 두 번째('앱에서 사용자 모르게 컴퓨터를 변경하려는 경우에만 알림')로 올리고 '확인'을 눌러요.",
+         "find": ["확인", "OK"]}]),
+    "remote_off": ("🖥 원격 데스크톱·원격 지원 끄기", "안전", [
+        {"t": "원격 설정 열기", "x": "[열어 주기]를 누르면 '시스템 속성 - 원격' 창이 열려요.", "run": "sysremote"},
+        {"t": "원격 지원 끄기", "x": "쓰지 않으면 '이 컴퓨터에 대한 원격 지원 연결 허용'의 체크를 빼요.",
+         "find": ["이 컴퓨터에 대한 원격 지원 연결 허용", "Allow Remote Assistance connections to this computer"]},
+        {"t": "원격 데스크톱 끄기", "x": "'이 컴퓨터에 대한 원격 연결 허용 안 함'을 고르고 '확인'을 눌러요.",
+         "find": ["이 컴퓨터에 대한 원격 연결 허용 안 함", "Don't allow remote connections to this computer", "확인", "OK"]}]),
+    "hosts_check": ("📄 hosts 파일이 바뀌었을 때", "안전", [
+        {"t": "무엇인지", "x": "hosts 파일은 주소를 어느 컴퓨터로 보낼지 정하는 파일이에요. 은행 주소가 적혀 있으면 가짜 사이트로 보내는 수법일 수 있어요."},
+        {"t": "인터넷 뱅킹 멈추기", "x": "고칠 때까지 이 PC에서 은행·결제를 하지 마세요."},
+        {"t": "검사하기", "x": "Windows 보안으로 전체 검사를 해요. 보통 악성 프로그램을 치료하면 hosts 파일도 되돌려져요.",
+         "run": "windowsdefender://threat"},
+        {"t": "가족에게 부탁", "x": "그래도 남아 있으면 PC를 잘 아는 가족이나 서비스 센터에 보여 주세요."}]),
     "lost_window": ("🪟 창이 사라졌을 때", "기본", [
         {"t": "작업 표시줄 보기", "x": "화면 맨 아래 줄(작업 표시줄)에서 그 프로그램 아이콘을 눌러요."},
         {"t": "창 바꾸기", "x": "Alt 키를 누른 채 Tab 키를 누르면 열린 창들이 보여요.", "keys": "Alt + Tab"},
@@ -13368,6 +13537,15 @@ class PcHelperMixin:
         if safe and now - st["def"] > 6 * 3600:
             st["def"] = now
             self._pc_bg("def", self._pc_check_defender)
+        if safe and now - st.setdefault("thr", now - 1800 + 120) > 1800:      # Windows 보안이 잡은 위협 (30분마다)
+            st["thr"] = now
+            self._pc_bg("thr", self._pc_scan_threats)
+        if safe and now - st.setdefault("cfg", now - 600 + 90) > 600:         # UAC·프록시·hosts·원격 설정 (10분마다)
+            st["cfg"] = now
+            self._pc_bg("cfg", self._pc_scan_config)
+        if safe and now - st.setdefault("brw", now - 60 + 30) > 60:           # 브라우저 알림 허용·확장 프로그램 (1분마다, 바뀔 때만 읽음)
+            st["brw"] = now
+            self._pc_bg("brw", self._pc_scan_browsers)
         if safe and now - st["url"] > 2 and getattr(self, "_pc_fg_exe", "") in PC_BROWSERS:
             st["url"] = now
             hh = st["fg"]
@@ -13432,6 +13610,10 @@ class PcHelperMixin:
     def _pc_alert(self, level, title, msg, key=None, buttons=(), guide=None, scan=False):
         """빨강(위험)·노랑(확인) 알림 카드. 같은 알림은 30분에 한 번"""
         key = key or msg[:60]
+        col = self._pc_collecting()
+        if col is not None:                                   # [지금 안전 검사] 중: 창 대신 결과 한 장에 모음
+            col[1].append((level, title, msg, list(buttons), guide, scan))
+            return
         shown = self.__dict__.setdefault("_pc_alerted", {})
         if time.time() - shown.get(key, 0) < 1800:
             return
@@ -13498,12 +13680,19 @@ class PcHelperMixin:
         procs = self._pc_tasklist() if procs is None else procs
         known = self.__dict__.setdefault("_pc_remote_seen", set())
         allowed = set(self.conf.get("pc_remote_ok") or [])
-        running = set()
+        running, pids, said = set(), {}, set()
+        col = self._pc_collecting()
         for name, pid in procs:
             if name not in PC_REMOTE_APPS:
                 continue
             running.add(name)
-            if pid in known or name in allowed:
+            pids.setdefault(name, []).append(pid)
+            if col is not None and name in allowed:
+                if name not in said:
+                    said.add(name)
+                    self._pc_ok(f"원격 프로그램 켜짐: {PC_REMOTE_APPS[name]} ('아는 사람' 목록에 있음)", level="info")
+                continue
+            if (pid in known and col is None) or name in allowed:
                 continue
             known.add(pid)
             label = PC_REMOTE_APPS[name]
@@ -13516,7 +13705,14 @@ class PcHelperMixin:
                 buttons=[("지금 끄기", lambda p=pid, n=label: self._pc_kill(p, n), True),
                          ("제가 아는 사람이에요", lambda n=name: self._pc_remote_ok(n), False)],
                 guide="remote_ask", scan=not quick)
+        fresh = running - set(getattr(self, "_pc_remote_running", None) or ())
         self._pc_remote_running = running
+        self._pc_remote_pids = pids
+        if not running:
+            self._pc_ok("원격 조종 프로그램 없음")
+        ml = getattr(self, "_pc_money_last", None)              # 은행 화면을 보는 중에 원격 프로그램이 새로 켜짐
+        if fresh and ml and time.time() - ml[1] < 90 and getattr(self, "_pc_fg_exe", "") in PC_BROWSERS:
+            self._pc_money_combo(ml[0])
 
     def _pc_kill(self, pid, label):
         """사람이 [지금 끄기]를 눌렀을 때만 (스누피가 몰래 끄지 않음). 권한이 모자라면 제거·검사 안내로"""
@@ -13588,6 +13784,19 @@ class PcHelperMixin:
     def _pc_check_file(self, path):
         n = os.path.basename(path)
         ext = os.path.splitext(n)[1].lower()
+        mp = self._pc_mp_scan_file(path)                     # 먼저 Windows 보안에게 이 파일만 물어봄 (지우지는 않음)
+        if mp == "gone":
+            self._pc_alert("yellow", "받은 파일을 Windows 보안이 막았어요", f"'{n}' 은(는) 위험해서 Windows 보안이 치웠어요(격리). "
+                           "어디서 받았는지 기억나면 그곳에서는 다시 받지 마세요.", key="dl:" + n,
+                           buttons=[("보호 기록 열기", lambda: self._pc_open("windowsdefender://protectionhistory"), False)])
+            return
+        if mp == "threat":
+            self._pc_alert("red", "받은 파일에서 위험한 게 나왔어요", f"'{n}' 을(를) Windows 보안으로 검사했더니 악성 프로그램이 들어 있어요. "
+                           "절대 열지 마세요. '보호 기록'에서 제거할 수 있어요(스누피는 지우지 않아요).", key="dl:" + n,
+                           buttons=[("보호 기록 열기", lambda: self._pc_open("windowsdefender://protectionhistory"), True),
+                                    ("받은 폴더 열기", lambda: self._pc_open("shell:Downloads"), False)])
+            return
+        clean = " Windows 보안 검사에서는 문제가 없었지만," if mp == "clean" else ""
         if re.search(r"\.(jpe?g|png|gif|pdf|docx?|hwp|xlsx?|pptx?|txt|mp[34]|zip)\s*\.(exe|scr|bat|cmd|vbs|js|com|pif|lnk)$",
                      n, re.I):
             self._pc_alert("red", "사진·문서인 척하는 실행 파일", f"'{n}' 은(는) 이름은 사진·문서 같지만 실제로는 프로그램이에요. "
@@ -13605,13 +13814,14 @@ class PcHelperMixin:
         if ext in (".exe", ".msi"):
             status, signer = self._pc_signature(path)
             if status == "Valid":
-                self.q.put(lambda s=signer: self.say_text(f"받은 프로그램 '{n[:24]}' — 만든 곳 확인됨: {s[:30]}"))
+                self.q.put(lambda s=signer: self.say_text(f"받은 프로그램 '{n[:24]}' — 만든 곳 확인됨: {s[:30]}"
+                                                          + (" · Windows 보안 검사 통과" if mp == "clean" else "")))
                 return
             if status == "HashMismatch":
                 self._pc_alert("red", "받은 프로그램이 바뀌어 있어요", f"'{n}' 의 서명이 맞지 않아요(중간에 바뀐 파일일 수 있어요). "
                                "실행하지 마세요.", scan=True, key="dl:" + n)
                 return
-            self._pc_alert("yellow", "만든 곳이 확인되지 않는 프로그램", f"'{n}' 에는 만든 회사의 서명이 없어요. 공식 사이트에서 "
+            self._pc_alert("yellow", "만든 곳이 확인되지 않는 프로그램", f"'{n}' 에는 만든 회사의 서명이 없어요.{clean} 공식 사이트에서 "
                            "직접 받은 게 아니라면 실행하지 마세요. 누가 설치하라고 했다면 가족에게 먼저 물어보세요.",
                            key="dl:" + n, buttons=[("받은 폴더 열기", lambda: self._pc_open("shell:Downloads"), False)])
 
@@ -13690,10 +13900,12 @@ class PcHelperMixin:
         if base is None:                                       # 처음: 지금 있는 것은 기억만 (알리지 않음)
             self.conf["pc_autorun_base"] = keys
             save_conf(self.conf)
+            self._pc_ok(f"자동 실행 목록 {len(keys)}개를 기억했어요 (앞으로 새로 생기면 알려 드려요)")
             return
         known = set(base)
         new = [(k, n, c) for (k, n, c), key in zip(items, keys) if key not in known]
         if not new:
+            self._pc_ok("새로 생긴 자동 실행·예약 작업 없음")
             return
         for kind, name, cmd in new[:3]:
             key = f"{kind}|{name}"
@@ -13715,19 +13927,273 @@ class PcHelperMixin:
     def _pc_autorun_ok(self, key):
         self.say_text("알겠어요. 직접 설치한 것으로 기억할게요.")
 
-    def _pc_check_defender(self):
-        ps = ("try { $m = Get-MpComputerStatus; [Console]::Out.Write([string]$m.RealTimeProtectionEnabled + '|' + "
-              "[string]$m.AntivirusEnabled) } catch { [Console]::Out.Write('unknown') }")
+    # ---------- 검사 결과를 모아 한 장으로 (메뉴 [지금 안전 검사]) ----------
+    def _pc_collecting(self):
+        col = getattr(self, "_pc_collect", None)
+        return col if col is not None and threading.current_thread() is col[0] else None
+
+    def _pc_ok(self, text, level="ok", buttons=(), guide=None):
+        """검사 결과 한 줄 (모으는 중일 때만). level: ok 괜찮음 · info 참고"""
+        col = self._pc_collecting()
+        if col is not None:
+            col[1].append((level, text, "", list(buttons), guide, False))
+
+    # ---------- 작은 도우미 (테스트에서 바꿔 끼울 수 있게 따로) ----------
+    def _pc_ps_json(self, script, timeout=60):
+        """PowerShell 실행 → JSON(dict). 실패하면 {'err': 이유}"""
         try:
-            r = subprocess.run(sup_ps_command(ps), capture_output=True, timeout=40, creationflags=0x08000000)
-            out = r.stdout.decode("utf-8", "replace").strip()
+            r = subprocess.run(sup_ps_command(script), capture_output=True, timeout=timeout, creationflags=0x08000000)
+            out = r.stdout.decode("utf-8", "replace").strip().lstrip("\ufeff")
+        except subprocess.TimeoutExpired:
+            return {"err": "timeout"}
+        except Exception as e:
+            return {"err": str(e)[:60]}
+        try:
+            d = json.loads(out or "{}")
+            return d if isinstance(d, dict) else {"err": "bad"}
         except Exception:
+            return {"err": "bad"}
+
+    def _pc_reg(self, hive, path, name, default=None):
+        if os.name != "nt":
+            return getattr(self, "_pc_fake_reg", {}).get((hive, path, name), default)
+        try:
+            import winreg
+            root = {"HKLM": winreg.HKEY_LOCAL_MACHINE, "HKCU": winreg.HKEY_CURRENT_USER}[hive]
+            with winreg.OpenKey(root, path) as k:
+                return winreg.QueryValueEx(k, name)[0]
+        except Exception:
+            return default
+
+    def _pc_mpcmd(self):
+        p = os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "Windows Defender", "MpCmdRun.exe")
+        return p if os.path.isfile(p) or getattr(self, "_pc_test", False) else ""
+
+    # ---------- A. Windows 보안(Defender)에게 묻기·시키기 ----------
+    def pc_defender_check_now(self):
+        """메뉴 [PC 보호 기능 지금 확인]: 결과를 꼭 말해 줌 (켜짐 · 꺼짐 · 확인 못 함)"""
+        busy = self.__dict__.setdefault("_pc_state", {}).setdefault("busy", set())
+        if "def" in busy:
+            self.say_text("아직 확인하고 있어요. 조금만 기다려 주세요.")
             return
-        self._pc_defender = out
-        if "False" in out.split("|"):
+        self.say_text("PC 보호 기능을 확인하고 있어요. 잠깐만요...")
+        self._pc_bg("def", lambda: self._pc_check_defender(manual=True))
+
+    def _pc_check_defender(self, manual=False):
+        """실시간 보호 · 다른 백신(V3 등) · 백신 정보 날짜 · 방화벽. manual이면 결과를 꼭 말함"""
+        d = self._pc_ps_json(PC_HEALTH_PS, timeout=45)
+        self._pc_health = d
+        others = [p for p in (d.get("avp") or []) if isinstance(p, dict)
+                  and not re.search(r"defender|microsoft|windows", p.get("n") or "", re.I)]
+        other_on = [p.get("n") for p in others if pc_av_state(p.get("s"))[0]]
+        rtp, av, sig = d.get("rtp"), d.get("av"), d.get("sig")
+        self._pc_defender = "True|True" if (rtp and av) else ("other" if other_on else
+                                                               ("False" if rtp is False or av is False else "unknown"))
+        lines = []                                            # manual일 때 말할 것
+        if other_on:
+            lines.append(f"{other_on[0]}이(가) PC를 지키고 있어요.")
+            self._pc_ok(f"백신: {', '.join(other_on)} 켜짐")
+        elif rtp and av:
+            lines.append("Windows 보안의 실시간 보호가 켜져 있어요.")
+            self._pc_ok("Windows 보안 실시간 보호 켜짐")
+            if isinstance(sig, int) and sig >= 3:
+                self._pc_alert("yellow", f"백신 정보가 {sig}일 동안 업데이트되지 않았어요",
+                               "새로 나온 악성 프로그램을 알아보려면 백신 정보가 최신이어야 해요. [지금 업데이트]를 누르거나, "
+                               "Windows 업데이트를 해 주세요.", key="defsig",
+                               buttons=[("지금 업데이트", self.pc_defender_update, True),
+                                        ("Windows 업데이트 열기", lambda: self._pc_open("ms-settings:windowsupdate"), False)])
+                lines.append(f"다만 백신 정보가 {sig}일 지났어요.")
+            elif isinstance(sig, int):
+                self._pc_ok("백신 정보 최신" + (" (오늘 업데이트)" if sig == 0 else f" ({sig}일 전 업데이트)"))
+        elif rtp is False or av is False:
+            if manual:
+                self.__dict__.setdefault("_pc_alerted", {}).pop("defender", None)   # 직접 눌렀으면 30분 안이라도 다시
             self._pc_alert("yellow", "PC 보호 기능이 꺼져 있어요", "Windows 보안의 실시간 보호가 꺼져 있어요. 다른 백신을 쓰는 게 아니라면 "
                            "켜 두는 게 안전해요.", key="defender", guide="protect_on",
                            buttons=[("Windows 보안 열기", lambda: self._pc_open("windowsdefender:"), True)])
+            if manual:
+                return
+        else:
+            why = "시간이 너무 오래 걸렸어요" if d.get("err") == "timeout" else "Windows 보안이 답하지 않아요"
+            self._pc_ok(f"PC 보호 기능 상태를 확인하지 못했어요 ({why})", level="info",
+                        buttons=[("Windows 보안 열기", lambda: self._pc_open("windowsdefender:"))])
+            if manual:
+                self.q.put(lambda: self.say_text(f"PC 보호 기능 상태를 확인하지 못했어요. {why}. "
+                                                 "'Windows 보안' 앱에서 직접 확인해 보세요."))
+                return
+        self._pc_check_firewall(d)
+        if manual and lines:
+            self.q.put(lambda: self.say_text("확인 끝! " + " ".join(lines) + (" 안심하세요." if len(lines) == 1 else "")))
+
+    def _pc_check_firewall(self, d):
+        prof = [p for p in (d.get("fw") or []) if isinstance(p, dict)]
+        if not prof:
+            return
+        off = [p.get("n") for p in prof if not p.get("e")]
+        others = [p.get("n") for p in (d.get("fwp") or []) if isinstance(p, dict)
+                  and not re.search(r"defender|microsoft|windows", p.get("n") or "", re.I) and pc_av_state(p.get("s"))[0]]
+        name_ko = {"Domain": "도메인", "Private": "개인", "Public": "공용"}
+        if not off:
+            self._pc_ok("Windows 방화벽 켜짐")
+        elif others:
+            self._pc_ok(f"방화벽: {others[0]}이(가) 맡고 있음")
+        else:
+            key = "fw:" + ",".join(sorted(off))
+            if key in (self.conf.get("pc_cfg_ok") or []) and not self._pc_collecting():
+                return
+            self._pc_alert("red" if "Public" in off else "yellow", "방화벽이 꺼져 있어요",
+                           f"꺼진 곳: {', '.join(name_ko.get(o, o) for o in off)} 네트워크. 방화벽은 밖에서 PC로 몰래 들어오는 걸 막아요. "
+                           "직접 끈 게 아니라면 켜 주세요.", key=key, guide="firewall_on",
+                           buttons=[("방화벽 화면 열기", lambda: self._pc_open("windowsdefender://network"), True),
+                                    ("알고 있어요", lambda k=key: self._pc_cfg_ok(k), False)])
+
+    def pc_defender_update(self):
+        """[지금 업데이트]: Windows 보안의 백신 정보만 새로 받음 (설치·삭제 아님)"""
+        self.say_text("백신 정보를 새로 받고 있어요. 1~2분 걸려요...")
+
+        def run():
+            ok = False
+            mp = self._pc_mpcmd()
+            try:
+                if mp:
+                    r = subprocess.run([mp, "-SignatureUpdate"], capture_output=True, timeout=600, creationflags=0x08000000)
+                    ok = getattr(r, "returncode", 1) == 0
+                if not ok:
+                    r = subprocess.run(sup_ps_command("Update-MpSignature -ErrorAction Stop"), capture_output=True,
+                                       timeout=600, creationflags=0x08000000)
+                    ok = getattr(r, "returncode", 1) == 0
+            except Exception as e:
+                self._log_error(e)
+            self.q.put(lambda: self.say_text("백신 정보를 새로 받았어요!" if ok else
+                                             "백신 정보를 받지 못했어요. 인터넷 연결을 확인하거나 Windows 업데이트를 해 주세요."))
+        self._pc_bg("sigupd", run)
+
+    def pc_quick_scan(self):
+        """[Windows 보안으로 빠른 검사]: 사람이 눌렀을 때만. 찾은 건 Windows 보안이 원래 하던 대로 처리"""
+        busy = self.__dict__.setdefault("_pc_state", {}).setdefault("busy", set())
+        if "scan" in busy:
+            self.say_text("빠른 검사가 아직 돌고 있어요. 끝나면 알려 드릴게요.")
+            return
+        mp = self._pc_mpcmd()
+        if not mp:
+            self.say_text("Windows 보안 검사 도구를 찾지 못했어요. 쓰시는 백신(V3 등)으로 검사해 주세요.")
+            return
+        self.say_text("Windows 보안으로 빠른 검사를 시작해요. 보통 몇 분 걸리고, 그동안 PC를 써도 돼요. 끝나면 알려 드릴게요.")
+        t0 = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+
+        def run():
+            code = None
+            try:
+                r = subprocess.run([mp, "-Scan", "-ScanType", "1"], capture_output=True, timeout=3600,
+                                   creationflags=0x08000000)
+                code = getattr(r, "returncode", None)
+            except subprocess.TimeoutExpired:
+                code = "timeout"
+            except Exception as e:
+                self._log_error(e)
+            found = [x for x in self._pc_threat_list() if x.get("t", "") >= t0]
+            if found:
+                self._pc_threat_alert(found, after_scan=True)
+            elif code == 0:
+                self.q.put(lambda: self.say_text("빠른 검사 끝! 위험한 건 안 보였어요."))
+            elif code == 2:
+                self._pc_alert("red", "빠른 검사에서 위험한 걸 찾았어요", "Windows 보안의 '보호 기록'에서 무엇을 찾았는지 볼 수 있어요.",
+                               key="scan2:" + t0, buttons=[("보호 기록 열기",
+                                                            lambda: self._pc_open("windowsdefender://protectionhistory"), True)])
+            else:
+                self.q.put(lambda: self.say_text("빠른 검사를 끝내지 못했어요. 'Windows 보안' 앱에서 직접 '빠른 검사'를 눌러 주세요."
+                                                 if code != "timeout" else "검사가 너무 오래 걸려서 기다리기를 멈췄어요. "
+                                                 "결과는 'Windows 보안'의 보호 기록에서 볼 수 있어요."))
+        self._pc_bg("scan", run)
+
+    def _pc_mp_scan_file(self, path):
+        """받은 파일 하나만 Windows 보안으로 검사 (찾아도 지우지 않고 알리기만: -DisableRemediation).
+        'clean' · 'threat' · 'gone'(이미 Windows 보안이 막아서 파일이 없어짐) · 'unknown'"""
+        if not os.path.exists(path):
+            return "gone"
+        mp = self._pc_mpcmd()
+        if not mp:
+            return "unknown"
+        try:
+            r = subprocess.run([mp, "-Scan", "-ScanType", "3", "-File", path, "-DisableRemediation"], capture_output=True,
+                               timeout=120, creationflags=0x08000000)
+            code = getattr(r, "returncode", None)
+        except Exception:
+            return "unknown"
+        if not os.path.exists(path):
+            return "gone"
+        return {0: "clean", 2: "threat"}.get(code, "unknown")
+
+    def _pc_threat_list(self):
+        d = self._pc_ps_json(PC_THREATS_PS, timeout=45)
+        lst = d.get("list") or []
+        if isinstance(lst, dict):
+            lst = [lst]
+        return [x for x in lst if isinstance(x, dict)]
+
+    @staticmethod
+    def _pc_threat_file(x):
+        f = str(x.get("f") or "").split(" ; ")[0]
+        f = re.sub(r"^[a-z]+:_", "", f, flags=re.I)
+        return os.path.basename(f.replace("/", "\\").rstrip("\\").split("\\")[-1]) or f[:40]
+
+    def _pc_threat_alert(self, items, after_scan=False):
+        bad = [x for x in items if not x.get("ok")]
+        x = (bad or items)[-1]
+        name = x.get("n") or "위험한 프로그램"
+        more = f" 외 {len(items) - 1}건" if len(items) > 1 else ""
+        where = self._pc_threat_file(x)
+        if bad:
+            self._pc_alert("red", "Windows 보안이 위험한 걸 찾았는데 아직 처리되지 않았어요",
+                           f"{name}{more}\n파일: {where}\n'보호 기록'을 열어 '작업 시작'(제거·격리)을 눌러 주세요. 어려우면 가족에게 이 화면을 보여 주세요.",
+                           key="threat:" + x.get("id", "") + x.get("t", ""),
+                           buttons=[("보호 기록 열기", lambda: self._pc_open("windowsdefender://protectionhistory"), True)])
+        else:
+            self._pc_alert("yellow", ("검사에서 위험한 걸 찾아서 막았어요" if after_scan else "Windows 보안이 위험한 걸 막았어요"),
+                           f"{name}{more}\n파일: {where} ({x.get('t', '')})\n이미 처리됐어요. 어디서 받은 파일인지 기억나면 그곳은 다시 쓰지 마세요.",
+                           key="threat:" + x.get("id", "") + x.get("t", ""),
+                           buttons=[("보호 기록 열기", lambda: self._pc_open("windowsdefender://protectionhistory"), False)])
+
+    def _pc_scan_threats(self):
+        """Windows 보안이 새로 잡은 위협이 있으면 쉬운 말로 알림 (처음엔 지금까지 것만 기억)"""
+        lst = self._pc_threat_list()
+        keys = [f"{x.get('id')}|{x.get('t')}" for x in lst]
+        base = self.conf.get("pc_threat_base")
+        col = self._pc_collecting()
+        if col is not None:
+            week = (datetime.datetime.now() - datetime.timedelta(days=7)).strftime("%Y-%m-%d")
+            recent = [x for x in lst if x.get("t", "") >= week]
+            if recent:
+                self._pc_threat_alert(recent)
+            else:
+                self._pc_ok("최근 7일 동안 Windows 보안이 막은 위협 없음")
+        elif base is not None:
+            new = [x for x, k in zip(lst, keys) if k not in set(base)]
+            if new:
+                self._pc_threat_alert(new)
+        if lst or base is None:
+            self.conf["pc_threat_base"] = list(dict.fromkeys((base or []) + keys))[-200:]
+            save_conf(self.conf)
+
+    # ---------- B. 원격 프로그램이 켜진 채 은행·결제 화면 ----------
+    def _pc_money_combo(self, where):
+        rem = set(getattr(self, "_pc_remote_running", None) or ())
+        if not rem or not where:
+            return False
+        allowed = set(self.conf.get("pc_remote_ok") or [])
+        strange = sorted(rem - allowed)
+        labels = sorted({PC_REMOTE_APPS.get(n, n) for n in (strange or rem)})
+        pids = getattr(self, "_pc_remote_pids", {}) or {}
+        kill = [(p, PC_REMOTE_APPS.get(n, n)) for n in (strange or rem) for p in pids.get(n, [])]
+        self._pc_alert(
+            "red" if strange else "yellow", "원격 조종 중에 은행·결제 화면이 열렸어요",
+            f"원격 프로그램: {', '.join(labels)}\n화면: {where}\n"
+            "지금 다른 사람이 이 화면을 보거나 조종할 수 있어요. 전화로 누가 시켜서 하는 거라면 사기예요. "
+            "아무것도 입력하지 말고 원격 프로그램을 끄세요. 가족이 도와주는 중이면 괜찮아요.",
+            key="money:" + ",".join(sorted(rem)) + ":" + where[:30], guide="remote_ask",
+            buttons=([("원격 프로그램 끄기", lambda k=kill: [self._pc_kill(p, n) for p, n in k], True)] if kill else []) +
+                    [("와이파이 끄러 가기", lambda: self._pc_open("ms-settings:network-wifi"), False)])
+        return True
 
     def _pc_check_browser_url(self, hwnd):
         d = self._uia_ask(f"url {int(hwnd or 0)}", timeout=4.0)
@@ -13738,6 +14204,339 @@ class PcHelperMixin:
             host = re.sub(r"^[a-z]+://", "", url, flags=re.I).split("/")[0]
             self._pc_alert(lvl, "가짜 사이트일 수 있어요" if lvl == "red" else "주소를 확인해 보세요", msg, key="url:" + host,
                            guide="weird_popup")
+        title = ""
+        if not url:
+            try:
+                title = self._sup_title(hwnd) if os.name == "nt" else getattr(self, "_pc_fake_title", "")
+            except Exception:
+                title = ""
+        where = pc_money_site(url, title)
+        self._pc_money_last = (where, time.time()) if where else None
+        if where:
+            self._pc_money_combo(where)
+
+    # ---------- C. 브라우저: 알림 허용 사이트 · 확장 프로그램 (읽기만) ----------
+    def _pc_browser_profiles(self):
+        """[(브라우저 이름, 프로필 폴더)]"""
+        base = getattr(self, "_pc_fake_local", None) or os.environ.get("LOCALAPPDATA", "")
+        out = []
+        for name, rel in PC_CHROMIUM:
+            root = os.path.join(base, *rel.split("\\"))
+            try:
+                kids = os.listdir(root)
+            except Exception:
+                continue
+            for k in sorted(kids):
+                if k == "Default" or re.fullmatch(r"Profile \d+", k):
+                    p = os.path.join(root, k)
+                    if os.path.isfile(os.path.join(p, "Preferences")):
+                        out.append((name, p))
+        return out
+
+    def _pc_browser_data(self):
+        """{'notif': [(브라우저, 사이트)], 'ext': [(브라우저, id, 이름)]} — 파일이 안 바뀌었으면 지난 결과 재사용"""
+        profs = self._pc_browser_profiles()
+        sig = []
+        for _n, p in profs:
+            try:
+                sig.append((p, os.path.getmtime(os.path.join(p, "Preferences")),
+                            tuple(sorted(os.listdir(os.path.join(p, "Extensions")))) if os.path.isdir(os.path.join(p, "Extensions")) else ()))
+            except Exception:
+                pass
+        cache = getattr(self, "_pc_brw_cache", None)
+        if cache and cache[0] == sig:
+            return cache[1]
+        notif, ext = [], []
+        for name, p in profs:
+            try:
+                with open(os.path.join(p, "Preferences"), encoding="utf-8") as f:
+                    pref = json.load(f)
+                exc = (((pref.get("profile") or {}).get("content_settings") or {}).get("exceptions") or {}).get("notifications") or {}
+                for site, v in exc.items():
+                    if isinstance(v, dict) and v.get("setting") == 1:
+                        host = re.sub(r"^[a-z]+://", "", site.split(",")[0], flags=re.I).split(":")[0].split("/")[0]
+                        if host and (name, host) not in notif:
+                            notif.append((name, host))
+            except Exception:
+                pass
+            ed = os.path.join(p, "Extensions")
+            try:
+                ids = sorted(os.listdir(ed))
+            except Exception:
+                ids = []
+            for i in ids:
+                if not re.fullmatch(r"[a-p]{32}", i):
+                    continue
+                nm = pc_ext_name(os.path.join(ed, i))
+                if nm and (name, i) not in [(a, b) for a, b, _c in ext]:
+                    ext.append((name, i, nm))
+        data = {"notif": notif, "ext": ext}
+        self._pc_brw_cache = (sig, data)
+        return data
+
+    def _pc_scan_browsers(self):
+        data = self._pc_browser_data()
+        nkeys = [f"{b}|{h}" for b, h in data["notif"]]
+        ekeys = [f"{b}|{i}" for b, i, _n in data["ext"]]
+        nb, eb = self.conf.get("pc_notif_base"), self.conf.get("pc_ext_base")
+        col = self._pc_collecting()
+        if col is not None:
+            if data["notif"]:
+                sites = ", ".join(f"{h}({b})" for b, h in data["notif"][:8]) + (" …" if len(data["notif"]) > 8 else "")
+                self._pc_ok(f"알림을 허용한 사이트 {len(data['notif'])}곳: {sites} — 모르는 곳이면 차단하세요",
+                            level="info", guide="notif_off")
+            else:
+                self._pc_ok("브라우저 알림을 허용한 사이트 없음")
+            if data["ext"]:
+                names = ", ".join(f"{n}({b})" for b, _i, n in data["ext"][:8]) + (" …" if len(data["ext"]) > 8 else "")
+                self._pc_ok(f"브라우저 확장 프로그램 {len(data['ext'])}개: {names} — 직접 설치한 게 맞는지 보세요",
+                            level="info", guide="ext_check")
+            else:
+                self._pc_ok("브라우저 확장 프로그램 없음")
+        else:
+            if nb is not None:
+                for (b, h), k in zip(data["notif"], nkeys):
+                    if k not in set(nb):
+                        self._pc_alert("yellow", f"알림을 허용한 사이트가 생겼어요: {h}",
+                                       f"{b}에서 '{h}'이(가) 화면 오른쪽 아래에 알림을 보낼 수 있게 됐어요. 직접 허용한 게 아니거나 "
+                                       "'바이러스 감염' 같은 알림이 오면 이 사이트의 알림을 차단하세요.\n"
+                                       f"(주소창에 {PC_NOTIF_PAGE.get(b, '')} 를 적으면 바로 볼 수 있어요)",
+                                       key="notif:" + k, guide="notif_off")
+            if eb is not None:
+                for (b, i, n), k in zip(data["ext"], ekeys):
+                    if k not in set(eb):
+                        self._pc_alert("yellow", f"브라우저에 확장 프로그램이 새로 생겼어요: {n}",
+                                       f"{b}에 '{n}'이(가) 설치됐어요. 직접 설치한 거면 괜찮아요. 모르는 거면 끄거나 지우세요 "
+                                       f"(주소창에 {PC_EXT_PAGE.get(b, '')} 를 적으면 볼 수 있어요).",
+                                       key="ext:" + k, guide="ext_check")
+        if nb is None or eb is None or set(nkeys) - set(nb or []) or set(ekeys) - set(eb or []):
+            self.conf["pc_notif_base"] = list(dict.fromkeys((nb or []) + nkeys))[-300:]
+            self.conf["pc_ext_base"] = list(dict.fromkeys((eb or []) + ekeys))[-300:]
+            save_conf(self.conf)
+
+    # ---------- D. 몰래 바뀌면 안 되는 설정 (UAC · 프록시 · hosts · 원격 데스크톱/지원) ----------
+    def _pc_cfg_ok(self, key):
+        ok = list(self.conf.get("pc_cfg_ok") or [])
+        if key not in ok:
+            ok.append(key)
+        self.conf["pc_cfg_ok"] = ok[-100:]
+        save_conf(self.conf)
+        self.say_text("알겠어요. 이 설정은 그대로 두는 걸로 기억할게요. 바뀌면 다시 알려 드릴게요.")
+
+    def _pc_hosts_text(self):
+        p = getattr(self, "_pc_fake_hosts", None) or os.path.join(os.environ.get("SystemRoot", r"C:\Windows"),
+                                                                    "System32", "drivers", "etc", "hosts")
+        try:
+            with open(p, "rb") as f:
+                return f.read(200000).decode("utf-8", "replace")
+        except Exception:
+            return None
+
+    def _pc_scan_config(self):
+        """설정 확인. 문제가 있으면 알리고, '알고 있어요'를 누른 건 그 값이 바뀔 때까지 조용히"""
+        okset = set(self.conf.get("pc_cfg_ok") or [])
+        col = self._pc_collecting()
+
+        def warn(level, title, msg, key, guide, buttons):
+            if key in okset and col is None:
+                return
+            self._pc_alert(level, title, msg, key="cfg:" + key, guide=guide,
+                           buttons=list(buttons) + [("알고 있어요", lambda k=key: self._pc_cfg_ok(k), False)])
+
+        sysp = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System"
+        lua = self._pc_reg("HKLM", sysp, "EnableLUA", 1)
+        cpa = self._pc_reg("HKLM", sysp, "ConsentPromptBehaviorAdmin", 5)
+        if lua == 0:
+            warn("red", "사용자 계정 컨트롤(UAC)이 꺼져 있어요",
+                 "프로그램이 '허용하시겠어요?' 하고 묻지 않고 PC를 바꿀 수 있는 상태예요. 악성 프로그램이 몰래 설치될 수 있어요. "
+                 "직접 끈 게 아니라면 켜 주세요. (켠 뒤 PC를 다시 시작해야 해요)", "uac:0", "uac_on",
+                 [("UAC 설정 열기", lambda: self._pc_open("uac"), True)])
+        elif cpa == 0:
+            warn("yellow", "사용자 계정 컨트롤이 '알리지 않음'이에요",
+                 "프로그램이 관리자 권한을 얻을 때 묻지 않아요. 막대를 위에서 두 번째로 올려 두는 게 안전해요.", "uac:quiet", "uac_on",
+                 [("UAC 설정 열기", lambda: self._pc_open("uac"), True)])
+        else:
+            self._pc_ok("사용자 계정 컨트롤(UAC) 켜짐")
+
+        inet = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
+        pe = self._pc_reg("HKCU", inet, "ProxyEnable", 0)
+        ps_ = str(self._pc_reg("HKCU", inet, "ProxyServer", "") or "")
+        pac = str(self._pc_reg("HKCU", inet, "AutoConfigURL", "") or "")
+        if (pe == 1 and ps_) or pac:
+            what = (f"프록시 서버: {ps_[:60]}" if pe == 1 and ps_ else "") + (" · " if pe == 1 and ps_ and pac else "") + \
+                   (f"설정 스크립트: {pac[:80]}" if pac else "")
+            local = bool(re.match(r"^(127\.|localhost|\[?::1)", ps_ or pac.split("//")[-1], re.I))
+            warn("yellow", "인터넷이 다른 컴퓨터(프록시)를 거쳐 가요",
+                 what + "\n회사 PC거나 직접 설정한 거면 괜찮아요. " + ("(이 PC 안의 프로그램이 쓰는 설정이에요. 보안·광고 차단 프로그램일 수 있어요) "
+                                                            if local else "") +
+                 "모르는 설정이면 가짜 은행 사이트로 보내는 수법일 수 있어요. 끄고 Windows 보안으로 검사하세요.",
+                 "proxy:" + (ps_ if pe == 1 else "") + "|" + pac, "proxy_check",
+                 [("프록시 설정 열기", lambda: self._pc_open("ms-settings:network-proxy"), True)])
+        else:
+            self._pc_ok("인터넷 경로(프록시) 바뀐 것 없음")
+
+        txt = self._pc_hosts_text()
+        if txt is not None:
+            odd = pc_hosts_odd(txt)
+            money = [(h, ip) for h, ip, m in odd if m and not re.match(r"^(0\.0\.0\.0|127\.0\.0\.1|::1?)$", ip)]
+            if money:
+                warn("red", "hosts 파일에 은행·포털 주소가 적혀 있어요",
+                     "\n".join(f"{h} → {ip}" for h, ip in money[:5]) +
+                     "\n진짜 주소를 쳐도 가짜 사이트로 갈 수 있는 상태예요. 이 PC에서 은행·결제를 멈추고 Windows 보안으로 검사하세요.",
+                     "hosts:" + ",".join(sorted(h for h, _i in money)), "hosts_check",
+                     [("Windows 보안으로 검사", self.pc_quick_scan, True)])
+            elif odd:
+                hs = sorted({h for h, _i, _m in odd})
+                base = self.conf.get("pc_hosts_base")
+                if col is not None:
+                    self._pc_ok(f"hosts 파일에 직접 적힌 주소 {len(hs)}개 (은행·포털 주소는 없음)", level="info")
+                elif base is not None and set(hs) - set(base):
+                    new = sorted(set(hs) - set(base))
+                    warn("yellow", "hosts 파일에 주소가 새로 적혔어요",
+                         ", ".join(new[:6]) + "\n광고 차단·게임·회사 프로그램이 적는 경우도 있어요. 모르는 주소면 Windows 보안으로 검사하세요.",
+                         "hostsnew:" + ",".join(new[:6]), "hosts_check", [])
+                if base is None or set(hs) - set(base):
+                    self.conf["pc_hosts_base"] = sorted(set(base or []) | set(hs))[-300:]
+                    save_conf(self.conf)
+            else:
+                self._pc_ok("hosts 파일 깨끗함")
+
+        rdp = self._pc_reg("HKLM", r"SYSTEM\CurrentControlSet\Control\Terminal Server", "fDenyTSConnections", 1)
+        ra = self._pc_reg("HKLM", r"SYSTEM\CurrentControlSet\Control\Remote Assistance", "fAllowToGetHelp", 0)
+        if rdp == 0:
+            warn("yellow", "원격 데스크톱이 켜져 있어요",
+                 "다른 컴퓨터에서 이 PC에 접속할 수 있게 열려 있어요. 회사·가족이 쓰려고 켠 게 아니라면 끄는 게 안전해요.",
+                 "rdp:on", "remote_off",
+                 [("원격 데스크톱 설정 열기", lambda: self._pc_open("ms-settings:remotedesktop"), True)])
+        else:
+            self._pc_ok("원격 데스크톱 꺼짐")
+        if ra == 1:
+            self._pc_ok("원격 지원 허용 켜짐 — 내가 초대해야만 연결돼요. 쓰지 않으면 꺼 두면 더 안전해요.", level="info",
+                        buttons=[("원격 설정 열기", lambda: self._pc_open("sysremote"))], guide="remote_off")
+
+    # ---------- 지금 바로 안전 검사: 모든 검사를 한 장으로 ----------
+    def pc_safety_check_now(self):
+        busy = self.__dict__.setdefault("_pc_state", {}).setdefault("busy", set())
+        if "check" in busy:
+            self.say_text("아직 검사하고 있어요. 조금만 기다려 주세요.")
+            return
+        self.say_text("안전 검사를 하고 있어요. 30초쯤 걸려요...")
+
+        def work():
+            found = []
+            self._pc_collect = (threading.current_thread(), found)
+            try:
+                for title, fn in (("원격 프로그램", self._pc_scan_remote), ("자동 실행", self._pc_scan_autoruns),
+                                  ("PC 보호", self._pc_check_defender), ("최근 위협", self._pc_scan_threats),
+                                  ("설정", self._pc_scan_config), ("브라우저", self._pc_scan_browsers)):
+                    try:
+                        fn()
+                    except Exception as e:
+                        self._log_error(e)
+                        found.append(("info", f"{title} 검사를 하지 못했어요", "", [], None, False))
+            finally:
+                self._pc_collect = None
+            self.q.put(lambda: self._pc_report_card(found))
+        self._pc_bg("check", work)
+
+    def _pc_report_card(self, found):
+        F = self._sup_font
+        order = {"red": 0, "yellow": 1, "info": 2, "ok": 3}
+        found = sorted(found, key=lambda r: order.get(r[0], 2))
+        nred = sum(1 for r in found if r[0] == "red")
+        nyel = sum(1 for r in found if r[0] == "yellow")
+        old = getattr(self, "_pc_report_win", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old._close()
+        except Exception:
+            pass
+        win = CardWin(self.root, self)
+        self._pc_report_win = win
+        win.title("안전 검사 결과")
+        win.pos_key = "pc_report"
+        fr = tk.Frame(win, bg="#ffffff", padx=8, pady=6)
+        fr.pack(fill="both", expand=True)
+        if nred:
+            head, col, say = f"⛔ 위험 {nred}개" + (f" · 확인 {nyel}개" if nyel else ""), "#c5221f", f"위험한 게 {nred}개 있어요. 아래를 봐 주세요."
+        elif nyel:
+            head, col, say = f"⚠ 확인해 볼 것 {nyel}개", "#b06000", f"확인해 볼 게 {nyel}개 있어요."
+        else:
+            head, col, say = "✅ 모두 괜찮아요", "#137333", "검사 끝! 모두 괜찮아요."
+        tk.Label(fr, text="🛡 안전 검사 결과  " + head, font=F(13, "bold"), fg=col, bg="#ffffff", anchor="w").pack(fill="x")
+        icon = {"red": "⛔", "yellow": "⚠", "info": "ℹ", "ok": "✅"}
+        bgc = {"red": "#fce8e6", "yellow": "#fef7e0", "info": "#e8f0fe", "ok": "#ffffff"}
+        # 결과 줄은 스크롤 칸 안에 (줄이 많아도 아래 버튼은 늘 보이게 · 칸 밖으로 삐져나오지 않게 캔버스의 자식으로)
+        mid = tk.Frame(fr, bg="#ffffff")
+        mid.pack(fill="x")
+        body = tk.Canvas(mid, bg="#ffffff", highlightthickness=0, bd=0)
+        inner = tk.Frame(body, bg="#ffffff")
+        body.create_window(0, 0, window=inner, anchor="nw")
+        for level, title, msg, buttons, guide, scan in found:
+            box = tk.Frame(inner, bg=bgc.get(level, "#ffffff"), padx=8, pady=4 if level == "ok" else 6)
+            box.pack(fill="x", pady=(4, 0))
+            tk.Label(box, text=f"{icon.get(level, 'ℹ')} {title}", font=F(11, "bold" if level in ("red", "yellow") else None),
+                     fg="#202124", bg=box["bg"], anchor="w", justify="left", wraplength=480).pack(fill="x")
+            if msg:
+                tk.Label(box, text=msg, font=F(10), fg="#3c4043", bg=box["bg"], anchor="w", justify="left",
+                         wraplength=480).pack(fill="x", pady=(2, 0))
+            if buttons or guide or scan:
+                row = tk.Frame(box, bg=box["bg"])
+                row.pack(fill="x", pady=(4, 0))
+                for b in buttons:
+                    lab, cmd = b[0], b[1]
+                    primary = len(b) > 2 and b[2]
+                    tk.Button(row, text=lab, font=F(9, "bold") if primary else F(9), relief="flat", padx=8, pady=2,
+                              bg="#c5221f" if primary and level == "red" else ("#1a73e8" if primary else "#f1f3f4"),
+                              fg="white" if primary else "#202124", cursor="hand2",
+                              command=cmd).pack(side="left", padx=(0, 6))
+                if scan:
+                    tk.Button(row, text="Windows 보안으로 검사", font=F(9), relief="flat", padx=8, pady=2, bg="#e6f4ea",
+                              fg="#137333", cursor="hand2", command=self.pc_quick_scan).pack(side="left", padx=(0, 6))
+                if guide:
+                    tk.Button(row, text="어떻게 하나요?", font=F(9), relief="flat", padx=8, pady=2, bg="#e8f0fe", fg="#1a73e8",
+                              cursor="hand2", command=lambda g=guide: (win._close(), self.pc_guide(g))).pack(side="left")
+        inner.update_idletasks()
+        iw, ih = inner.winfo_reqwidth(), inner.winfo_reqheight()
+        scr_h = (getattr(self, "B", 0) - getattr(self, "T", 0)) or win.winfo_screenheight()
+        maxh = max(220, int(scr_h * 0.55))
+        body.configure(width=iw, height=min(ih, maxh), scrollregion=(0, 0, iw, ih))
+        if ih > maxh:
+            sb = tk.Scrollbar(mid, orient="vertical", command=body.yview)
+            body.configure(yscrollcommand=sb.set)
+            sb.pack(side="right", fill="y")
+
+            def wheel(e):
+                try:
+                    d = -1 if (getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0) else 1
+                    body.yview_scroll(d * 3, "units")
+                except tk.TclError:
+                    pass
+                return "break"
+
+            def bind_all_kids(w):
+                for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+                    w.bind(ev, wheel)
+                for c in w.winfo_children():
+                    bind_all_kids(c)
+            bind_all_kids(body)
+        body.pack(side="left", fill="both", expand=True)
+        bot = tk.Frame(fr, bg="#ffffff")
+        bot.pack(fill="x", pady=(10, 0))
+        tk.Button(bot, text="🔍 Windows 보안으로 빠른 검사", font=F(10, "bold"), relief="flat", padx=10, pady=3, bg="#e6f4ea",
+                  fg="#137333", cursor="hand2", command=self.pc_quick_scan).pack(side="left")
+        tk.Button(bot, text="닫기", font=F(10), relief="flat", padx=10, pady=3, bg="#f1f3f4",
+                  command=win._close).pack(side="right")
+        win.update_idletasks()
+        saved = self.card_pos_get("pc_report", 520, 400)
+        if saved:
+            win.geometry(f"+{saved[0]}+{saved[1]}")
+        else:
+            win.geometry(f"+{int(max(self.L + 8, (self.L + self.R - win.winfo_reqwidth()) / 2))}+{int(self.T + 40)}")
+        self.say_text(say)
+        if nred or self.conf.get("support_tts"):
+            self._sup_speak([say])
+        self._pc_last_report = found
 
     def _pc_open(self, target):
         """[열어 주기]: 설정 화면·폴더·Windows 프로그램만 엶 (설치·삭제는 안 함)"""
@@ -13746,6 +14545,8 @@ class PcHelperMixin:
                 subprocess.Popen(["explorer.exe"] + ([target] if target != "explorer" else []))
             elif target == "taskmgr":
                 subprocess.Popen(["taskmgr.exe"])
+            elif target in ("uac", "sysremote"):                 # Windows에 들어 있는 설정 창만
+                subprocess.Popen([{"uac": "UserAccountControlSettings.exe", "sysremote": "SystemPropertiesRemote.exe"}[target]])
             elif re.match(r"^(ms-settings:|windowsdefender:)", target):
                 os.startfile(target)
             else:
@@ -13966,7 +14767,8 @@ class PcHelperMixin:
                     cm.add_command(label=lab, command=lambda kk=k: self.pc_guide(kk))
             pcm.add_cascade(label=cat, menu=cm)
         m.add_cascade(label="PC 사용법 따라 하기", menu=pcm)
-        m.add_command(label="안전 검사", accelerator="원격·자동 실행", command=self.pc_safety_check_now)
+        m.add_command(label="안전 검사", accelerator="원격·백신·설정·브라우저", command=self.pc_safety_check_now)
+        m.add_command(label="Windows 보안으로 빠른 검사", command=self.pc_quick_scan)
         m.add_separator()
         m.add_command(label="스누피에게 물어보기", command=self.ask_ai)
         m.add_command(label="사용 설명서", command=lambda: self.show_user_guide("support"))
@@ -13987,23 +14789,6 @@ class PcHelperMixin:
         w = self._ask_text("화면에서 말 찾기", "화면에서 찾을 말을 적어 주세요 (예: 쿠폰, 환불, 배송)")
         if w and w.strip():
             self.support_help_now("", query=w.strip())
-
-    def pc_safety_check_now(self):
-        """지금 바로 안전 검사: 원격 조종 프로그램 · 수상한 자동 실행 · Windows 보호. 아무것도 없으면 '괜찮아요'"""
-        self.say_text("안전 검사를 하고 있어요. 잠깐만요...")
-        shown = self.__dict__.setdefault("_pc_alerted", {})
-        before = dict(shown)
-
-        def work():
-            for fn in (self._pc_scan_remote, self._pc_scan_autoruns, self._pc_check_defender):
-                try:
-                    fn()
-                except Exception as e:
-                    self._log_error(e)
-            new = [k for k, v in shown.items() if before.get(k) != v]
-            if not new:
-                self.q.put(lambda: self.say_text("검사 끝! 원격 조종 프로그램이나 수상한 자동 실행은 안 보여요."))
-        threading.Thread(target=work, daemon=True).start()
 
     def _pc_help_button_hide(self):
         b = getattr(self, "_pc_hbtn", None)
@@ -14295,12 +15080,13 @@ class PcHelperMixin:
         m.add_cascade(label="🖥 PC가 서툰 분 도와주기" + (" · 늘 도와줌" if self._pc_novice() else ""), menu=sub)
         sf = tk.Menu(m, tearoff=0)
         self._pc_safe_var = tk.BooleanVar(value=self.conf.get("pc_safety", True))
-        sf.add_checkbutton(label="안전 지킴이 켜기 (원격 프로그램·가짜 경고·가짜 사이트·받은 파일)", variable=self._pc_safe_var,
+        sf.add_checkbutton(label="안전 지킴이 켜기 (원격 프로그램·가짜 경고·가짜 사이트·받은 파일·설정·브라우저)", variable=self._pc_safe_var,
                            command=lambda: (self.conf.__setitem__("pc_safety", bool(self._pc_safe_var.get())),
                                             save_conf(self.conf)))
-        sf.add_command(label="지금 안전 검사", command=self.pc_safety_check_now)
-        sf.add_command(label="PC 보호 기능 지금 확인", command=lambda: (self.say_text("확인하고 있어요..."),
-                                                                  self._pc_bg("def", self._pc_check_defender)))
+        sf.add_command(label="지금 안전 검사 (결과를 한 장으로)", command=self.pc_safety_check_now)
+        sf.add_command(label="Windows 보안으로 빠른 검사", command=self.pc_quick_scan)
+        sf.add_command(label="백신 정보 지금 업데이트", command=self.pc_defender_update)
+        sf.add_command(label="PC 보호 기능 지금 확인", command=self.pc_defender_check_now)
         if self.conf.get("pc_remote_ok"):
             sf.add_command(label="원격 프로그램 '아는 사람' 목록 지우기",
                            command=lambda: (self.conf.__setitem__("pc_remote_ok", []), save_conf(self.conf),
