@@ -9430,8 +9430,10 @@ class SupportMixin:
                 else:
                     parts = sup_split_long(p.strip())          # 긴 문장은 '~아니라,' 같은 곳에서 나눠 읽기 (더듬기 줄임)
                     toks = re.findall(r"[가-힣]+", p)
-                    if 2 <= len(toks) <= 4 and all(len(x) <= 4 for x in toks) and len("".join(toks)) <= 12 \
-                            and not re.search(r"[A-Za-z0-9]", p):
+                    _jg = {(ord(x[-1]) - 0xAC00) % 28 for x in toks}   # 끝 받침이 모두 같아야(쿵·쾅·핑·컥) 의성어
+                    if 2 <= len(toks) <= 4 and all(len(x) <= 3 for x in toks) and len("".join(toks)) <= 10 \
+                            and len(_jg) == 1 and 0 not in _jg and len(set(toks)) <= 3 \
+                            and not re.search(r"[A-Za-z0-9?]", p) and not p.strip().endswith("."):
                         parts = [x + "!" for x in toks]           # '쿵 쿵 쿵' · '피잉 핑 핑': 하나씩 또박또박 (한 번에 하면 하나로 뭉침)
                     for j, q in enumerate(parts):
                         segs = book_lang_segs(q) if en else [("ko", q)]
