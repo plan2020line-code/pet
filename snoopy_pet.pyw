@@ -7397,7 +7397,7 @@ SUP_NAT = {
               "vector_estimator.int8.onnx": 78400833, "vocoder.int8.onnx": 25991073, "tts.json": 8253,
               "unicode_indexer.bin": 262144, "voice.bin": 517168},
 }
-SUP_TTS_MULTS = (1.0, 1.1, 1.2, 1.3, 1.4, 1.5)
+SUP_TTS_MULTS = (1.0, 1.1, 1.2, 1.3, 1.4, 1.5, 1.6, 1.8, 2.0)
 SUP_NAT_PACE = 0.19        # 0.85 빠르기에서 긴 문장 한 글자에 걸리는 시간(초) — 짧은 조각도 이 빠르기에 맞춤
 
 
@@ -7407,7 +7407,7 @@ def sup_tts_mult(conf):
     if v is None:
         v = {"slow": 1.0, "normal": 1.1, "fast": 1.3}.get(conf.get("support_tts_rate", "slow"), 1.0)
     try:
-        return min(1.5, max(1.0, round(float(v), 1)))
+        return min(2.0, max(1.0, round(float(v), 1)))
     except (TypeError, ValueError):
         return 1.0
 
@@ -9322,7 +9322,7 @@ class SupportMixin:
         sh = self._nat_sherpa
         if mult is None:
             mult = sup_tts_mult(self.conf) if rate is None else {"slow": 1.0, "normal": 1.1, "fast": 1.25}.get(rate, 1.0)
-        mult = min(1.5, max(1.0, float(mult)))
+        mult = min(2.0, max(1.0, float(mult)))
         want_mult = mult
         mult = min(mult, 1.15)                               # 모델 빠르기는 1.15배까지 (더 주면 낱말을 삼킴) → 나머지는 소리를 줄여서
         base = 0.85 * mult                                   # 지금 빠르기(0.85)를 1배로
@@ -9335,7 +9335,6 @@ class SupportMixin:
             g = sh.GenerationConfig()
             g.sid, g.speed, g.extra = sid, sp, {"lang": lang}
             if lang == "ko":
-                t = ko_g2p_lite(t)
                 if len(re.sub(r"[^가-힣]", "", t)) <= 3:      # 아주 짧은 말('가만!')은 천천히 (빨리 하면 뭉개짐)
                     g.speed = sp * 0.8
             a = eng.generate(t, g)
@@ -12937,7 +12936,7 @@ class BookReaderMixin:
 
     def _book_mult(self):
         try:
-            return min(1.5, max(1.0, float(self.conf.get("book_mult", sup_tts_mult(self.conf)))))
+            return min(2.0, max(1.0, float(self.conf.get("book_mult", sup_tts_mult(self.conf)))))
         except (TypeError, ValueError):
             return 1.0
 
@@ -12956,7 +12955,7 @@ class BookReaderMixin:
         import array
         d = os.path.join(CONF_DIR, "support_tmp")
         os.makedirs(d, exist_ok=True)
-        path = os.path.join(d, f"book_{slot % 6}.wav")
+        path = os.path.join(d, f"book_{slot % 32}.wav")
         pcm = array.array("h", (max(-32768, min(32767, int(x * 32767))) for x in out))
         with wave.open(path, "wb") as w:
             w.setnchannels(1)
@@ -12980,46 +12979,75 @@ class BookReaderMixin:
                 pre.pop(k, None)
 
     def _book_worker(self, b, token):
-        """한 문장을 틀어 놓고, 그동안 다음 문장 소리를 미리 만듦 → 끊김 없이 이어 읽기"""
+        """읽기: '만드는 쪽'이 늘 2~3문장 앞까지 소리를 미리 만들어 두고, '트는 쪽'은 차례대로 틀기만 함.
+        → 짧은 문장('콰아앙!') 다음에 긴 문장이 와도 만드는 동안 기다리지 않음"""
         alive = lambda: b is getattr(self, "_book", None) and b["token"] == token and b["state"] == "play"
-        slot = 0
+        ready = collections.deque()                       # [(자리, (경로, 길이))]
+        state = {"end": False, "err": None}
+        cv = threading.Condition()
+
+        def produce():
+            pos, n_ = (b["page"], b["idx"]), 0
+            base = (token % 4) * 8                        # 읽기를 새로 시작할 때마다 다른 파일 묶음 (앞 것이 덮어쓰지 않게)
+            try:
+                while alive():
+                    with cv:
+                        while alive() and len(ready) >= 3:
+                            cv.wait(0.2)
+                    if not alive():
+                        return
+                    r = self._book_render(b, pos[0], pos[1], base + n_ % 8)
+                    n_ += 1
+                    with cv:
+                        ready.append((pos, r))
+                        cv.notify_all()
+                    nxt = self._book_next(b, *pos)
+                    if not nxt:
+                        state["end"] = True
+                        return
+                    pos = nxt
+            except Exception as e:
+                state["err"] = e
+                with cv:
+                    cv.notify_all()
+        threading.Thread(target=produce, daemon=True).start()
+        speed = getattr(self, "_book_test_speed", 1.0)        # 시험할 때만 빨리 감기
         try:
-            pos = (b["page"], b["idx"])
-            self.q.put(lambda: self._book_refresh(busy=True))
-            cur = self._book_render(b, *pos, slot)
+            first = True
             while alive():
+                with cv:
+                    t_wait = time.time()
+                    while alive() and not ready and not state["end"] and state["err"] is None:
+                        if time.time() - t_wait > 0.4 or first:
+                            self.q.put(lambda: self._book_refresh(busy=True))
+                            first = False
+                        cv.wait(0.2)
+                    if state["err"] is not None and not ready:
+                        raise state["err"]
+                    if not ready:
+                        if state["end"] and alive():
+                            b["state"] = "stop"
+                            b["msg"] = "책 끝까지 읽었어요."
+                            self.q.put(self._book_refresh)
+                        return
+                    pos, (path, dur) = ready.popleft()
+                    cv.notify_all()
+                if not alive():
+                    return
+                changed = pos[0] != b["page"]
                 b["page"], b["idx"] = pos
                 self.q.put(self._book_refresh)
-                path, dur = cur
+                if changed:
+                    self._book_save_mark(force=True)          # 쪽이 바뀌면 바로 저장 (갑자기 꺼져도 이어 읽기)
                 t0 = time.time()
                 if path and os.name == "nt":
                     import winsound
                     winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
-                nxt_pos = self._book_next(b, *pos)
-                nxt = None
-                if nxt_pos:
-                    slot += 1
-                    t1 = time.time()
-                    nxt = self._book_render(b, *nxt_pos, slot)
-                    took = time.time() - t1
-                    nn = self._book_next(b, *nxt_pos)
-                    speed_ = getattr(self, "_book_test_speed", 1.0)
-                    if nn and alive() and dur / speed_ - (time.time() - t0) > took * 1.2:   # 시간이 남으면 하나 더
-                        slot += 1
-                        self._book_prefetch(b, *nn, slot)
-                speed = getattr(self, "_book_test_speed", 1.0)        # 시험할 때만 빨리 감기
                 while alive() and time.time() - t0 < dur / speed:
-                    time.sleep(0.05)
+                    time.sleep(0.03)
                 if not alive():
                     return
-                self._book_save_mark(force=bool(nxt_pos and nxt_pos[0] != pos[0]))   # 쪽이 바뀌면 바로 저장 (갑자기 꺼져도 이어 읽기)
-                if not nxt_pos:
-                    b["state"] = "stop"
-                    b["msg"] = "책 끝까지 읽었어요."
-                    b["page"], b["idx"] = pos
-                    self.q.put(self._book_refresh)
-                    return
-                pos, cur = nxt_pos, nxt
+                self._book_save_mark()
         except Exception as e:
             if str(e) != "voice":
                 self._log_error(e)
@@ -13690,7 +13718,8 @@ class BookReaderMixin:
         m = self._bk_menu()
         cur = self._book_mult()
         for v in SUP_TTS_MULTS:
-            m.add_command(label=("● " if abs(v - cur) < 0.01 else "○ ") + f"{v:.1f}배" + (" (또박또박)" if v == 1.0 else ""),
+            m.add_command(label=("● " if abs(v - cur) < 0.01 else "○ ") + f"{v:.1f}배" +
+                          (" (또박또박)" if v == 1.0 else " (공부용 추천)" if v == 1.2 else " (빠름 · 가끔 뭉개짐)" if v >= 1.8 else ""),
                           command=lambda vv=v: (self.conf.__setitem__("book_mult", vv), save_conf(self.conf), self._book_refresh()))
         m.add_separator()
         sid = nat_sid(self.conf)
