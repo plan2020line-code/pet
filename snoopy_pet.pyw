@@ -7166,6 +7166,7 @@ def sup_ko_read(t):
     t=re.sub(r"(?<![\d.])(\d+)\s*번(?=\s*(?:더|만|씩|정도|이상|넘게|쯤|다시|해|했|하|봤|본|읽|들|가|와|왔|먹|만에|이나|도|은|은요)(?:[\s,.!?]|[가-힣]|$))",
              lambda m:sup_ko_native(m[1])+" 번", t)                              # '3번 해 봐' → 세 번 (번호는 '삼 번')
     t=re.sub(r"(?<![\d.,])1\s*(만|천|백)(?![\d])", r"\1", t)                     # 1만 원 → 만 원
+    t=re.sub(r"(\d)(정도|쯤|가량|이상|이하|미만|초과|여\s)", r"\1 \2", t)          # 80정도 → 팔십 정도 (띄어 읽기)
     for u_, k_ in (("kg", "킬로그램"), ("km", "킬로미터"), ("cm", "센티미터"), ("mm", "밀리미터"), ("ml", "밀리리터"),
                    ("mL", "밀리리터"), ("m²", "제곱미터"), ("㎡", "제곱미터"), ("°C", "도"), ("℃", "도"), ("g", "그램"),
                    ("m", "미터"), ("L", "리터"), ("l", "리터")):
@@ -7275,10 +7276,109 @@ def book_speakable(text, pron=None):
     t = re.sub(r"[\u3400-\u9fff]{1,8}", "", t) if re.search(r"[가-힣]", t) else t
     t = re.sub(r"[①-⑳]", lambda m: str(ord(m.group(0)) - 0x245F) + "번, ", t)
     t = re.sub(r"[(（)）\[\]{}]", " ", t)                     # 괄호는 소리 없이
-    t = re.sub(r"[•▪■□◆◇▶▷►●○※†‡§¶]+", " ", t).replace("—", ", ").replace("―", ", ").replace("…", ", ")
+    t = re.sub(r"[•▪■□◆◇▶▷►●○※†‡§¶]+", " ", t).replace("—", ", ").replace("―", ", ").replace("…", ", ").replace("...", ", ")
+    t = re.sub(r"[‘’“”「」『』〈〉《》\"']", " ", t)                  # 따옴표·책 제목 괄호는 소리 없이
+    t = re.sub(r",\s*([!?.])", r"\1", t)
+    t = re.sub(r"^\s*[,!?.]+\s*", "", t)
     t = re.sub(r"(?<![A-Za-z])([A-Z]{1,5})(?![A-Za-z])", lambda m: "".join(SUP_ABC_KO[c] for c in m.group(1)), t)
     t = sup_keys_ko(t) if re.search(r"(Ctrl|Alt|Shift)\s*\+", t) else t
     return re.sub(r"\s+", " ", t).strip()
+
+
+KO_CHO="ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
+KO_JUNG="ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"
+KO_JONG=["","ㄱ","ㄲ","ㄳ","ㄴ","ㄵ","ㄶ","ㄷ","ㄹ","ㄺ","ㄻ","ㄼ","ㄽ","ㄾ","ㄿ","ㅀ","ㅁ","ㅂ","ㅄ","ㅅ","ㅆ","ㅇ","ㅈ","ㅊ","ㅋ","ㅌ","ㅍ","ㅎ"]
+def _ko_dec(c):
+    o=ord(c)-0xAC00
+    if not (0<=o<11172): return None
+    return [o//588,(o%588)//28,o%28]
+def _ko_enc(c,j,k): return chr(0xAC00+c*588+j*28+k)
+KO_CI={x:i for i,x in enumerate(KO_CHO)}; KO_JI={x:i for i,x in enumerate(KO_JONG)}
+KO_SPLIT={"ㄳ":("ㄱ","ㅅ"),"ㄵ":("ㄴ","ㅈ"),"ㄶ":("ㄴ","ㅎ"),"ㄺ":("ㄹ","ㄱ"),"ㄻ":("ㄹ","ㅁ"),"ㄼ":("ㄹ","ㅂ"),"ㄽ":("ㄹ","ㅅ"),
+       "ㄾ":("ㄹ","ㅌ"),"ㄿ":("ㄹ","ㅍ"),"ㅀ":("ㄹ","ㅎ"),"ㅄ":("ㅂ","ㅅ")}
+KO_SIMPLE={"ㄳ":"ㄱ","ㄵ":"ㄴ","ㄶ":"ㄴ","ㄺ":"ㄱ","ㄻ":"ㅁ","ㄼ":"ㄹ","ㄽ":"ㄹ","ㄾ":"ㄹ","ㄿ":"ㅂ","ㅀ":"ㄹ","ㅄ":"ㅂ"}
+KO_ASP={"ㄱ":"ㅋ","ㄷ":"ㅌ","ㅈ":"ㅊ","ㅂ":"ㅍ"}
+def ko_g2p_lite(t):
+    """소리 나는 대로 살짝 고쳐 적기 (목소리 모델이 자주 틀리는 겹받침·ㅎ·거센소리·ㄴㄹ만): 않았다→안았다, 긁적→극적, 득하→드카, 완료→왈료"""
+    s=list(t)
+    for i in range(len(s)-1):
+        a=_ko_dec(s[i]); b=_ko_dec(s[i+1])
+        if not a or not b or a[2]==0: continue
+        fin=KO_JONG[a[2]]; ini=KO_CHO[b[0]]
+        if fin in KO_SPLIT:
+            f1,f2=KO_SPLIT[fin]
+            if ini=="ㅇ":                          # 겹받침 + 모음: 뒤 자음을 넘김 (ㄶ·ㅀ은 ㅎ이 없어지고 앞 자음이 넘어감: 않으→아느)
+                if f2=="ㅎ":
+                    a[2]=0; b[0]=KO_CI[f1]
+                else:
+                    a[2]=KO_JI[f1]; b[0]=KO_CI[f2]
+            elif f2=="ㅎ" and ini in KO_ASP:          # 않고 → 안코, 싫다 → 실타
+                a[2]=KO_JI[f1]; b[0]=KO_CI[KO_ASP[ini]]
+            elif fin=="ㄺ" and ini=="ㄱ":          # 읽고 → 일꼬 (ㄹ로)
+                a[2]=KO_JI["ㄹ"]; b[0]=KO_CI["ㄲ"]
+            else:
+                a[2]=KO_JI[KO_SIMPLE[fin]]
+        elif fin=="ㅎ":
+            if ini=="ㅇ": a[2]=0                   # 좋아 → 조아
+            elif ini in KO_ASP: a[2]=0; b[0]=KO_CI[KO_ASP[ini]]   # 좋고 → 조코
+            elif ini=="ㄴ": a[2]=KO_JI["ㄴ"]          # 놓는 → 논는
+        elif ini=="ㅎ" and fin in ("ㄱ","ㄷ","ㅂ","ㅈ"):   # 득하 → 드카, 입학 → 이팍
+            b[0]=KO_CI[KO_ASP[fin]]; a[2]=0
+        elif (fin=="ㄴ" and ini=="ㄹ") or (fin=="ㄹ" and ini=="ㄴ"):   # 완료 → 왈료, 설날 → 설랄
+            a[2]=KO_JI["ㄹ"]; b[0]=KO_CI["ㄹ"]
+        s[i]=_ko_enc(*a); s[i+1]=_ko_enc(*b)
+    return "".join(s)
+
+
+def nat_wsola(pcm, factor, sr=44100):
+    """말소리를 음높이는 그대로 두고 빠르게 (WSOLA · 계산은 audioop이 C로).
+    목소리 모델에 빠르기를 크게 주면 낱말을 삼키거나 뭉개서, 모델은 1.15배까지만 쓰고 나머지는 여기서 줄임"""
+    try:
+        import audioop
+    except Exception:
+        return pcm
+    if abs(factor - 1) < 0.02:
+        return pcm
+    W = 2
+    N = int(sr * 0.030) // 2 * 2
+    Hs = N // 2
+    Ha = int(Hs * factor)
+    tol = int(sr * 0.010)
+    n = len(pcm) // W
+    if n < N * 2:
+        return pcm
+    out = bytearray(pcm[:N * W])
+    prev, steps = 0, 16
+    st = Hs // steps
+    k = 1
+    while True:
+        a = k * Ha
+        if a + N + tol >= n:
+            break
+        nat = pcm[(prev + Hs) * W:(prev + 2 * Hs) * W]
+        lo = max(0, a - tol)
+        ref = pcm[lo * W:(a + tol + Hs) * W]
+        if len(ref) < len(nat) or not nat:
+            break
+        off, _f = audioop.findfit(ref, nat)
+        pos = lo + off
+        frame = pcm[pos * W:(pos + N) * W]
+        tail, head = bytes(out[-Hs * W:]), frame[:Hs * W]
+        mix = bytearray()
+        for i in range(steps):
+            g_ = (i + 0.5) / steps
+            mix += audioop.add(audioop.mul(tail[i * st * W:(i + 1) * st * W], W, 1 - g_),
+                               audioop.mul(head[i * st * W:(i + 1) * st * W], W, g_), W)
+        if Hs - steps * st:
+            mix += head[steps * st * W:Hs * W]
+        out[-Hs * W:] = mix
+        out += frame[Hs * W:]
+        prev = pos
+        k += 1
+    tail_start = (k * Ha + Hs)
+    if tail_start < n:
+        out += pcm[tail_start * W:]
+    return bytes(out)
 
 
 def sup_ko_plain(t):
@@ -9223,6 +9323,8 @@ class SupportMixin:
         if mult is None:
             mult = sup_tts_mult(self.conf) if rate is None else {"slow": 1.0, "normal": 1.1, "fast": 1.25}.get(rate, 1.0)
         mult = min(1.5, max(1.0, float(mult)))
+        want_mult = mult
+        mult = min(mult, 1.15)                               # 모델 빠르기는 1.15배까지 (더 주면 낱말을 삼킴) → 나머지는 소리를 줄여서
         base = 0.85 * mult                                   # 지금 빠르기(0.85)를 1배로
         dig = SUP_NAT_DIGIT * (1 + (mult - 1) * 0.5)         # 번호는 반만 빨라지게 (뭉개지지 않게)
         gap = {k: v / mult for k, v in SUP_NAT_GAP.items()}
@@ -9232,6 +9334,10 @@ class SupportMixin:
         def gen1(t, sp, lang="ko"):
             g = sh.GenerationConfig()
             g.sid, g.speed, g.extra = sid, sp, {"lang": lang}
+            if lang == "ko":
+                t = ko_g2p_lite(t)
+                if len(re.sub(r"[^가-힣]", "", t)) <= 3:      # 아주 짧은 말('가만!')은 천천히 (빨리 하면 뭉개짐)
+                    g.speed = sp * 0.8
             a = eng.generate(t, g)
             return list(a.samples), a.sample_rate
 
@@ -9248,6 +9354,25 @@ class SupportMixin:
             return [x * g_ for x in smp] if abs(g_ - 1) > 0.03 else smp
 
         def gen(t, sp, pace=True):
+            """빼먹기 막기: 먼저 만든 뒤, 글자 수로 어림한 길이보다 많이 짧으면(문장 끝을 빼먹음) 다시 만들어 가장 긴 것.
+            빠르게(1.3배 이상) 읽을 때 특히 잘 빼먹어서, 계속 짧으면 조금 느리게 만들어 채움"""
+            r = gen0(t, sp, pace)
+            n = len(re.sub(r"[\s,.!?]", "", t))
+            if n < 6 or not pace:
+                return r
+            want = n * SUP_NAT_PACE * 0.85 / sp
+            dur = lambda x: len(self._nat_trim(x[0], x[1], keep=0.0)) / x[1]
+            best, bd = r, dur(r)
+            tries = 0
+            while bd < want * 0.82 and tries < 3:
+                tries += 1
+                c_ = gen1(t, sp if tries < 3 else sp * 0.85)
+                dc = dur(c_)
+                if dc > bd:
+                    best, bd = c_, dc
+            return best
+
+        def gen0(t, sp, pace=True):
             """가끔 문장 끝 말을 통째로 빼먹음(한 번씩 1초쯤 짧게 나옴) → 긴 조각은 두 번 만들어 비교.
             비슷하면 긴 쪽, 많이 다르면 한 번 더 만들어 가운데 길이를 고름"""
             n = len(re.sub(r"[\s,.!?]", "", t))
@@ -9311,6 +9436,10 @@ class SupportMixin:
                             out += [0.0] * int(sr * gap["clause"])
             if k < len(sentences) - 1:
                 out += [0.0] * int(sr * gap["sent"])
+        if want_mult > mult + 0.01 and out:                  # 남은 빠르기는 음높이 그대로 줄이기
+            import array
+            pcm = array.array("h", (max(-32768, min(32767, int(x * 32767))) for x in out)).tobytes()
+            out = [v / 32768.0 for v in array.array("h", nat_wsola(pcm, want_mult / mult, sr))]
         return out, sr
 
     def _nat_say(self, sentences):
@@ -11688,22 +11817,24 @@ class PcHelperMixin:
         F = self._sup_font
         m = tk.Menu(self.root, tearoff=0, font=F(11))
         on = self._sup_on()
-        m.add_command(label="🙋 지금 화면 도와줘   " + ("· 뜻 보기 · 누를 곳 짚기" if on else "· 서포트 모드를 켜고 시작"),
-                      command=lambda: self.support_help_now(""))
-        m.add_command(label="🔎 화면에서 말 찾기…   · 쿠폰, 환불, 배송", command=self._pc_menu_find)
+        m.add_command(label="지금 화면 도와줘", accelerator="Ctrl+Shift+H", command=lambda: self.support_help_now(""))
+        m.add_command(label="화면에서 말 찾기…", accelerator="쿠폰·환불", command=self._pc_menu_find)
         m.add_separator()
         b = getattr(self, "_book", None)
         if b:
-            m.add_command(label=f"📖 읽는 중인 책 보기   · {b['name'][:18]} {b.get('page', 0) + 1}쪽", command=self._book_view)
+            nm = (b.get("title") or os.path.splitext(b["name"])[0])
+            m.add_command(label="읽는 중인 책 보기", accelerator=f"{nm[:14]}{'…' if len(nm) > 14 else ''} · {b.get('page', 0) + 1}쪽",
+                          command=self._book_view)
             if b.get("state") == "play":
-                m.add_command(label="⏸ 책 읽기 멈춤", command=self.book_pause)
+                m.add_command(label="책 읽기 멈춤", command=self.book_pause)
         else:
-            m.add_command(label="📖 책 읽기…   · PDF·TXT·EPUB · 보면서 듣기", command=self.book_open)
-            m.add_command(label="📚 내 서재   · 읽던 책들", command=self.book_library)
+            m.add_command(label="책 읽기…", accelerator="PDF·TXT·EPUB", command=self.book_open)
             last = self.book_last()
             if last:
-                m.add_command(label=f"🔖 이어 읽기: {last['name'][:18]}   · {last['page'] + 1}쪽부터",
+                nm = os.path.splitext(last["name"])[0]
+                m.add_command(label="이어 읽기", accelerator=f"{nm[:14]}{'…' if len(nm) > 14 else ''} · {last['page'] + 1}쪽",
                               command=lambda p=last["path"]: self.book_open(p))
+        m.add_command(label="내 서재", command=self.book_library)
         pcm = tk.Menu(m, tearoff=0, font=F(11))
         for cat in PC_TASK_CATS:
             cm = tk.Menu(pcm, tearoff=0, font=F(11))
@@ -11711,14 +11842,14 @@ class PcHelperMixin:
                 if c == cat:
                     cm.add_command(label=lab, command=lambda kk=k: self.pc_guide(kk))
             pcm.add_cascade(label=cat, menu=cm)
-        m.add_cascade(label="🖥 PC 사용법 따라 하기   · 파일 · 카톡 · 인쇄 · 인터넷", menu=pcm)
-        m.add_command(label="🛡 안전 검사   · 원격 프로그램 · 자동 실행 · PC 보호", command=self.pc_safety_check_now)
+        m.add_cascade(label="PC 사용법 따라 하기", menu=pcm)
+        m.add_command(label="안전 검사", accelerator="원격·자동 실행", command=self.pc_safety_check_now)
         m.add_separator()
-        m.add_command(label="💬 스누피에게 물어보기   · 대화 · PC 도움 · 쇼핑 도움", command=self.ask_ai)
+        m.add_command(label="스누피에게 물어보기", command=self.ask_ai)
         m.add_command(label=("서포트 모드 끄기" if on else "서포트 모드 켜기"), command=self.toggle_support)
-        m.add_command(label="이 버튼 숨기기   · 우클릭 → ⚙ 설정 → PC가 서툰 분 도와주기에서 다시 켜기",
-                      command=lambda: (self.conf.__setitem__("pc_help_button", False), save_conf(self.conf),
-                                       self._pc_help_button_hide()))
+        m.add_command(label="이 버튼 숨기기", command=lambda: (self.conf.__setitem__("pc_help_button", False), save_conf(self.conf),
+                                                         self._pc_help_button_hide(),
+                                                         self.say_text("버튼을 숨겼어요. 우클릭 → ⚙ 설정 → PC가 서툰 분 도와주기에서 다시 켤 수 있어요.")))
         try:
             x, y = anchor.winfo_rootx(), anchor.winfo_rooty()
             m.update_idletasks()
@@ -12217,7 +12348,25 @@ def book_lead_len(s):
 
 
 def book_sent_spans(s):
-    """문단 → [(시작, 끝)] 문장 자리 (마침표·물음표 뒤 띄어쓰기에서 나눔. '3.5'처럼 숫자 속 점은 안 나눔)"""
+    """문단 → [(시작, 끝)] 문장 자리 (마침표·물음표 뒤에서 나눔. '3.5'처럼 숫자 속 점은 안 나눔).
+    마침표 없이 아주 긴 글(목록·표·시)은 200자 안팎의 띄어쓰기에서 더 나눔 (소리 만들기가 너무 오래 걸리지 않게)"""
+    out = []
+    for a, b in _book_sent_spans0(s):
+        while b - a > 260:
+            cut = s.rfind(", ", a + 120, a + 230)
+            cut = cut + 1 if cut > 0 else s.rfind(" ", a + 120, a + 230)
+            if cut <= a:
+                cut = a + 220
+            out.append((a, cut))
+            a = cut
+            while a < b and s[a] == " ":
+                a += 1
+        if a < b:
+            out.append((a, b))
+    return out
+
+
+def _book_sent_spans0(s):
     out, st = [], 0
     for m in BOOK_SENT_END.finditer(s):
         a, b = st, m.end()
@@ -12330,7 +12479,7 @@ def book_html_paras(markup):
             elif tag in BLOCK:
                 flush(st["head"] > 0)
             elif tag == "br":
-                buf.append(" ")
+                flush(st["head"] > 0)                         # <br>로 줄을 나눈 책: 한 덩어리로 붙이면 아주 긴 줄이 돼서 창이 멈춤
 
         def handle_endtag(self, tag):
             if tag in ("script", "style", "head", "svg", "math"):
@@ -12393,6 +12542,23 @@ def book_epub(path):
     return paras, toc, (title or "").strip()
 
 
+def book_cap_paras(paras, cap=1000):
+    """아주 긴 문단은 문장 끝(없으면 띄어쓰기)에서 잘라 여러 문단으로 — 한 줄이 너무 길면 글 상자(Tk)가 멈춤"""
+    out = []
+    for p_ in paras:
+        while len(p_) > cap:
+            cut = max((m.end() for m in BOOK_SENT_END.finditer(p_, 0, cap)), default=0)
+            if cut < cap * 0.3:
+                cut = p_.rfind(" ", 0, cap)
+            if cut < cap * 0.3:
+                cut = cap
+            out.append(p_[:cut].strip())
+            p_ = p_[cut:].strip()
+        if p_:
+            out.append(p_)
+    return out
+
+
 def book_flow_pages(paras, size=BOOK_FLOW_PAGE):
     """문단들 → 쪽들 [[문단 번호…]] (문단 중간에서 자르지 않음)"""
     pages, cur, n = [], [], 0
@@ -12407,8 +12573,8 @@ def book_flow_pages(paras, size=BOOK_FLOW_PAGE):
     return pages
 
 
-BOOK_VOICES = ((0, "여자 목소리 ① (샘플 1번)"), (2, "여자 목소리 ② (샘플 3번)"), (4, "여자 목소리 ③ (샘플 5번)"),
-               (7, "남자 목소리 ① (샘플 8번)"), (8, "남자 목소리 ② (샘플 9번)"), (9, "남자 목소리 ③ (샘플 10번)"))
+BOOK_VOICES = ((0, "여자 목소리 1"), (2, "여자 목소리 2"), (4, "여자 목소리 3"),
+               (7, "남자 목소리 1"), (8, "남자 목소리 2"), (9, "남자 목소리 3"))
 
 
 def book_safe_name(t):
@@ -12536,7 +12702,18 @@ class BookReaderMixin:
                 text, b["enc"] = book_decode(data)
                 paras = book_txt_paras(text)
                 toc = [(p_[:40], i) for i, p_ in enumerate(paras) if len(p_) <= 40 and BOOK_CHAPTER.match(p_)][:300]
-            paras = [BOOK_NUM_JOIN.sub(r"\1", p_) for p_ in paras]
+            paras = book_cap_paras([BOOK_NUM_JOIN.sub(r"\1", p_) for p_ in paras])
+            if b["ext"] != ".epub":                       # TXT 목차는 자른 뒤 문단 번호로 다시
+                toc = [(p_[:40], i) for i, p_ in enumerate(paras) if len(p_) <= 40 and BOOK_CHAPTER.match(p_)][:300]
+            else:
+                titles = [t_ for t_, _i in toc]
+                toc, k0 = [], 0
+                for t_ in titles:                         # EPUB 목차 제목을 자른 문단 목록에서 다시 찾음
+                    for i in range(k0, len(paras)):
+                        if paras[i] == t_:
+                            toc.append((t_, i))
+                            k0 = i + 1
+                            break
             b["paras"] = paras
             b["fp"] = book_flow_pages(paras)
             b["n"] = len(b["fp"])
@@ -12835,7 +13012,7 @@ class BookReaderMixin:
                     time.sleep(0.05)
                 if not alive():
                     return
-                self._book_save_mark()
+                self._book_save_mark(force=bool(nxt_pos and nxt_pos[0] != pos[0]))   # 쪽이 바뀌면 바로 저장 (갑자기 꺼져도 이어 읽기)
                 if not nxt_pos:
                     b["state"] = "stop"
                     b["msg"] = "책 끝까지 읽었어요."
@@ -13093,11 +13270,14 @@ class BookReaderMixin:
             pass
         win.minsize(460, 380)
         g = self.conf.get("book_geom")
+        if not self.conf.get("book_geom_v2"):                  # 예전 큰 창 크기는 한 번 잊음 (기본 크기를 줄였어요)
+            self.conf["book_geom_v2"] = True
+            g = None
         if g and g != "zoomed" and re.match(r"^\d+x\d+[+-]-?\d+[+-]-?\d+$", g):
             win.geometry(g)
         else:
-            W = int(min(920, max(520, (self.R - self.L) * 0.5)))
-            H = int(min(1000, max(520, (self.B - self.T) * 0.85)))
+            W = int(min(760, max(520, (self.R - self.L) * 0.42)))
+            H = int(min(820, max(520, (self.B - self.T) * 0.78)))
             win.geometry(f"{W}x{H}+{int(self.L + (self.R - self.L - W) / 2)}+{int(self.T + 20)}")
             if g == "zoomed":
                 try:
@@ -13158,8 +13338,13 @@ class BookReaderMixin:
         info = tk.Frame(prog)
         info.pack(fill="x")
         w["info"] = info
-        w["pg"] = tk.Label(info, text="", font=F(9), anchor="w")
+        w["pprev"] = self._bk_chip(info, "‹ 앞 쪽", lambda: self._bv_page(-1))
+        w["pprev"].pack(side="left")
+        w["pg"] = tk.Label(info, text="", font=F(9), anchor="w", padx=6)
         w["pg"].pack(side="left")
+        w["pnext"] = self._bk_chip(info, "뒤 쪽 ›", lambda: self._bv_page(1))
+        w["pnext"].pack(side="left")
+        w["readhere"] = self._bk_chip(info, "▶ 이 쪽부터 읽기", self._bk_read_view)
         w["left"] = tk.Label(info, text="", font=F(9), anchor="e")
         w["left"].pack(side="right")
         w["here"] = self._bk_chip(bot, "읽는 곳 보기", self._bv_follow)
@@ -13180,6 +13365,7 @@ class BookReaderMixin:
         tx.bind("<ButtonRelease-1>", self._bk_flow_click)
         tx.bind("<Key>", lambda e: "break" if e.keysym not in ("Prior", "Next", "Up", "Down", "Home", "End") else None)
         tx.bind("<Control-MouseWheel>", lambda e: (self._bk_font(1 if e.delta > 0 else -1), "break")[1])
+        tx.bind("<MouseWheel>", lambda e: "break" if self._bk_wheel_edge(tx, e.delta) else None)
         w["tx"] = tx
         # 쪽 그림 (PDF)
         cv = tk.Canvas(mid, highlightthickness=0, cursor="hand2")
@@ -13192,7 +13378,8 @@ class BookReaderMixin:
             if e.state & 0x4:                                 # Ctrl + 휠 = 확대·축소
                 self._bv_zoom(1.1 if e.delta > 0 else 1 / 1.1)
             else:
-                cv.yview_scroll(int(-e.delta / 40) or (-1 if e.delta > 0 else 1), "units")
+                if not self._bk_wheel_edge(cv, e.delta):
+                    cv.yview_scroll(int(-e.delta / 40) or (-1 if e.delta > 0 else 1), "units")
         cv.bind("<MouseWheel>", wheel)
         cv.bind("<Button-4>", lambda e: cv.yview_scroll(-3, "units"))
         cv.bind("<Button-5>", lambda e: cv.yview_scroll(3, "units"))
@@ -13321,7 +13508,7 @@ class BookReaderMixin:
             for k in ("status", "pg", "left"):
                 w[k].configure(bg=t["ui"], fg=t["sub"])
             w["mid"].configure(bg=t["stage"])
-            for c in w["chips"] + [w["here"], w["cc"], w["speed"], w["big"]]:
+            for c in w["chips"] + [w["here"], w["cc"], w["speed"], w["big"], w["pprev"], w["pnext"], w["readhere"]]:
                 self._bk_style_chip(c)
             w["cc"]._on = bool(self.conf.get("book_cc", False))
             self._bk_style_chip(w["cc"])
@@ -13451,21 +13638,23 @@ class BookReaderMixin:
     def _bk_more_menu(self):
         b = getattr(self, "_book", None)
         m = self._bk_menu()
-        m.add_command(label="🎧 MP3 오디오북으로 저장…", command=self.book_export_dialog)
-        m.add_command(label="🔎 책에서 찾기…  (Ctrl+F)", command=self.book_search_dialog)
-        m.add_command(label="🔖 지금 자리에 책갈피  (B)", command=self.book_add_mark)
+        m.add_command(label="MP3 오디오북으로 저장…", command=self.book_export_dialog)
+        m.add_command(label="책에서 찾기…", accelerator="Ctrl+F", command=self.book_search_dialog)
+        m.add_command(label="지금 자리에 책갈피", accelerator="B", command=self.book_add_mark)
         m.add_separator()
-        m.add_command(label="🔤 발음 사전…", command=self.book_pron_dialog)
+        m.add_command(label="발음 사전…", command=self.book_pron_dialog)
         en = self.conf.get("book_en", True)
-        m.add_command(label=("☑ " if en else "☐ ") + "영어 낱말은 영어로 읽기",
+        m.add_command(label=("✓ " if en else "    ") + "영어는 영어로 읽기",
                       command=lambda: (self.conf.__setitem__("book_en", not en), save_conf(self.conf)))
         mk = self.conf.get("book_media_keys", True)
-        m.add_command(label=("☑ " if mk else "☐ ") + "키보드 ⏯ 키·이어폰 버튼으로 조절",
+        m.add_command(label=("✓ " if mk else "    ") + "⏯ 키·이어폰 버튼 쓰기",
                       command=lambda: (self.conf.__setitem__("book_media_keys", not mk), save_conf(self.conf),
                                        self._bk_media_keys(False), (not mk) and self._bk_media_keys(True)))
         m.add_separator()
-        m.add_command(label="단축키: Space 읽기·멈춤 · ←/→ 한 문장 · Ctrl+←/→ 문단 · R 다시 듣기 · PageUp/Down 쪽 · F11 전체 화면",
-                      state="disabled")
+        m.add_command(label="단축키 보기", command=lambda: self._book_msg(
+            "단축키\n· Space  읽기 / 멈춤\n· ← →  한 문장 앞뒤\n· Ctrl + ← →  문단 앞뒤\n· R  이 문장 다시\n"
+            "· PageUp / PageDown  앞 쪽 / 뒤 쪽 (휠을 맨 끝에서 한 번 더 굴려도 넘어가요)\n· Ctrl + 휠  확대·글씨 크기\n"
+            "· Ctrl + F  찾기 · B  책갈피 · F11  전체 화면 · Esc  닫기"))
         self._bk_popup(m, self._book_win._book_w["chip_⋯"])
 
     def _bk_toc_menu(self):
@@ -13611,6 +13800,39 @@ class BookReaderMixin:
         b["view"] = max(0, min(b["n"] - 1, b.get("view", 0) + step))
         b["follow"] = b["view"] == b["page"]
         self._book_refresh()
+
+    def _bk_read_view(self):
+        """앞서 넘겨 본 쪽의 처음부터 읽기"""
+        b = getattr(self, "_book", None)
+        if b and b.get("n"):
+            self._book_jump(b.get("view", 0), 0, play=True)
+
+    def _bk_wheel_edge(self, wdg, delta):
+        """맨 아래에서 휠을 더 내리면 다음 쪽, 맨 위에서 더 올리면 앞 쪽 (전자책처럼). 넘겼으면 True"""
+        try:
+            top, bot = wdg.yview()
+        except Exception:
+            return False
+        now = time.time()
+        if delta < 0 and bot >= 0.999:
+            if now - getattr(self, "_bk_edge_t", 0) > 0.6:      # 한 번 더 굴려야 넘어감 (실수로 넘기지 않게)
+                self._bk_edge_t = now
+                return False
+            self._bk_edge_t = 0
+            self._bv_page(1)
+            return True
+        if delta > 0 and top <= 0.001:
+            if now - getattr(self, "_bk_edge_t", 0) > 0.6:
+                self._bk_edge_t = now
+                return False
+            self._bk_edge_t = 0
+            self._bv_page(-1)
+            try:
+                wdg.yview_moveto(1.0)
+            except Exception:
+                pass
+            return True
+        return False
 
     def _bv_follow(self):
         b = getattr(self, "_book", None)
@@ -13931,10 +14153,17 @@ class BookReaderMixin:
                 w["sub"].pack_forget()
         self._bk_draw_track()
         if b.get("n") and b.get("view") != b.get("page") and not b.get("scan"):
-            if not w["here"].winfo_ismapped():
-                w["here"].pack(side="right", padx=(6, 0))
-        elif w["here"].winfo_ismapped():
-            w["here"].pack_forget()
+            if not w["here"].winfo_manager():
+                w["here"].pack(side="right", padx=(6, 0), before=w["prog"])
+            if not w["readhere"].winfo_manager():              # 넘겨 보는 중: '남은 시간' 자리에 '이 쪽부터 읽기'
+                w["left"].pack_forget()
+                w["readhere"].pack(side="right")
+        else:
+            if w["here"].winfo_manager():
+                w["here"].pack_forget()
+            if w["readhere"].winfo_manager():
+                w["readhere"].pack_forget()
+                w["left"].pack(side="right")
 
     # ---------- 문장 단위 이동 · 다시 듣기 ----------
     def book_sent(self, step):
@@ -14101,7 +14330,8 @@ class BookReaderMixin:
         if b and b.get("state") == "play":
             self._book_jump(b["page"], b["idx"], play=True)      # 지금 문장부터 새 목소리로
         else:
-            self._sup_speak([f"{sid + 1}번 목소리예요. 이 목소리로 읽어 드릴게요."])
+            nm = dict(BOOK_VOICES).get(sid, "이 목소리")
+            self._sup_speak([f"{nm}예요. 이 목소리로 읽어 드릴게요."])
 
     def book_pron_dialog(self):
         """내 발음 사전: '이렇게 적힌 말' → '이렇게 읽기' (책 읽기·오디오북에 씀)"""
@@ -14308,7 +14538,8 @@ class BookReaderMixin:
             bar.bind("<Configure>", lambda e, c=bar, k=pct: (c.delete("all"), c.create_rectangle(0, 0, e.width * k / 100, 4,
                                                                                                       fill="#1a73e8", outline="")))
             if exists:
-                tk.Button(row, text="열기", font=F(9), relief="flat", bg="#e8f0fe", fg="#1a73e8", padx=10,
+                tk.Button(row, text=("이어 읽기" if v.get("page", 0) or v.get("idx", 0) else "열기"), font=F(9), relief="flat",
+                          bg="#e8f0fe", fg="#1a73e8", padx=10,
                           command=lambda p=v["path"]: (win._close(), self.book_open(p))).pack(side="right", padx=(4, 0))
             tk.Button(row, text="빼기", font=F(9), relief="flat", bg="#f1f3f4", padx=6,
                       command=lambda k=key: (self._bk_lib_remove(k), self.book_library())).pack(side="right")
@@ -14420,7 +14651,7 @@ class BookReaderMixin:
         if not (0 <= idx < len(us)):
             return [], 44100
         u = us[idx]
-        line = sup_ko_read(book_speakable(u["t"], self.conf.get("book_pron") or {}))
+        line = sup_ko_read(book_speakable(u["t"][:400], self.conf.get("book_pron") or {}))[:600]   # 한 번에 너무 긴 소리는 만들지 않음
         if not re.search(r"[가-힣A-Za-z0-9]", line):
             return [], 44100
         with self.__dict__.setdefault("_nat_lock", threading.Lock()):
@@ -14507,7 +14738,7 @@ class BookReaderMixin:
             if d_:
                 out_dir.set(os.path.join(d_, book_safe_name(title)))
         tk.Button(dr, text="바꾸기", font=F(9), relief="flat", bg="#f1f3f4", padx=8, command=pick_dir).pack(side="right")
-        tk.Label(fr, text=f"빠르기 {self._book_mult():.1f}배 · 목소리 {nat_sid(self.conf) + 1}번 · 영어 읽기 "
+        tk.Label(fr, text=f"빠르기 {self._book_mult():.1f}배 · {dict(BOOK_VOICES).get(nat_sid(self.conf), '목소리')} · 영어 읽기 "
                           f"{'켬' if self.conf.get('book_en', True) else '끔'} · 발음 사전 그대로 들어가요. 만드는 동안 PC는 평소처럼 써도 돼요.",
                  font=F(8), fg="#5f6368", bg="#ffffff", anchor="w", justify="left", wraplength=440).pack(fill="x", pady=(6, 0))
 
