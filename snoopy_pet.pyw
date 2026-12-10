@@ -7278,6 +7278,9 @@ def book_speakable(text, pron=None):
     t = re.sub(r"[(（)）\[\]{}]", " ", t)                     # 괄호는 소리 없이
     t = re.sub(r"[•▪■□◆◇▶▷►●○※†‡§¶]+", " ", t).replace("—", ", ").replace("―", ", ").replace("…", ", ").replace("...", ", ")
     t = re.sub(r"[‘’“”「」『』〈〉《》\"']", " ", t)                  # 따옴표·책 제목 괄호는 소리 없이
+    t = re.sub(r"(?<=[가-힣])-+(?=[\s!?.,]|$)", "", t)              # 쾅-! → 쾅!  (의성어 뒤 줄표)
+    t = re.sub(r"([!?])[!?]+", r"\1", t)                             # !! → !
+    t = re.sub(r"([아어오우으이])\1{2,}", r"\1\1", t)                 # 쿠어어어 → 쿠어어 (너무 긴 늘임)
     t = re.sub(r",\s*([!?.])", r"\1", t)
     t = re.sub(r"^\s*[,!?.]+\s*", "", t)
     t = re.sub(r"(?<![A-Za-z])([A-Z]{1,5})(?![A-Za-z])", lambda m: "".join(SUP_ABC_KO[c] for c in m.group(1)), t)
@@ -7330,6 +7333,11 @@ def ko_g2p_lite(t):
     return "".join(s)
 
 
+NAT_MODEL_CAP = 1.15        # 목소리 모델에 주는 빠르기 최대 (더 주면 낱말을 삼킴) — 나머지는 WSOLA로
+NAT_WSOLA_FRAME = 0.030     # WSOLA 한 조각 길이(초)
+NAT_WSOLA_TOL = 0.010       # 이어 붙일 자리 찾는 폭(초)
+
+
 def nat_wsola(pcm, factor, sr=44100):
     """말소리를 음높이는 그대로 두고 빠르게 (WSOLA · 계산은 audioop이 C로).
     목소리 모델에 빠르기를 크게 주면 낱말을 삼키거나 뭉개서, 모델은 1.15배까지만 쓰고 나머지는 여기서 줄임"""
@@ -7340,10 +7348,10 @@ def nat_wsola(pcm, factor, sr=44100):
     if abs(factor - 1) < 0.02:
         return pcm
     W = 2
-    N = int(sr * 0.030) // 2 * 2
+    N = int(sr * NAT_WSOLA_FRAME) // 2 * 2
     Hs = N // 2
     Ha = int(Hs * factor)
-    tol = int(sr * 0.010)
+    tol = int(sr * NAT_WSOLA_TOL)
     n = len(pcm) // W
     if n < N * 2:
         return pcm
@@ -9324,7 +9332,7 @@ class SupportMixin:
             mult = sup_tts_mult(self.conf) if rate is None else {"slow": 1.0, "normal": 1.1, "fast": 1.25}.get(rate, 1.0)
         mult = min(2.0, max(1.0, float(mult)))
         want_mult = mult
-        mult = min(mult, 1.15)                               # 모델 빠르기는 1.15배까지 (더 주면 낱말을 삼킴) → 나머지는 소리를 줄여서
+        mult = min(mult, NAT_MODEL_CAP)                      # 모델 빠르기는 1.15배까지 (더 주면 낱말을 삼킴) → 나머지는 소리를 줄여서
         base = 0.85 * mult                                   # 지금 빠르기(0.85)를 1배로
         dig = SUP_NAT_DIGIT * (1 + (mult - 1) * 0.5)         # 번호는 반만 빨라지게 (뭉개지지 않게)
         gap = {k: v / mult for k, v in SUP_NAT_GAP.items()}
@@ -9421,6 +9429,10 @@ class SupportMixin:
                         out += [0.0] * int(sr * gap["post"])
                 else:
                     parts = sup_split_long(p.strip())          # 긴 문장은 '~아니라,' 같은 곳에서 나눠 읽기 (더듬기 줄임)
+                    toks = re.findall(r"[가-힣]+", p)
+                    if 2 <= len(toks) <= 4 and all(len(x) <= 4 for x in toks) and len("".join(toks)) <= 12 \
+                            and not re.search(r"[A-Za-z0-9]", p):
+                        parts = [x + "!" for x in toks]           # '쿵 쿵 쿵' · '피잉 핑 핑': 하나씩 또박또박 (한 번에 하면 하나로 뭉침)
                     for j, q in enumerate(parts):
                         segs = book_lang_segs(q) if en else [("ko", q)]
                         for si, (lang, qq) in enumerate(segs):   # 책: 영어 낱말은 영어 목소리 규칙으로
@@ -11799,16 +11811,40 @@ class PcHelperMixin:
             draw()
         cv.bind("<Enter>", lambda e: hot(True))
         cv.bind("<Leave>", lambda e: hot(False))
-        cv.bind("<ButtonRelease-1>", lambda e: self._pc_support_menu(t))
         btn = cv
         t.update_idletasks()
         saved = self.card_pos_get("pc_help_button", t.winfo_reqwidth(), t.winfo_reqheight())
         x, y = saved if saved else (int(self.R - t.winfo_reqwidth() - 12), int(self.T + (self.B - self.T) * 0.55))
         t.geometry(f"+{x}+{y}")
         drag = {}
-        btn.bind("<ButtonPress-3>", lambda e: drag.update(d=(e.x_root - t.winfo_x(), e.y_root - t.winfo_y())))
-        btn.bind("<B3-Motion>", lambda e: drag.get("d") and t.geometry(f"+{e.x_root - drag['d'][0]}+{e.y_root - drag['d'][1]}"))
-        btn.bind("<ButtonRelease-3>", lambda e: self.card_pos_save("pc_help_button", t.winfo_x(), t.winfo_y()))
+
+        def press(e):
+            drag.clear()
+            drag.update(d=(e.x_root - t.winfo_x(), e.y_root - t.winfo_y()), x=e.x_root, y=e.y_root, moved=False)
+
+        def motion(e):
+            if not drag:
+                return
+            if not drag["moved"] and abs(e.x_root - drag["x"]) + abs(e.y_root - drag["y"]) < 6:
+                return                                     # 살짝 흔들린 건 클릭
+            drag["moved"] = True
+            drag["pos"] = (e.x_root - drag["d"][0], e.y_root - drag["d"][1])
+            t.geometry(f"+{drag['pos'][0]}+{drag['pos'][1]}")
+
+        def release(e, menu=True):
+            moved, pos_ = drag.get("moved"), drag.get("pos")
+            drag.clear()
+            if moved and pos_:
+                self.card_pos_save("pc_help_button", *pos_)   # 옮긴 자리 기억 (창 위치는 늦게 바뀌어서 계산한 자리로)
+            elif menu:
+                self._pc_support_menu(t)
+        # 왼쪽 버튼: 누르면 메뉴 / 끌면 옮기기 · 오른쪽 버튼: 끌어 옮기기
+        btn.bind("<ButtonPress-1>", press)
+        btn.bind("<B1-Motion>", motion)
+        btn.bind("<ButtonRelease-1>", release)
+        btn.bind("<ButtonPress-3>", press)
+        btn.bind("<B3-Motion>", motion)
+        btn.bind("<ButtonRelease-3>", lambda e: release(e, menu=False))
         self._pc_hbtn = t
 
     def _pc_support_menu(self, anchor):
