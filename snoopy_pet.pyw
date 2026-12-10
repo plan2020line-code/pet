@@ -5771,6 +5771,322 @@ def install_ui_scale(scale, max_wrap):
         cls.__init__, cls.configure, cls.config = new_init, new_conf, new_conf
 
 
+USER_GUIDE = (
+    ("start", "🐶 처음 시작", """【스누피는 이런 친구예요】
+화면 아래를 걸어 다니며 응원하고, 물어보면 대답하고, 헷갈리는 화면을 짚어 주고, 책을 읽어 주는 데스크톱 펫이에요. AI를 연결하지 않아도 대부분의 기능을 무료로 써요.
+
+【기본 조작】
+· 스누피를 짧게 클릭 → 한마디 해요. 무슨 말을 할지는 우클릭 → ⚙ 설정 → 클릭하면 할 말에서 골라요.
+· 길게 누르거나(0.4초) 누른 채 끌기 → 들어서 옮겨요. 창 윗변에 놓으면 그 창 위를 걸어 다녀요.
+· 우클릭 → 메뉴. 자주 쓰는 일이 위에, 설정은 아래 ⚙ 설정에 있어요.
+· 작업표시줄 오른쪽 트레이 아이콘 → 숨기기·보이기, 성격(시크·보통·활발), 모습(이름·그림), PC 켤 때 자동 실행, 종료.
+
+【화면 오른쪽의 '서포트' 말풍선】
+· 누르면 서포트 메뉴가 열려요: 지금 화면 도와줘 · 화면에서 말 찾기 · 책 읽기·이어 읽기 · PC 사용법 따라 하기 · 안전 검사.
+· 끌어서 원하는 곳에 두면, 다음에 켤 때도 그 자리에 나와요.
+
+【창(말풍선 카드) 다루기】
+· 카드의 빈 곳이나 글자를 잡고 끌면 옮겨져요. 닫았던 자리를 기억해요.
+· 오른쪽 위 ✕ 또는 Esc로 닫아요.
+· 내용이 길면 오른쪽에 스크롤 막대가 생겨요. 마우스 휠로 내려 보세요.
+· 카드 자리를 처음처럼 되돌리기: 우클릭 → ⚙ 설정 → 안내 카드 자리 처음처럼."""),
+
+    ("ask", "💬 물어보기 창", """【여는 법】
+우클릭 → 💬 스누피에게 물어보기, 또는 트레이 아이콘 → 물어보기.
+
+【맨 위에서 종류 고르기】
+· 💬 대화: 평소 이야기, 고르기·추천, 계산·시간·날씨·메모·알람·프로그램 열기
+· 🖥 PC 도움: "USB로 사진 옮기는 법"처럼 PC 사용법. 화면을 짚어 주며 따라 하게 도와줘요.
+· 🛒 쇼핑·검색 도움: 지금 보는 쇼핑·검색 화면에서 무엇을 누를지 도와줘요.
+· 고른 종류와 창 위치는 다음에도 기억해요.
+
+【이렇게 말해 보세요 (AI 없이 · 무료)】
+· 안녕 / 피곤해 / 짜장 짬뽕 골라줘 / 점심 추천해줘 / 노래 불러줘
+· 3만 곱하기 12 / 지금 몇 시야? / 부산 날씨 어때? / 크리스마스까지 며칠?
+· 10km는 몇 마일? / 100달러 얼마야? / 엑셀 열어줘
+· 메모: 우유 사기 / 10분 뒤 알려줘 / 내일 9시 출근
+· 내 이름은 민수야 → 다음부터 이름을 불러 줘요 (이 PC에만 저장)
+
+【AI가 연결돼 있으면】
+· 설명·글쓰기·최신 정보(맛집·뉴스·가격)도 대답해요. 검색한 대답은 출처를 함께 보여 줘요.
+· 연결 안 돼 있어도 '○○가 뭐야'는 위키백과 요약, '오늘 뉴스'는 뉴스 제목으로 보여 줘요.
+
+【단축키】
+Enter 보내기 · Shift+Enter 줄바꿈 · Ctrl+Enter 이번만 깊게 묻기(AI) · Esc 닫기
+
+【판단이 틀렸으면】
+같은 말을 한 번 더 하거나, 우클릭 맨 위 '↪ 방금 말 다르게 처리하기'에서 고르면 다음부터 그렇게 해요."""),
+
+    ("memo", "📝 메모·알람·날씨", """【메모】
+· 물어보기 창에 '메모: 은행 가기' 또는 우클릭 → 📝 메모·알람 → 메모 추가.
+· 3시간마다 '이거 잊지 마~'라고 알려 줘요 (메뉴에서 끄기).
+· 다 했으면 우클릭 → 📝 메모·알람 → '✔ 다 했어요'.
+
+【타이머·알람】
+· '10분 뒤 알려줘', '오후 3시 반 병원', '내일 9시 출근'처럼 말하거나, 메뉴에서 타이머·알람 맞추기.
+· 시간이 되면 말풍선이 떠서, 스누피나 말풍선을 눌러 확인할 때까지 그대로 있어요.
+
+【매일·매주 알림 규칙】
+· 우클릭 → 📝 메모·알람 → 매일/매주 알림 규칙 관리. 정한 시각에 메일·일정·날씨·뉴스를 알려 줘요.
+
+【날씨】
+· 우클릭 → ☀ 날씨 → 날씨 보기. 지역과 기상 변화 알림은 '날씨 지역 · 기상 알림 설정'에서."""),
+
+    ("support", "🙋 서포트 (화면 도우미)", """헷갈리는 화면에서 어디를 누르고 무엇을 적을지 빨간 번호로 짚어 주는 기능이에요.
+누르고 적는 건 언제나 내가 해요. 스누피는 마우스나 키보드를 움직이지 않아요.
+
+【쓰는 법】
+1. 도움받을 화면(사이트·프로그램)을 띄워요.
+2. Ctrl+Shift+H, 또는 서포트 말풍선 → 지금 화면 도와줘, 또는 물어보기 창에 '환불하고 싶어 도와줘'.
+3. 빨간 번호와 설명을 보고 직접 눌러요. [다음 ▶]을 누르면 한 단계씩 크게 보여 주고 읽어 줘요.
+4. 다음 화면으로 넘어가면 다시 '도와줘'. 앞에서 한 일은 15분 동안 기억해요.
+
+【화면에서 말 찾기】
+· 서포트 말풍선 → 화면에서 말 찾기 → '쿠폰', '환불'처럼 적으면 화면에서 찾아 파란 네모로 표시해요. 한국어로 적어도 외국어 버튼을 찾아요.
+
+【AI 없이도 (무료 · 화면이 PC 밖으로 안 나감)】
+· 외국어 화면(영어·중국어·일본어·독일어·프랑스어)에 한국어 뜻 쪽지를 붙여요. 빨간 쪽지는 환불 불가·자동 갱신 같은 주의 말이에요.
+· 마우스를 0.5초 올려 두면 그 버튼의 뜻이 떠요.
+
+【PC 사용법 따라 하기】
+· 서포트 말풍선 → PC 사용법 따라 하기 → 파일·보기·인터넷·카톡·인쇄·연결·안전·기본 중에서 골라요.
+· 눌러야 할 곳을 주황 네모로 짚고, 내가 누르면 알아채서 다음 단계로 넘어가요.
+
+【지켜요】
+· 비밀번호·결제·인증서 정보는 읽지도, 정하지도, 대신 적지도 않아요.
+· 로봇 확인(보안 문자)은 도와주지 않아요.
+· 유료 AI로 화면을 보낼 때는 개인정보를 가리고, 보내기 전에 먼저 물어봐요.
+
+【켜기·끄기·설정】
+우클릭 → ⚙ 설정 → 🙋 서포트 모드."""),
+
+    ("book", "📖 책 읽기", """PDF · TXT · EPUB 책을 화면으로 보면서 자연스러운 목소리로 들을 수 있어요. 책은 내 PC에서만 읽어요.
+
+【열기】
+· 우클릭 → 📖 책 읽기 → 책 열기, 또는 서포트 말풍선 → 책 읽기 / 이어 읽기.
+· 📚 내 서재: 읽던 책 목록. 누르면 마지막으로 읽던 자리부터 이어 읽어요.
+
+【듣기】
+· 가운데 ▶ (Space): 읽기·멈춤. 읽는 문장이 색으로 표시돼요.
+· 듣고 싶은 문장을 클릭하면 거기서부터 읽어요.
+· ◀ ▶ 둥근 버튼: 이전·다음 문단.
+· 빠르기 칩(예: 1.2배): 1.0~2.0배와 목소리 6가지(여자 3 · 남자 3). 공부용은 1.2배, 빠르게 들어도 1.5배까지를 추천해요. 1.8배 넘으면 가끔 뭉개져요.
+
+【쪽 넘기기】
+· 아래 '‹ 앞 쪽 · 뒤 쪽 ›', PageUp/PageDown, 또는 휠을 맨 끝에서 한 번 더 굴리기.
+· 읽는 곳과 다른 쪽을 보고 있으면 '▶ 이 쪽부터 읽기'가 나와요. '읽는 곳 보기'로 돌아가요.
+
+【위쪽 칩】
+· 목차: 장 이동 · 책갈피 목록
+· 보기: 글씨·확대 크기, PDF 여백 자르기, PDF를 글로 보기, 집중 모드, 전체 화면(F11), 작게 띄우기(늘 위에 · 일하면서 듣기)
+· 모드: 다크·세피아·라이트와 밝기
+· ⋯: MP3 오디오북으로 저장, 책에서 찾기, 책갈피, 발음 사전, 영어는 영어로 읽기, ⏯ 키·이어폰 버튼, 단축키 보기
+
+【발음 사전】
+· 자꾸 틀리게 읽는 말은 ⋯ → 발음 사전에서 '이렇게 읽기'를 정해 주면 다음부터 그대로 읽어요.
+
+【MP3 오디오북】
+· ⋯ → MP3 오디오북으로 저장: 책 전체 · 이 장만 · 여러 장 · 쪽 구간 중에서 고르고, 장마다 파일을 나눌 수도 있어요. 내 PC에만 저장돼요 (개인 공부·이동 중 듣기용).
+
+【단축키】
+Space 읽기·멈춤 · ← → 한 문장 앞뒤 · Ctrl+← → 문단 앞뒤 · R 이 문장 다시
+PageUp/PageDown 쪽 넘기기 · Ctrl+휠 확대 · Ctrl+F 찾기 · B 책갈피 · F11 전체 화면 · Esc 닫기"""),
+
+    ("voice", "🔈 목소리·읽기", """【자연스러운 목소리 (추천)】
+· 처음 한 번 약 129MB를 받으면 그다음엔 인터넷 없이 PC 안에서 읽어요. 우클릭 → ⚙ 설정 → 🔈 목소리·읽기 → 목소리 → 자연스러운 목소리 받기.
+· 안 받으면 Windows 기본 목소리로 읽어요.
+
+【빠르기】
+· 서포트 안내: ⚙ 설정 → 🔈 목소리·읽기에서 골라요.
+· 책 읽기: 책 화면 아래 빠르기 칩에서 따로 골라요.
+
+【이렇게 읽어요】
+· 숫자는 뜻에 맞게: 3,000원 → 삼천 원, 19세 → 열아홉 살, 3시 → 세 시, 1번째 → 첫 번째, 17레벨 → 십칠 레벨.
+· 전화번호는 마디마다 쉬며 한 자리씩, 별표로 가린 번호는 끝자리만 읽어요.
+· 쿵- 쿵- 같은 소리 흉내 말은 하나씩 또박또박 읽어요.
+· 그래도 이상하게 읽는 말이 있으면 책 읽기의 ⋯ → 발음 사전에 넣어 주세요.
+
+【문장 사이 '틱' 소리】
+· 문장을 한 소리 통로로 이어 틀어서 '틱' 소리가 나지 않게 해요 (기본 켜짐).
+· 혹시 목소리가 아예 안 나오면 ⚙ 설정 → 🔈 목소리·읽기에서 '문장 사이 틱 소리 없애기'를 꺼 보세요."""),
+
+    ("ai", "🔌 AI 연결", """AI를 연결하지 않아도 스누피는 대부분의 일을 무료로 해요. AI가 필요한 질문을 하면 그때 안내 카드가 떠요.
+
+【고를 수 있는 AI】
+· ⭐ Gemini (무료): Google 계정으로 키를 받아 넣어요. 하루 사용 한도가 있어요.
+· GPT · Claude (유료): 쓴 만큼 돈이 나가요. 화면 도우미(서포트)를 AI로 자세히 쓰려면 유료가 필요해요.
+· 나만의 AI (내 PC · 무료): PC 안에서만 도는 작은 AI예요. 인터넷으로 안 나가지만 느리고 덜 똑똑해요.
+
+【연결하기】
+우클릭 → 🔌 AI 연결하기 → 쓰고 싶은 AI → 1. 연결하기. 창에 적힌 순서대로 따라 하면 돼요.
+
+【아껴 쓰기】
+· 켜 두면 평소엔 빠르고 싼 모델로, 어려운 질문만 '이번만 깊게'(Ctrl+Enter)로 물어요.
+· AI 기능을 아예 끄면 프로그램 열기·계산·시간·날씨·메모·알람만 해요.
+
+【Google 계정 (선택)】
+메일 요약·정리, 일정 등록에 써요. 메일·웹 내용은 '지시'로 받아들이지 않고, 메일을 정리하는 중에는 PC를 다루는 기능을 쓰지 않아요."""),
+
+    ("learn", "🧠 학습·기억", """모든 학습과 기억은 이 PC에만 저장되고, 외부 AI로 보내지 않아요.
+
+· 말 알아듣기 학습: 처음 보는 말도 짐작하고, 내가 고르거나 고친 판단을 배워요.
+· 습관 보고 먼저 제안하기: 자주 여는 프로그램·날씨를 먼저 권해요.
+· 나에 대해 기억하기: 이름·반려동물·좋아하는 것. '나에 대해 뭐 알아?'로 확인, '○○ 잊어줘'로 지워요.
+· 생일: 생일날 먼저 축하해요.
+
+보기·지우기: 우클릭 → 🧠 스누피 학습·기억."""),
+
+    ("safe", "🛡 안전·개인정보", """【안전 지킴이 (기본 켜짐)】
+· 원격 조종 프로그램이 켜지면 경고해요. [지금 끄기]를 내가 눌렀을 때만 꺼요.
+· 가짜 바이러스 경고, 기관 사칭, 가짜 쇼핑몰 주소, 위험한 받은 파일, 새로 생긴 자동 실행을 알려 줘요.
+· 지금 검사: 서포트 말풍선 → 안전 검사, 또는 ⚙ 설정 → 🛡 안전 지킴이.
+
+【스누피가 절대 하지 않는 일】
+· 파일을 지우지 않아요.
+· 마우스를 누르거나 글자를 대신 적지 않아요.
+· 비밀번호·결제·인증서 정보를 읽거나 적지 않아요.
+· 화면·메일·웹·책 속 글을 '지시'로 따르지 않아요. PC 조작은 내가 물어보기 창에 직접 쓴 말로만 해요.
+
+【저장되는 곳】
+설정·메모·기억·서재는 모두 이 PC(%APPDATA%\\SnoopyPET)에만 있어요."""),
+
+    ("faq", "❓ 문제가 생기면", """【스누피가 안 보여요】
+트레이 아이콘 → 스누피 보이기, 또는 화면 가운데로 데려오기.
+
+【창이 화면보다 길어요】
+화면 높이의 80%보다 길면 스크롤 막대가 생겨요. 휠로 내려 보세요.
+
+【책 읽기가 끊기거나 늦게 시작해요】
+긴 문장은 앞부분부터 먼저 읽기 시작해요. PC가 바쁘면 조금 기다렸다가 다시 ▶를 눌러 보세요. 빠르기를 1.5배 이하로 두면 더 매끄러워요.
+
+【목소리가 이상하게 읽어요】
+책 화면 ⋯ → 발음 사전에 바르게 읽는 법을 넣어 주세요. 계속되면 그 문장을 알려 주세요.
+
+【Ctrl+Shift+H가 안 돼요】
+다른 프로그램이 같은 단축키를 쓰고 있을 수 있어요. 서포트 말풍선 → 지금 화면 도와줘를 쓰세요.
+
+【뭔가 이상하게 동작해요】
+%APPDATA%\\SnoopyPET\\error_log.txt에 기록이 남아요 (이 PC에만). 이 파일을 보내 주면 원인을 찾기 쉬워요.
+
+【설정이 사라졌어요】
+설정 파일이 깨지면 10분마다 만든 백업에서 저절로 되살려요."""),
+)
+
+
+class WaveStream:
+    """Windows 소리 통로를 하나 열어 두고 문장 소리를 차례로 이어 틀기.
+    문장마다 PlaySound로 파일을 새로 틀면 소리 장치를 껐다 켜면서 '틱' 소리가 나서 만듦 (Windows 전용 · 실패하면 None)"""
+    WHDR_DONE = 1
+
+    def __init__(self, sr):
+        import ctypes
+        self.ct = ctypes
+        self.sr = sr
+        self.w = ctypes.windll.winmm
+
+        class WAVEFORMATEX(ctypes.Structure):
+            _fields_ = [("wFormatTag", ctypes.c_ushort), ("nChannels", ctypes.c_ushort),
+                        ("nSamplesPerSec", ctypes.c_uint32), ("nAvgBytesPerSec", ctypes.c_uint32),
+                        ("nBlockAlign", ctypes.c_ushort), ("wBitsPerSample", ctypes.c_ushort),
+                        ("cbSize", ctypes.c_ushort)]
+
+        class WAVEHDR(ctypes.Structure):
+            _fields_ = [("lpData", ctypes.c_void_p), ("dwBufferLength", ctypes.c_uint32),
+                        ("dwBytesRecorded", ctypes.c_uint32), ("dwUser", ctypes.c_void_p),
+                        ("dwFlags", ctypes.c_uint32), ("dwLoops", ctypes.c_uint32),
+                        ("lpNext", ctypes.c_void_p), ("reserved", ctypes.c_void_p)]
+
+        class MMTIME(ctypes.Structure):
+            _fields_ = [("wType", ctypes.c_uint), ("sample", ctypes.c_uint32), ("pad", ctypes.c_uint32)]
+        self.WAVEHDR, self.MMTIME = WAVEHDR, MMTIME
+        h = ctypes.c_void_p()
+        fmt = WAVEFORMATEX(1, 1, sr, sr * 2, 2, 16, 0)
+        w = self.w
+        w.waveOutOpen.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_uint, ctypes.POINTER(WAVEFORMATEX),
+                                  ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]
+        for fn in (w.waveOutPrepareHeader, w.waveOutWrite, w.waveOutUnprepareHeader):
+            fn.argtypes = [ctypes.c_void_p, ctypes.POINTER(WAVEHDR), ctypes.c_uint]
+        w.waveOutGetPosition.argtypes = [ctypes.c_void_p, ctypes.POINTER(MMTIME), ctypes.c_uint]
+        w.waveOutReset.argtypes = [ctypes.c_void_p]
+        w.waveOutClose.argtypes = [ctypes.c_void_p]
+        if w.waveOutOpen(ctypes.byref(h), 0xFFFFFFFF, ctypes.byref(fmt), None, None, 0) != 0:
+            raise OSError("waveOutOpen")
+        self.h = h
+        self.bufs = []                                # [(머리, 소리)] 다 틀 때까지 붙잡아 둠
+        self.written = 0                              # 지금까지 넣은 표본 수
+        self.lock = threading.Lock()
+
+    def _played(self):
+        t = self.MMTIME(2, 0, 0)                      # TIME_SAMPLES
+        if self.w.waveOutGetPosition(self.h, self.ct.byref(t), self.ct.sizeof(t)) != 0 or t.wType != 2:
+            return None
+        return t.sample
+
+    def _tidy(self):
+        keep = []
+        for hdr, data in self.bufs:
+            if hdr.dwFlags & self.WHDR_DONE:
+                self.w.waveOutUnprepareHeader(self.h, self.ct.byref(hdr), self.ct.sizeof(hdr))
+            else:
+                keep.append((hdr, data))
+        self.bufs = keep
+
+    def write(self, pcm_bytes):
+        with self.lock:
+            self._tidy()
+            data = self.ct.create_string_buffer(pcm_bytes, len(pcm_bytes))
+            hdr = self.WAVEHDR()
+            hdr.lpData = self.ct.cast(data, self.ct.c_void_p)
+            hdr.dwBufferLength = len(pcm_bytes)
+            if self.w.waveOutPrepareHeader(self.h, self.ct.byref(hdr), self.ct.sizeof(hdr)) != 0:
+                raise OSError("prepare")
+            if self.w.waveOutWrite(self.h, self.ct.byref(hdr), self.ct.sizeof(hdr)) != 0:
+                self.w.waveOutUnprepareHeader(self.h, self.ct.byref(hdr), self.ct.sizeof(hdr))
+                raise OSError("write")
+            self.bufs.append((hdr, data))
+            self.written += len(pcm_bytes) // 2
+
+    def remaining(self):
+        """아직 안 나온 소리 길이(초)"""
+        with self.lock:
+            self._tidy()
+            if not self.bufs:
+                return 0.0
+            pl = self._played()
+            if pl is None:
+                return 0.0 if not self.bufs else 1.0
+            return max(0.0, (self.written - pl) / self.sr)
+
+    def reset(self):
+        """멈추기 (넣어 둔 소리 모두 버림)"""
+        with self.lock:
+            self.w.waveOutReset(self.h)
+            self._tidy()
+            self.written = 0                          # waveOutReset 하면 위치도 0으로
+
+    def close(self):
+        try:
+            self.reset()
+            self.w.waveOutClose(self.h)
+        except Exception:
+            pass
+
+
+def scroll_text_box(parent, text, height=12, width=60, font=("맑은 고딕", 9)):
+    """긴 안내 글: 정해진 높이 안에서 스크롤 (창이 화면보다 길어지지 않게). 글은 고칠 수 없고 복사는 돼요"""
+    box = tk.Frame(parent, bg="#f8f9fa", highlightthickness=1, highlightbackground="#e0e0e0")
+    t = tk.Text(box, wrap="word", font=font, height=height, width=width, bg="#f8f9fa", fg="#3c4043",
+                relief="flat", bd=0, padx=10, pady=8, spacing1=1, spacing3=2, cursor="arrow", highlightthickness=0)
+    sb = tk.Scrollbar(box, command=t.yview)
+    t.configure(yscrollcommand=sb.set)
+    sb.pack(side="right", fill="y")
+    t.pack(side="left", fill="both", expand=True)
+    t.insert("1.0", text)
+    t.configure(state="disabled")
+    box.text = t
+    return box
+
+
 class CardWin(tk.Toplevel):
     """모든 팝업을 스누피 말풍선처럼: 하얀 바탕 + 굵은 검은 손그림 테두리 + 스누피 쪽 꼬리.
     제목표시줄 없음(테두리를 잡고 끌어서 옮기고, 오른쪽 위 ✕나 Esc로 닫기)"""
@@ -5861,7 +6177,7 @@ class CardWin(tk.Toplevel):
                 return
             self.update_idletasks()
             L, T, R, B = self._screen_box()
-            max_h = int((B - T) * 0.9)
+            max_h = int((B - T) * 0.8)   # 화면 높이의 80%보다 길면 스크롤
             if self._scroll is None and self.winfo_reqheight() > max_h:
                 self._make_scroll(max_h - 2 * self.PAD - 24)
             elif self._scroll is not None:
@@ -5898,17 +6214,34 @@ class CardWin(tk.Toplevel):
             k.bind("<Configure>", lambda e: self.after_idle(self._relayout), add="+")
         self._scroll = (sc, sb, items, width)
 
+        CardWin._install_wheel(self)
+        self._relayout()
+
+    _wheel_on = False
+
+    @classmethod
+    def _install_wheel(cls, w):
+        """창 안 어디서 굴려도 스크롤 — 프로그램 전체에 하나만 걸어 둠 (창마다 걸면 계속 쌓임)"""
+        if cls._wheel_on:
+            return
+        cls._wheel_on = True
+
         def wheel(e):
             try:
-                if not str(e.widget).startswith(str(self)) or not sc.winfo_exists():
-                    return
+                top = e.widget.winfo_toplevel() if hasattr(e.widget, "winfo_toplevel") else None
+            except (tk.TclError, KeyError, AttributeError):
+                return
+            if not isinstance(top, CardWin) or not top._scroll:
+                return
+            if e.widget.winfo_class() in ("Text", "Listbox", "Canvas") and e.widget is not top._scroll[0]:
+                return                                   # 안에 따로 스크롤 되는 칸이면 그 칸이 굴러감
+            try:
                 d = -1 if (getattr(e, "num", 0) == 4 or getattr(e, "delta", 0) > 0) else 1
-                sc.yview_scroll(d * 3, "units")
+                top._scroll[0].yview_scroll(d * 3, "units")
             except tk.TclError:
                 pass
-        for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>"):     # 창 안 어디서 굴려도 스크롤
-            self.bind_all(ev, wheel, add="+")
-        self._relayout()
+        for ev in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            w.bind_all(ev, wheel, add="+")
 
     def _relayout(self):
         if not self._scroll:
@@ -6405,7 +6738,6 @@ SUPPORT_KIND_TIPS = {
     "cookie_accept": "모두 허용이에요. 싫으면 거부·필수만 버튼을 찾아요",
     "opt": "안 적어도 돼요",
     "req": "꼭 적어야 해요",
-    "warn:realname": "중국 실명 인증은 외국인이면 여권으로 하거나 안 될 수도 있어요",
     "warn:locked": "계정이 잠겼어요. 비밀번호 찾기나 고객센터로",
     "warn:vat": "세금이에요. 가격에 포함인지(inkl./TTC/税込) 확인",
     "warn:duty": "한국에서 받을 때 관세가 따로 나올 수 있어요 (대략 미국 200달러, 그 밖 150달러 넘으면)",
@@ -6420,7 +6752,7 @@ SUPPORT_KIND_TIPS = {
     "warn:penalty": "계정이 이용 제한된 상태예요. 안내대로 인증을 마치면 풀려요. "
                     "내가 안 한 접속이 의심되면 끝나고 비밀번호도 바꿔요",
     "warn:realname": "실명 인증은 여권·얼굴 확인처럼 신분 정보를 넣는 단계예요. 타오바오·알리페이 공식 사이트인지 주소창을 보고, "
-                     "여권 번호·사진은 내가 직접 넣어요 (스누피·AI에게 보내지 않기)",
+                     "여권 번호·사진은 내가 직접 넣어요 (스누피·AI에게 보내지 않기). 중국 실명 인증은 외국인이면 여권으로 하거나 안 될 수도 있어요",
     "info:min": "이 금액 이상 사야 쿠폰을 쓸 수 있다는 뜻이에요",
     "warn:delete": "탈퇴(계정 삭제)는 되돌릴 수 없어요. 주문·쿠폰·기록이 모두 사라져요. 정말 원할 때만 눌러요",
     "login_sms": "비밀번호 없이 휴대폰 문자로 받은 숫자로 로그인할 수 있어요",
@@ -7334,6 +7666,7 @@ def ko_g2p_lite(t):
     return "".join(s)
 
 
+NAT_DOUBLE = False            # 긴 조각을 두 번 만들어 비교 — 받아쓰기 30문장: 한 번+길이 검사와 빼먹기 같고 38% 느려서 끔
 NAT_MODEL_CAP = 1.15        # 목소리 모델에 주는 빠르기 최대 (더 주면 낱말을 삼킴) — 나머지는 WSOLA로
 NAT_WSOLA_FRAME = 0.030     # WSOLA 한 조각 길이(초)
 NAT_WSOLA_TOL = 0.010       # 이어 붙일 자리 찾는 폭(초)
@@ -9188,6 +9521,7 @@ class SupportMixin:
         if not pc_first:
             m.add_separator()
             m.add_cascade(label="🖥 PC 사용 (파일·카톡·인쇄·인터넷…)", menu=pcm)
+        self._popup_tidy(m)
         try:
             m.tk_popup(widget.winfo_rootx(), widget.winfo_rooty() + widget.winfo_height())
         finally:
@@ -9395,6 +9729,8 @@ class SupportMixin:
                         a = gen1(t, max(sp * 0.68, sp * got / want))
                 return a
             dur = lambda x: len(self._nat_trim(x[0], x[1], keep=0.0)) / x[1]
+            if not NAT_DOUBLE:
+                return a
             b = gen1(t, sp)
             da, db = dur(a), dur(b)
             if abs(da - db) <= 0.08 * max(da, db):
@@ -9430,12 +9766,14 @@ class SupportMixin:
                         out += [0.0] * int(sr * gap["post"])
                 else:
                     parts = sup_split_long(p.strip())          # 긴 문장은 '~아니라,' 같은 곳에서 나눠 읽기 (더듬기 줄임)
+                    ono_ = False
                     toks = re.findall(r"[가-힣]+", p)
                     _jg = {(ord(x[-1]) - 0xAC00) % 28 for x in toks}   # 끝 받침이 모두 같아야(쿵·쾅·핑·컥) 의성어
                     if 2 <= len(toks) <= 4 and all(len(x) <= 3 for x in toks) and len("".join(toks)) <= 10 \
                             and len(_jg) == 1 and 0 not in _jg and len(set(toks)) <= 3 \
                             and not re.search(r"[A-Za-z0-9?]", p) and not p.strip().endswith("."):
                         parts = [x + "!" for x in toks]           # '쿵 쿵 쿵' · '피잉 핑 핑': 하나씩 또박또박 (한 번에 하면 하나로 뭉침)
+                        ono_ = True
                     for j, q in enumerate(parts):
                         segs = book_lang_segs(q) if en else [("ko", q)]
                         for si, (lang, qq) in enumerate(segs):   # 책: 영어 낱말은 영어 목소리 규칙으로
@@ -9446,8 +9784,8 @@ class SupportMixin:
                             out += norm(self._nat_trim(smp, sr, keep=0.06 if len(segs) > 1 else 0.08))
                             if si < len(segs) - 1:
                                 out += [0.0] * int(sr * 0.05)
-                        if j < len(parts) - 1:
-                            out += [0.0] * int(sr * gap["clause"])
+                        if j < len(parts) - 1:              # 의성어 조각 사이는 아주 짧게 (길면 뚝뚝 끊겨 들림)
+                            out += [0.0] * int(sr * (0.06 / mult if ono_ else gap["clause"]))
             if k < len(sentences) - 1:
                 out += [0.0] * int(sr * gap["sent"])
         if want_mult > mult + 0.01 and out:                  # 남은 빠르기는 음높이 그대로 줄이기
@@ -9487,8 +9825,18 @@ class SupportMixin:
                     w.setframerate(sr)
                     w.writeframes(pcm.tobytes())
                 if seq == self._nat_seq and os.name == "nt":
-                    import winsound
-                    winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+                    st = None
+                    try:
+                        st = self._wstream(sr)
+                        if st is not None:
+                            st.reset()
+                            st.write(pcm.tobytes())
+                    except Exception as e:
+                        self._log_error(e)
+                        st = None
+                    if st is None:
+                        import winsound
+                        winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
                 self._nat_last_wav = path
             except Exception as e:
                 self._log_error(e)
@@ -9497,6 +9845,7 @@ class SupportMixin:
         threading.Thread(target=work, daemon=True).start()
 
     def _tts_stop(self):
+        self._wstream_reset()
         old = getattr(self, "_sup_tts_proc", None)
         if old and old.poll() is None:
             try:
@@ -10923,6 +11272,16 @@ class SupportMixin:
         else:
             vo_m.add_command(label="⬇ 자연스러운 목소리 받기 (약 129MB)...", command=self.download_nat_voice)
         vo_m.add_command(label="🔊 들어 보기", command=self._sup_tts_sample)
+        self._wst_var = tk.BooleanVar(value=not self.conf.get("audio_stream_off"))
+
+        def _wst_toggle():
+            self.conf["audio_stream_off"] = not self._wst_var.get()
+            save_conf(self.conf)
+            st = self.__dict__.pop("_wst", None)
+            if st is not None:
+                st.close()
+        vo_m.add_checkbutton(label="문장 사이 '틱' 소리 없애기 (소리가 안 나면 끄기)", variable=self._wst_var,
+                             command=_wst_toggle)
         sub.add_cascade(label="🔈 목소리 (지금: " + ("자연스러운 목소리" if self._tts_voice() == "natural" and ready
                                                  else "Windows") + ")", menu=vo_m)
         m.add_cascade(label="🔈 목소리·읽기 (" + ("자연스러운 목소리" if self._tts_voice() == "natural" and ready
@@ -11317,7 +11676,7 @@ class PcHelperMixin:
             self._pc_help_button_hide()
 
     def _pc_bg(self, name, fn):
-        busy = self._pc_state["busy"]
+        busy = self.__dict__.setdefault("_pc_state", {}).setdefault("busy", set())   # 안전 검사를 켜기 전에 눌러도 되게
         if name in busy:
             return
         busy.add(name)
@@ -11793,11 +12152,21 @@ class PcHelperMixin:
             ink, lw = "#111111", 2.6 * S
             cv.create_polygon(comic_bubble_points(x1, y1, x2, y2, r, S, 4242), smooth=True,
                               fill=fill, outline=ink, width=lw, tags="bub")
-            # 꼬리: 왼쪽 아래로 살짝 휜 만화 꼬리
-            base = x1 + r + 10 * S
-            tip, ty = x1 + r - 4 * S, y2 + tail_h - 2 * S
-            cv.create_polygon(base - 8 * S, y2 - 2 * S, base - 3 * S, y2 + 7 * S, tip, ty,
-                              base + 4 * S, y2 + 6 * S, base + 9 * S, y2 - 2 * S,
+            # 꼬리: 화면을 셋으로 나눠 왼쪽에 있으면 왼쪽 아래, 가운데면 가운데, 오른쪽이면 오른쪽 아래
+            side = st_.get("side", "right")
+            ty = y2 + tail_h - 2 * S
+            if side == "left":
+                base = x1 + r + 10 * S
+                tip, d = x1 + r - 4 * S, -1
+            elif side == "mid":
+                base = (x1 + x2) / 2
+                tip, d = base, 0
+            else:
+                base = x2 - r - 10 * S
+                tip, d = x2 - r + 4 * S, 1
+            k = d if d else 1
+            cv.create_polygon(base - 8 * k * S, y2 - 2 * S, base - 3 * k * S, y2 + 7 * S, tip, ty,
+                              base + 4 * k * S, y2 + 6 * S, base + 9 * k * S, y2 - 2 * S,
                               smooth=True, fill=fill, outline=ink, width=lw, tags="bub")
             cv.create_line(base - 6.5 * S, y2 - 1.5 * S, base + 7.5 * S, y2 - 1.5 * S, fill=fill, width=4 * S, tags="bub")
             cv.tag_lower("bub")
@@ -11819,6 +12188,16 @@ class PcHelperMixin:
         saved = self.card_pos_get("pc_help_button", t.winfo_reqwidth(), t.winfo_reqheight())
         x, y = saved if saved else (int(self.R - t.winfo_reqwidth() - 12), int(self.T + (self.B - self.T) * 0.55))
         t.geometry(f"+{x}+{y}")
+
+        def set_side(px):
+            """말풍선 가운데가 화면 왼쪽·가운데·오른쪽 1/3 중 어디인지에 따라 꼬리 자리 바꾸기"""
+            cx = px + W_ / 2
+            third = max(1, (self.R - self.L) / 3)
+            sd = "left" if cx < self.L + third else ("mid" if cx < self.L + 2 * third else "right")
+            if st_.get("side") != sd:
+                st_["side"] = sd
+                draw()
+        set_side(x)
         drag = {}
 
         def press(e):
@@ -11833,6 +12212,7 @@ class PcHelperMixin:
             drag["moved"] = True
             drag["pos"] = (e.x_root - drag["d"][0], e.y_root - drag["d"][1])
             t.geometry(f"+{drag['pos'][0]}+{drag['pos'][1]}")
+            set_side(drag["pos"][0])
 
         def release(e, menu=True):
             moved, pos_ = drag.get("moved"), drag.get("pos")
@@ -11884,10 +12264,12 @@ class PcHelperMixin:
         m.add_command(label="안전 검사", accelerator="원격·자동 실행", command=self.pc_safety_check_now)
         m.add_separator()
         m.add_command(label="스누피에게 물어보기", command=self.ask_ai)
+        m.add_command(label="사용 설명서", command=lambda: self.show_user_guide("support"))
         m.add_command(label=("서포트 모드 끄기" if on else "서포트 모드 켜기"), command=self.toggle_support)
         m.add_command(label="이 버튼 숨기기", command=lambda: (self.conf.__setitem__("pc_help_button", False), save_conf(self.conf),
                                                          self._pc_help_button_hide(),
                                                          self.say_text("버튼을 숨겼어요. 우클릭 → ⚙ 설정 → PC가 서툰 분 도와주기에서 다시 켤 수 있어요.")))
+        self._popup_tidy(m)
         try:
             x, y = anchor.winfo_rootx(), anchor.winfo_rooty()
             m.update_idletasks()
@@ -12966,12 +13348,46 @@ class BookReaderMixin:
             self.book_play()
 
     def _book_stop_sound(self):
+        self._wstream_reset()
         if os.name == "nt":
             try:
                 import winsound
                 winsound.PlaySound(None, 0)
             except Exception:
                 pass
+
+    def _wstream(self, sr):
+        """이어 틀기 소리 통로 (없거나 못 열면 None → 예전처럼 PlaySound)"""
+        if os.name != "nt" or self.conf.get("audio_stream_off"):
+            return None
+        st = self.__dict__.get("_wst")
+        if st is not None and st.sr == sr:
+            return st
+        if st is not None:
+            st.close()
+            self._wst = None
+        if self.__dict__.get("_wst_fail", 0) >= 3:
+            return None
+        try:
+            self._wst = WaveStream(sr)
+        except Exception as e:
+            self._wst_fail = self.__dict__.get("_wst_fail", 0) + 1
+            self._log_error(e)
+            self._wst = None
+        return self._wst
+
+    def _wstream_reset(self):
+        st = self.__dict__.get("_wst")
+        if st is not None:
+            try:
+                st.reset()
+            except Exception as e:
+                self._log_error(e)
+
+    def _wav_frames(self, path):
+        import wave
+        with wave.open(path, "rb") as w:
+            return w.getframerate(), w.readframes(w.getnframes())
 
     def _book_mult(self):
         try:
@@ -12990,6 +13406,9 @@ class BookReaderMixin:
         out, sr = self._book_line_audio(b, page, idx, mult)
         if not out:
             return None, 0
+        return self._book_wav(out, sr, slot)
+
+    def _book_wav(self, out, sr, slot):
         import wave
         import array
         d = os.path.join(CONF_DIR, "support_tmp")
@@ -13002,6 +13421,37 @@ class BookReaderMixin:
             w.setframerate(sr)
             w.writeframes(pcm.tobytes())
         return path, len(out) / sr
+
+    def _book_render_first(self, b, page, idx, slot):
+        """읽기를 막 시작할 때: 긴 문장은 앞 조각('~했지만,')만 먼저 만들어 바로 틀고, 나머지는 트는 동안 만듦
+        → ▶를 누르고 소리가 나기까지 기다림이 줄어듦. 돌려줌: [(경로, 길이), ...] (나눌 수 없으면 None)"""
+        us = self._book_units(b, page)
+        if not (0 <= idx < len(us)):
+            return None
+        u = us[idx]
+        line = sup_ko_read(book_speakable(u["t"][:400], self.conf.get("book_pron") or {}))[:600]
+        parts = sup_split_long(line)
+        if len(parts) < 2 or len(line) < 30:
+            return None
+        mult = self._book_mult()
+        k = 1                                     # 앞 조각이 너무 짧으면 뒤를 만드는 동안 틈이 생김 → 40%쯤까지 붙임
+        while k < len(parts) - 1 and len(" ".join(parts[:k])) < len(line) * 0.4:
+            k += 1
+        head, rest = " ".join(parts[:k]), " ".join(parts[k:])
+        return self._book_render_first_gen(u, mult, head, rest, slot)
+
+    def _book_render_first_gen(self, u, mult, head, rest, slot):
+        res = []
+        for k, txt in enumerate((head, rest)):
+            with self.__dict__.setdefault("_nat_lock", threading.Lock()):
+                out, sr = self._nat_render([txt], rate=None, mult=mult, en=self.conf.get("book_en", True))
+            self._nat_touch = time.time()
+            if out is None:
+                raise RuntimeError("voice")
+            tail = SUP_NAT_GAP["clause"] if k == 0 else (1.0 if u["end"] else 0.55)
+            out = list(out) + [0.0] * int(sr * tail / mult)
+            res.append(self._book_wav(out, sr, slot + k))
+            yield res[-1]
 
     def _book_prefetch(self, b, page, idx, slot):
         """다음다음 문장도 미리 만들어 둠 (PC가 느려도 문장 사이가 안 끊기게)"""
@@ -13035,11 +13485,26 @@ class BookReaderMixin:
                             cv.wait(0.2)
                     if not alive():
                         return
-                    r = self._book_render(b, pos[0], pos[1], base + n_ % 8)
-                    n_ += 1
-                    with cv:
-                        ready.append((pos, r))
-                        cv.notify_all()
+                    first_parts = None
+                    if n_ == 0:                           # 처음 문장이 길면 앞 조각부터 틀기 (빨리 시작)
+                        try:
+                            first_parts = self._book_render_first(b, pos[0], pos[1], base)
+                            if first_parts is not None:
+                                for r in first_parts:
+                                    with cv:
+                                        ready.append((pos, r))
+                                        cv.notify_all()
+                                n_ = 2
+                        except RuntimeError:
+                            raise
+                        except Exception:
+                            first_parts = None
+                    if first_parts is None:
+                        r = self._book_render(b, pos[0], pos[1], base + n_ % 8)
+                        n_ += 1
+                        with cv:
+                            ready.append((pos, r))
+                            cv.notify_all()
                     nxt = self._book_next(b, *pos)
                     if not nxt:
                         state["end"] = True
@@ -13079,11 +13544,25 @@ class BookReaderMixin:
                 if changed:
                     self._book_save_mark(force=True)          # 쪽이 바뀌면 바로 저장 (갑자기 꺼져도 이어 읽기)
                 t0 = time.time()
+                st = None
                 if path and os.name == "nt":
-                    import winsound
-                    winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
-                while alive() and time.time() - t0 < dur / speed:
-                    time.sleep(0.03)
+                    try:
+                        sr_, frames = self._wav_frames(path)
+                        st = self._wstream(sr_)
+                        if st is not None:
+                            st.write(frames)              # 앞 문장 뒤에 바로 이어 붙임 (틱 소리 없이)
+                    except Exception as e:
+                        self._log_error(e)
+                        st = None
+                    if st is None:
+                        import winsound
+                        winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+                if st is not None:
+                    while alive() and time.time() - t0 < dur + 5 and st.remaining() > 0.3:
+                        time.sleep(0.02)              # 거의 다 나왔을 때 다음 문장을 미리 넣어 둠 (끊김 없이)
+                else:
+                    while alive() and time.time() - t0 < dur / speed:
+                        time.sleep(0.03)
                 if not alive():
                     return
                 self._book_save_mark()
@@ -13383,11 +13862,11 @@ class BookReaderMixin:
         bot = tk.Frame(win, padx=12, pady=8)
         bot.pack(fill="x", side="bottom")
         w["bot"] = bot
-        w["prev"] = self._bk_round(bot, "prev", 38, lambda: self.book_para(-1), "이전 문단 (←)")
+        w["prev"] = self._bk_round(bot, "prev", 38, lambda: self.book_para(-1), "이전 문단 (Ctrl+←)")
         w["prev"].pack(side="left")
         w["play"] = self._bk_round(bot, "play", 50, self.book_toggle, "읽기·멈춤 (Space)")
         w["play"].pack(side="left", padx=8)
-        w["next"] = self._bk_round(bot, "next", 38, lambda: self.book_para(1), "다음 문단 (→)")
+        w["next"] = self._bk_round(bot, "next", 38, lambda: self.book_para(1), "다음 문단 (Ctrl+→)")
         w["next"].pack(side="left")
         w["cc"] = self._bk_chip(bot, "자막", self._bk_toggle_cc)
         w["cc"].pack(side="right", padx=(6, 0))
@@ -13618,7 +14097,18 @@ class BookReaderMixin:
         self._book_refresh()
 
     # ----- 메뉴들 -----
+    def _popup_tidy(self, m):
+        """잠깐 띄우는 메뉴는 다음 메뉴를 띄울 때 앞 것을 정리 (띄울 때마다 쌓이지 않게)"""
+        old = getattr(self, "_last_popup", None)
+        if old is not None and old is not m:
+            try:
+                old.destroy()
+            except tk.TclError:
+                pass
+        self._last_popup = m
+
     def _bk_popup(self, m, chip):
+        self._popup_tidy(m)
         try:
             m.tk_popup(chip.winfo_rootx(), chip.winfo_rooty() + chip.winfo_height() + 2)
         finally:
@@ -13722,6 +14212,7 @@ class BookReaderMixin:
             "단축키\n· Space  읽기 / 멈춤\n· ← →  한 문장 앞뒤\n· Ctrl + ← →  문단 앞뒤\n· R  이 문장 다시\n"
             "· PageUp / PageDown  앞 쪽 / 뒤 쪽 (휠을 맨 끝에서 한 번 더 굴려도 넘어가요)\n· Ctrl + 휠  확대·글씨 크기\n"
             "· Ctrl + F  찾기 · B  책갈피 · F11  전체 화면 · Esc  닫기"))
+        m.add_command(label="책 읽기 설명서", command=lambda: self.show_user_guide("book"))
         self._bk_popup(m, self._book_win._book_w["chip_⋯"])
 
     def _bk_toc_menu(self):
@@ -20787,18 +21278,25 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
             + ("· 아껴 쓰기 중: 평소엔 빠르고 싼 모델, 어려운 질문만 '이번 질문만 깊게'(Ctrl+Enter).\n" if (linked and eco) else "")
             + "\n【판단이 틀렸으면】 같은 말을 한 번 더 하거나 우클릭 → ↪ 방금 말 다르게 처리하기 → AI·검색·대화 중 고르면 배워요.\n"
             + "\n【단축키】 Enter: 보내기 · Shift+Enter: 줄바꿈" + (" · Ctrl+Enter: 깊게 묻기" if linked else "") + " · Esc: 닫기")
-        help_lbl = tk.Label(frame, text=help_txt, font=("맑은 고딕", 8), fg="#3c4043", bg="#f8f9fa",
-                            anchor="w", justify="left", wraplength=500, padx=10, pady=8)
-        help_btn = tk.Label(frame, text="❔ 사용법 보기 ▾", font=("맑은 고딕", 8, "underline"), fg="#1a73e8",
+        _S = max(1.0, getattr(self, "S", 1.0) or 1.0)
+        _hl = max(4, min(11, int(((self.B - self.T) * 0.8 - 440 * _S) / (19 * _S))))   # 작은 화면에서도 창이 넘치지 않게
+        help_lbl = scroll_text_box(frame, help_txt + "\n\n▶ 모든 기능 설명: 우클릭 → ❔ 사용 설명서", height=_hl)
+        help_bar = tk.Frame(frame)
+        help_bar.pack(fill="x")
+        help_btn = tk.Label(help_bar, text="❔ 사용법 보기 ▾", font=("맑은 고딕", 8, "underline"), fg="#1a73e8",
                             cursor="hand2", anchor="w")
-        help_btn.pack(fill="x")
+        help_btn.pack(side="left")
+        guide_btn = tk.Label(help_bar, text="📘 전체 사용 설명서", font=("맑은 고딕", 8, "underline"), fg="#1a73e8",
+                             cursor="hand2")
+        guide_btn.pack(side="right")
+        guide_btn.bind("<Button-1>", lambda e: self.show_user_guide("ask"))
 
         def toggle_help(e=None):
             if help_lbl.winfo_ismapped():
                 help_lbl.pack_forget()
                 help_btn.config(text="❔ 사용법 보기 ▾")
             else:
-                help_lbl.pack(fill="x", pady=(4, 0), after=help_btn)
+                help_lbl.pack(fill="x", pady=(4, 0), after=help_bar)
                 help_btn.config(text="❔ 사용법 숨기기 ▴")
             self._place_clear_of_pet(win)
         help_btn.bind("<Button-1>", toggle_help)
@@ -23175,6 +23673,11 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
     def build_menu(self):
         m = self.menu
         m.delete(0, "end")
+        for old_sub in m.winfo_children():      # 지난번에 만든 하위 메뉴 정리 (우클릭할 때마다 쌓여서 점점 느려지던 것)
+            try:
+                old_sub.destroy()
+            except tk.TclError:
+                pass
         # ── 매일 쓰는 일 ──
         m.add_command(label=f"💬 {self.name}에게 물어보기" + (" (AI)" if self._ai_on() else ""), command=self.ask_ai)
         ll = getattr(self, "_last_local", None)
@@ -23409,6 +23912,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
         m.add_cascade(label="🔌 AI 연결하기   " + (f"✅ {', '.join(conn)} 연결됨" if conn else "⚠ 연결 안 됨"), menu=ai_m)
         m.add_cascade(label="🧠 스누피 학습·기억 (내 PC에서만 · 무료)", menu=brain_m)
         m.add_cascade(label="⚙ 설정", menu=set_m)
+        m.add_command(label="❔ 사용 설명서", command=self.show_user_guide)
         m.add_separator()
         m.add_command(label="숨기기 (트레이 아이콘으로 다시 보기)", command=self.hide)
         m.add_command(label=f"잘 가, {call_name(self.name)} (종료)", command=self.quit_from_menu)
@@ -23527,6 +24031,75 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
         if self.jump == 0:
             self.vy = 6.5
 
+    def show_user_guide(self, section=None):
+        """❔ 사용 설명서: 왼쪽에서 주제를 고르면 오른쪽에 설명 (길면 스크롤)"""
+        if self.hidden:
+            self.show()
+        old = getattr(self, "_guide_win", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.destroy()
+        except Exception:
+            pass
+        S = max(1.0, getattr(self, "S", 1.0) or 1.0)
+        win = CardWin(self.root, self)
+        self._guide_win = win
+        win.pos_key = "user_guide"
+        win.title(f"{self.name} 사용 설명서")
+        tk.Label(win, text=f"📘 {self.name} 사용 설명서", font=("맑은 고딕", 13, "bold"), anchor="w").pack(fill="x")
+        tk.Label(win, text="왼쪽에서 궁금한 것을 고르세요. 글이 길면 휠로 내려 보세요.", font=("맑은 고딕", 9),
+                 fg="#5f6368", anchor="w").pack(fill="x", pady=(0, 8))
+        body = tk.Frame(win)
+        body.pack(fill="both", expand=True)
+        side = tk.Frame(body, bg="#f1f3f4", padx=4, pady=4)
+        side.pack(side="left", fill="y")
+        box = tk.Frame(body, highlightthickness=1, highlightbackground="#e0e0e0")
+        box.pack(side="left", fill="both", expand=True, padx=(8, 0))
+        T, B = self.T, self.B
+        h_lines = max(8, min(26, int(((B - T) * 0.8 - 230 * S) / (24 * S))))   # 화면 안에 들어오게 (바깥 스크롤 없이)
+        txt = tk.Text(box, wrap="word", font=("맑은 고딕", 10), width=58, height=h_lines, relief="flat", bd=0,
+                      padx=12, pady=10, spacing1=2, spacing3=3, cursor="arrow", highlightthickness=0)
+        sb = tk.Scrollbar(box, command=txt.yview)
+        txt.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        txt.pack(side="left", fill="both", expand=True)
+        txt.tag_configure("h", font=("맑은 고딕", 10, "bold"), foreground="#1a73e8", spacing1=8)
+        txt.tag_configure("title", font=("맑은 고딕", 12, "bold"), spacing3=6)
+        btns = {}
+
+        def show(key):
+            for k, b_ in btns.items():
+                on = k == key
+                b_.configure(bg="#1a73e8" if on else "#f1f3f4", fg="#ffffff" if on else "#202124")
+            title, body_ = next((t, b2) for k, t, b2 in USER_GUIDE if k == key)
+            txt.configure(state="normal")
+            txt.delete("1.0", "end")
+            txt.insert("end", title + "\n", "title")
+            for line in body_.split("\n"):
+                txt.insert("end", line + "\n", "h" if line.startswith("【") else ())
+            txt.configure(state="disabled")
+            txt.yview_moveto(0)
+            self.conf["guide_last"] = key
+
+        for key, title, _b in USER_GUIDE:
+            b_ = tk.Label(side, text=title, font=("맑은 고딕", 10), anchor="w", padx=10, pady=5, cursor="hand2",
+                          bg="#f1f3f4")
+            b_.pack(fill="x", pady=1)
+            b_.bind("<Button-1>", lambda e, k=key: show(k))
+            btns[key] = b_
+        row = tk.Frame(win)
+        row.pack(fill="x", pady=(10, 0))
+        tk.Button(row, text="닫기", command=win.destroy, padx=12).pack(side="right")
+        keys = [k for k, _t, _b in USER_GUIDE]
+        show(section if section in keys else (self.conf.get("guide_last") if self.conf.get("guide_last") in keys else "start"))
+        win.bind("<Escape>", lambda e: win.destroy())
+        win.update_idletasks()
+        saved = self.card_pos_get("user_guide", win.winfo_reqwidth(), win.winfo_reqheight())
+        if saved:
+            win.geometry(f"+{saved[0]}+{saved[1]}")
+        else:
+            self._place_clear_of_pet(win)
+
     def show_image_help(self):
         """그림 넣는 방법·크기 안내"""
         if self.hidden:
@@ -23613,6 +24186,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
               post(self.toggle_hidden), default=True),
             M(f"{self.name}에게 물어보기", post(self.ask_ai)),
             M("화면 가운데로 데려오기", post(self.bring_back)),
+            M("❔ 사용 설명서", post(self.show_user_guide)),
             pystray.Menu.SEPARATOR,
             M(lambda item: f"성격 (지금: {self.ACTIVITY[act()]['label'].split()[0]})", personality),
             M("모습 (이름·그림)", looks),
