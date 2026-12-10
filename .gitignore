@@ -82,3 +82,6 @@ __pycache__/
 build/
 dist/
 *.spec
+
+# 자연스러운 목소리 데이터(받은 것)
+voice/
