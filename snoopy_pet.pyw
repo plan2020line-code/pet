@@ -6976,13 +6976,73 @@ def sup_goal_from_text(text):
 SUP_ORD = ("첫째", "둘째", "셋째", "넷째", "다섯째", "여섯째", "일곱째", "여덟째", "아홉째", "열째")
 
 
+def sup_step_title(i, t):
+    """단계 제목을 부드럽게: '다섯째는 붙여넣기예요.' (짧은 명사 조각만 읽으면 억양이 어색해서)
+    '~면'·'~인지'·'~로'처럼 '예요'가 어색한 제목은 그대로 '셋째, 안 닫히면.'"""
+    o, t = sup_ordinal(i), str(t or "").strip().rstrip(".")
+    c = t.rstrip("'\"’”")[-1:] if t else ""
+    if not c or c in "면로요다?!" or t.endswith("인지"):
+        return f"{o}, {t}."
+    jong = "가" <= c <= "힣" and (ord(c) - 0xAC00) % 28
+    return f"{o}는 {t}{'이에요' if jong else '예요'}."
+
+
 def sup_ordinal(i):
     return SUP_ORD[i] if 0 <= i < len(SUP_ORD) else f"{i + 1}번째"
 
 
+# 키보드 키 이름 → 소리로 읽는 말 (Ctrl → 컨트롤, Ctrl + C → 컨트롤, 씨)
+SUP_KEY_KO = (("Ctrl", "컨트롤"), ("Control", "컨트롤"), ("Shift", "시프트"), ("Alt", "알트"), ("Windows", "윈도우"),
+              ("Win", "윈도우"), ("Esc", "이에스씨"), ("Tab", "탭"), ("Enter", "엔터"), ("Delete", "딜리트"), ("Del", "딜리트"),
+              ("Backspace", "백스페이스"), ("Space", "스페이스"), ("PrtSc", "프린트 스크린"), ("Print Screen", "프린트 스크린"))
+SUP_ABC_KO = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ", ["에이", "비", "씨", "디", "이", "에프", "지", "에이치", "아이", "제이", "케이",
+                                                    "엘", "엠", "엔", "오", "피", "큐", "알", "에스", "티", "유", "브이", "더블유",
+                                                    "엑스", "와이", "제트"]))
+
+
+def sup_key_one(k):
+    k = k.strip()
+    for a_, b_ in SUP_KEY_KO:
+        if k.lower() == a_.lower():
+            return b_
+    m = re.fullmatch(r"[Ff](\d{1,2})", k)
+    if m:
+        return "에프 " + ("일이삼사오육칠팔구"[int(m.group(1)) - 1] if int(m.group(1)) < 10 else
+                         {"10": "십", "11": "십일", "12": "십이"}[m.group(1)])
+    if re.fullmatch(r"[A-Za-z]", k):                       # E는 '이 키'(this key)와 헷갈려서 '알파벳 이'로
+        return ("알파벳 " if k.upper() in "EIO" else "") + SUP_ABC_KO[k.upper()]
+    if re.fullmatch(r"\d", k):
+        return "영일이삼사오육칠팔구"[int(k)]
+    return k
+
+
+SUP_KEY_JOSA = {"으로": "로", "이에요": "예요", "을": "를", "은": "는", "과": "와"}   # '키' 뒤라 받침 없는 조사로
+
+
+def sup_keys_join(combo):
+    """'Ctrl + C' → '컨트롤 키와 씨 키' (쉼표로 끊으면 '씨도 같아요'처럼 어색해서 '키'를 붙여 한 덩어리로)"""
+    ks = [sup_key_one(x) + " 키" for x in re.split(r"\s*\+\s*", combo.strip()) if x.strip()]
+    if len(ks) <= 1:
+        return "".join(ks)
+    return ", ".join(ks[:-2] + [ks[-2] + "와 " + ks[-1]])
+
+
+def sup_keys_ko(t):
+    """글 속 키 조합을 읽는 말로: 'Ctrl + C' → '컨트롤, 씨', 'Alt + F4' → '알트, 에프 사', 'F 키' → '에프 키'"""
+    keyw = r"(?:Ctrl|Control|Shift|Alt|Windows|Win|Esc|Tab|Enter|Delete|Del|Backspace|Space|F\d{1,2}|[A-Za-z]|\d)"
+    t = re.sub(r"([A-Za-z]+)\s*키\s*\+", r"\1 +", str(t or ""))
+    t = re.sub(r"(?<![A-Za-z0-9])\+\s*키", "더하기 키", t)                      # '+ 키' → '더하기 키'                 # 'Windows 키 + E' → 'Windows + E'
+    t = re.sub(r"(?<![A-Za-z])(" + keyw + r"(?:\s*\+\s*" + keyw + r")+)(?![A-Za-z0-9])(으로|이에요|을|은|과)?",
+               lambda m: sup_keys_join(m.group(1)) + SUP_KEY_JOSA.get(m.group(2) or "", m.group(2) or ""), t)
+    t = re.sub(r"(?<![A-Za-z])([A-Za-z]|F\d{1,2})(?=\s*키)", lambda m: sup_key_one(m.group(1)), t)      # 'F 키' → '에프 키'
+    for a_, b_ in SUP_KEY_KO:
+        t = re.sub(r"(?<![A-Za-z])" + re.escape(a_) + r"(?![A-Za-z])", b_, t)
+    return t
+
+
 def sup_speakable(text):
     """소리로 읽기 좋게: 외국 글자·기호는 빼고, 괄호 속 한국어 뜻만 남김 ('用户名 (아이디)' → '아이디')"""
-    t = str(text or "")
+    t = sup_keys_ko(str(text or ""))                       # 키 이름은 영어를 빼기 전에 한국어로
     t = re.sub(r"(\d+)折", r"정가의 \1 퍼센트", t).replace(" = ", ", 즉 ")
     for a_, b_ in SUP_SAY_FIX:                               # 잘 안 들리는 말·약어는 먼저 읽기 좋게
         t = re.sub(a_, b_, t)
@@ -6995,6 +7055,8 @@ def sup_speakable(text):
     t = re.sub(r"\s+", " ", t)
     t = re.sub(r"\s+([,.])", r"\1", t)
     t = re.sub(r",\s*,", ",", t).replace(" 으로", "으로").replace(" 로 ", "로 ")
+    t = re.sub(r",\s*(?=[을를이가은는도와과의에로](?:[\s,.]|$))", "", t)
+    t = re.sub(r"\.\s*,\s*", ". ", t)
     return t.strip(" .,")
 
 
@@ -7033,9 +7095,11 @@ def sup_ko_native(n, counter=True):
 def sup_ko_digits(s): return "".join(_KO_DIG[c] for c in s if c.isdigit())
 def sup_ko_read(t):
     # 0) 가려진 번호(82-109****535): 끝자리만 한 자리씩
-    t=re.sub(r"[\d][\d\-]*\*+[\d\-*]*", lambda m:"끝자리 ⟦"+" ".join(sup_ko_digits(re.split(r"\*+", m.group(0))[-1]))+"⟧", t)
+    t=re.sub(r"(끝자리\s*)?[\d][\d\-]*\*+[\d\-*]*", lambda m:"끝자리 ⟦"+" ".join(sup_ko_digits(re.split(r"\*+", m.group(0))[-1]))+"⟧", t)
     # 1) 전화번호: 010-1234-5678 / 10-1234-5678 → 한 자리씩, 마디마다 쉼
     t=re.sub(r"(?<!\d)(0?1[016789]|0\d{1,2})-(\d{3,4})-(\d{4})(?!\d)", lambda m:"⟦"+"|".join(" ".join(sup_ko_digits(x)) for x in m.groups())+"⟧", t)
+    #    대표번호 1588-1234 / 1644-0000 → 한 자리씩 (범위 '천오백팔십팔에서'로 읽지 않게)
+    t=re.sub(r"(?<!\d)(1[5-9]\d\d)-(\d{4})(?!\d)", lambda m:"⟦"+"|".join(" ".join(sup_ko_digits(x)) for x in m.groups())+"⟧", t)
     # 2) 날짜·시간
     MON={"6":"유","06":"유","10":"시"}
     t=re.sub(r"(\d{4})[-./](\d{1,2})[-./](\d{1,2})", lambda m:f"{sup_ko_sino(m[1])} 년 {MON.get(m[2], sup_ko_sino(m[2]))}월 {sup_ko_sino(m[3])} 일", t)
@@ -7050,12 +7114,60 @@ def sup_ko_read(t):
     t=re.sub(r"(\d[\d,]*)\s*원", lambda m:sup_ko_sino(m[1].replace(",",""))+" 원", t)
     t=re.sub(r"(\d[\d,]*)\s*달러", lambda m:sup_ko_sino(m[1].replace(",",""))+" 달러", t)
     t=re.sub(r"(\d+(?:\.\d+)?)\s*%", lambda m:(sup_ko_sino(m[1].split(".")[0])+(" 점 "+sup_ko_digits(m[1].split(".")[1]) if "." in m[1] else ""))+" 퍼센트", t)
-    t=re.sub(r"(\d+)\s*(세|살)", lambda m:sup_ko_native(m[1])+" 살", t)
+    t=re.sub(r"(\d+)\s*(세기|세대)", lambda m:sup_ko_sino(m[1])+" "+m[2], t)          # 19세기 → 십구 세기 (나이로 읽지 않게)
+    t=re.sub(r"(\d+)\s*(세|살)(?![기대계금])", lambda m:sup_ko_native(m[1])+" 살", t)
     t=re.sub(r"(\d+)\s*(개|명|시간|번째|장|대|마리|권|잔|군데|자리|가지|통)", lambda m:sup_ko_native(m[1])+" "+m[2], t)
     t=re.sub(r"(\d+)\s*(일|분|초|월|년|번|층|호|단계|주|kg|g)", lambda m:sup_ko_sino(m[1])+" "+m[2], t)
     t=re.sub(r"(\d+)\.(\d+)", lambda m:sup_ko_sino(m[1])+" 점 "+sup_ko_digits(m[2]), t)
     t=re.sub(r"\d[\d,]*", lambda m:sup_ko_sino(m[0].replace(",","")), t)
     return re.sub(r"\s+"," ",t).strip()
+
+
+SUP_SPLIT_AT = re.compile(r"(?:아니라|지만|는데|은데|ㄴ데|면서|으며|하며|므로|거나|도록|으나|니까|어서|아서|해서|"
+                          r"으면|하면|라면|다면|더니|기보다|때문에|위해|위해서|대신)[,]?\s")
+SUP_SPLIT_GO = re.compile(r"[가-힣]고(?=\s(?!싶|있|계|나|말|보|만|해|하|들))\s")   # '~않고' 같은 '고'는 다른 곳이 없을 때만
+SUP_SPLIT_LEN = 30        # 띄어쓰기 빼고 이 글자 수보다 길면 나눔
+
+
+def sup_split_long(t):
+    """긴 문장을 이어 주는 말(아니라·지만·는데·면서…) 뒤에서 나눔. 가운데에 가장 가까운 곳부터, 조각이 짧아질 때까지.
+    쉼표가 이미 있으면 쉼표에서도 나눔. 너무 짧은 조각(6자 미만)은 만들지 않음"""
+    t = t.strip()
+    n = len(t.replace(" ", ""))
+    if n <= SUP_SPLIT_LEN:
+        return [t] if t else []
+    ok = lambda c: len(t[:c].replace(" ", "")) >= 8 and len(t[c:].replace(" ", "")) >= 8
+    good = [c for c in [m.end() for m in SUP_SPLIT_AT.finditer(t)] + [m.end() for m in re.finditer(r",\s*", t)] if ok(c)]
+    if not good:
+        good = [c for c in (m.end() for m in SUP_SPLIT_GO.finditer(t)) if ok(c)]
+    ok10 = lambda c: len(t[:c].replace(" ", "")) >= 10 and len(t[c:].replace(" ", "")) >= 10
+    if not good and n > 40:                        # 아주 긴데 이어 주는 말이 없으면 '~이/~가/~도' 같은 조사 뒤 (양쪽 10자 이상)
+        good = [m.end() for m in re.finditer(r"[가-힣](?:이|가|도|에서|으로)\s", t) if ok10(m.end())]
+    if not good and n > 40:                        # '~는'은 '즐기는 사진첩'처럼 꾸미는 말일 때가 많아 맨 나중에
+        good = [m.end() for m in re.finditer(r"[가-힣](?:은|는|을|를|에|로|과|와)\s", t) if ok10(m.end())]
+    if not good:
+        return [t]
+    c = min(good, key=lambda c: abs(len(t[:c]) - len(t) / 2))
+    a, b = t[:c].strip(), t[c:].strip()
+    if not a.endswith(","):
+        a += ","
+    return sup_split_long(a) + sup_split_long(b)
+
+
+def sup_josa_after(word, tail):
+    """앞말 끝소리에 맞게 조사 고치기 (숫자를 한글로 읽은 뒤 '5678으로' → '오 육 칠 팔로')"""
+    c = (re.sub(r"[^가-힣]", "", word) or " ")[-1]
+    if not ("가" <= c <= "힣"):
+        return tail
+    jong = (ord(c) - 0xAC00) % 28
+    rieul = jong == 8
+    pairs = (("으로", "로", not jong or rieul), ("을", "를", not jong), ("이", "가", not jong), ("은", "는", not jong),
+             ("과", "와", not jong), ("이에요", "예요", not jong), ("이라", "라", not jong))
+    for a_, b_, use_b in pairs:
+        for x_ in (a_, b_):
+            if tail.startswith(x_) and not (x_ == "이" and tail.startswith("이에요")):
+                return (b_ if use_b else a_) + tail[len(x_):]
+    return tail
 
 
 def sup_ko_plain(t):
@@ -7074,17 +7186,31 @@ SUP_NAT = {
               "vector_estimator.int8.onnx": 78400833, "vocoder.int8.onnx": 25991073, "tts.json": 8253,
               "unicode_indexer.bin": 262144, "voice.bin": 517168},
 }
+SUP_TTS_MULTS = (1.0, 1.1, 1.2, 1.3, 1.4, 1.5)
+
+
+def sup_tts_mult(conf):
+    """읽기 빠르기 (지금 느리게 0.85를 1배로 · 1.0~1.5배). 예전 설정(느리게·보통·빠르게)도 이어받음"""
+    v = conf.get("support_tts_mult")
+    if v is None:
+        v = {"slow": 1.0, "normal": 1.1, "fast": 1.3}.get(conf.get("support_tts_rate", "slow"), 1.0)
+    try:
+        return min(1.5, max(1.0, round(float(v), 1)))
+    except (TypeError, ValueError):
+        return 1.0
+
+
 SUP_NAT_BASE = {"slow": 0.85, "normal": 0.95, "fast": 1.05}   # 문장 빠르기 (느리게가 기본 · 들어 보고 0.85로 정함)
 SUP_NAT_DIGIT = 0.8                                          # 번호 마디는 또박또박
-SUP_NAT_GAP = {"sent": 0.65, "group": 0.15, "pre": 0.22, "post": 0.08}   # 쉼(초)
+SUP_NAT_GAP = {"sent": 0.65, "group": 0.15, "pre": 0.22, "post": 0.08, "clause": 0.28}   # 쉼(초)
 
 
 SUP_TTS_RATE = {"slow": -3, "normal": -1, "fast": 1}      # Windows 목소리 빠르기 (-10 ~ 10)
 SUP_SAY_FIX = (                                            # 짧거나 잘 안 들리는 말 → 또렷하게 들리는 말
     (r"(?<![가-힣])홈(?![가-힣])", "홈 화면"), (r"(?<![가-힣])책(?![가-힣])", "책 코너"),
-    (r"(?<![가-힣])꽃(?![가-힣])", "꽃 코너"), (r"A/S", "에이에스"), (r"\bQR\b", "큐알"), (r"\bOTP\b", "오티피"),
-    (r"\bCVC\b", "씨브이씨"), (r"\bSSN\b", "에스에스엔"), (r"\bESTA\b", "에스타"), (r"\bETA\b", "이티에이"),
-    (r"\bKRW\b", "원화"), (r"\bID\b", "아이디"), (r"\bAI\b", "에이아이"), (r"\bPC\b", "피씨"), (r"\bAPP\b", "앱"),
+    (r"(?<![가-힣])꽃(?![가-힣])", "꽃 코너"), (r"A/S", "에이에스"), (r"(?<![A-Za-z0-9])QR(?![A-Za-z0-9])", "큐알"), (r"(?<![A-Za-z0-9])OTP(?![A-Za-z0-9])", "오티피"),
+    (r"(?<![A-Za-z0-9])CVC(?![A-Za-z0-9])", "씨브이씨"), (r"(?<![A-Za-z0-9])SSN(?![A-Za-z0-9])", "에스에스엔"), (r"(?<![A-Za-z0-9])ESTA(?![A-Za-z0-9])", "에스타"), (r"(?<![A-Za-z0-9])ETA(?![A-Za-z0-9])", "이티에이"),
+    (r"(?<![A-Za-z0-9])KRW(?![A-Za-z0-9])", "원화"), (r"(?<![A-Za-z0-9])ID(?![A-Za-z0-9])", "아이디"), (r"(?<![A-Za-z0-9])AI(?![A-Za-z0-9])", "에이아이"), (r"(?<![A-Za-z0-9])PC(?![A-Za-z0-9])", "피씨"), (r"(?<![A-Za-z0-9])APP(?![A-Za-z0-9])", "앱"),
     (r"\+82", "플러스 팔이"), (r"(\d+)%", r"\1 퍼센트"), (r"(\d+)~(\d+)", r"\1에서 \2"))
 
 
@@ -8966,44 +9092,86 @@ class SupportMixin:
         while j > i and abs(s[j - 1]) < th:
             j -= 1
         k = int(sr * keep)
-        return s[max(0, i - k):min(len(s), j + k)]
+        s = list(s[max(0, i - k):min(len(s), j + k)])
+        f = min(len(s) // 2, int(sr * 0.012))                 # 앞뒤 12ms를 살살 키우고 줄여 '틱' 튀는 소리 없앰
+        for n in range(f):
+            g = n / f
+            s[n] *= g
+            s[-1 - n] *= g
+        return s
 
-    def _nat_render(self, sentences, rate="slow"):
+    def _nat_render(self, sentences, rate="slow", mult=None):
         """문장들 → (소리 [float], 표본수). 번호는 또박또박 따로, 짧은 조각은 조금 늦게 (혼자 만들면 빨라져서)"""
         eng = self._nat_engine()
         if eng is None:
             return None, 0
         sh = self._nat_sherpa
-        base = SUP_NAT_BASE.get(rate, 0.85)
+        if mult is None:
+            mult = sup_tts_mult(self.conf) if rate is None else {"slow": 1.0, "normal": 1.1, "fast": 1.25}.get(rate, 1.0)
+        mult = min(1.5, max(1.0, float(mult)))
+        base = 0.85 * mult                                   # 지금 빠르기(0.85)를 1배로
+        dig = SUP_NAT_DIGIT * (1 + (mult - 1) * 0.5)         # 번호는 반만 빨라지게 (뭉개지지 않게)
+        gap = {k: v / mult for k, v in SUP_NAT_GAP.items()}
 
-        def gen(t, sp):
+        def gen1(t, sp):
             g = sh.GenerationConfig()
             g.sid, g.speed, g.extra = 0, sp, {"lang": "ko"}
             a = eng.generate(t, g)
             return list(a.samples), a.sample_rate
+
+        def gen(t, sp):
+            """가끔 문장 끝 말을 통째로 빼먹음(한 번씩 1초쯤 짧게 나옴) → 긴 조각은 두 번 만들어 비교.
+            비슷하면 긴 쪽, 많이 다르면 한 번 더 만들어 가운데 길이를 고름"""
+            n = len(re.sub(r"[\s,.!?]", "", t))
+            a = gen1(t, sp)
+            if n < 14:
+                return a
+            dur = lambda x: len(self._nat_trim(x[0], x[1], keep=0.0)) / x[1]
+            b = gen1(t, sp)
+            da, db = dur(a), dur(b)
+            if abs(da - db) <= 0.08 * max(da, db):
+                return a if da >= db else b
+            c = gen1(t, sp)
+            return sorted((a, b, c), key=dur)[1]
 
         def short(t):
             n = len(t.replace(" ", ""))
             return base * (0.85 if n <= 8 else (0.92 if n <= 14 else 1.0))
         out, sr = [], 44100
         for k, sent in enumerate(sentences):
-            for p in re.split(r"(⟦[^⟧]*⟧)", sent):
+            ps = re.split(r"(⟦[^⟧]*⟧)", sent)
+            for i_, p in enumerate(ps):
                 if not p.strip():
                     continue
                 if p.startswith("⟦"):
-                    groups = [g_ for g_ in p[1:-1].split("|") if g_.strip()]
-                    out += [0.0] * int(sr * SUP_NAT_GAP["pre"])
-                    for j, g_ in enumerate(groups):
-                        smp, sr = gen(g_, SUP_NAT_DIGIT)
-                        out += self._nat_trim(smp, sr, keep=0.05)
-                        if j < len(groups) - 1:
-                            out += [0.0] * int(sr * SUP_NAT_GAP["group"])
-                    out += [0.0] * int(sr * SUP_NAT_GAP["post"])
+                    # 번호는 마디를 쉼표로 이어 한 조각으로 (쉼표가 제일 부드러움) + 뒤에 붙은 짧은 말('로 해요')도 같이
+                    # → '로 해요'가 혼자 떨어져 웅얼거리지 않게
+                    num = ", ".join(g_.strip() for g_ in p[1:-1].split("|") if g_.strip())
+                    tail = ""
+                    if i_ + 1 < len(ps) and ps[i_ + 1] and not ps[i_ + 1][0].isspace():
+                        nxt = ps[i_ + 1]
+                        m = re.match(r"[^\s,.!?]+[,.!?]?", nxt)
+                        tail = m.group(0) if m else ""
+                        rest = nxt[len(tail):]
+                        if len(re.sub(r"[\s,.!?]", "", rest)) <= 6 and not re.search(r"[,.!?].", rest.strip()):
+                            tail, rest = nxt, ""               # 남은 말이 짧으면('해요.') 모두 붙임
+                        ps[i_ + 1] = rest
+                        tail = sup_josa_after(num, tail)          # '팔으로' → '팔로', '삼를' → '삼을'
+                    if out:
+                        out += [0.0] * int(sr * gap["pre"])
+                    smp, sr = gen(num + tail, dig)
+                    out += self._nat_trim(smp, sr, keep=0.06)
+                    if i_ + 1 < len(ps) and ps[i_ + 1].strip():
+                        out += [0.0] * int(sr * gap["post"])
                 else:
-                    smp, sr = gen(p.strip(), short(p))
-                    out += self._nat_trim(smp, sr, keep=0.08)
+                    parts = sup_split_long(p.strip())          # 긴 문장은 '~아니라,' 같은 곳에서 나눠 읽기 (더듬기 줄임)
+                    for j, q in enumerate(parts):
+                        smp, sr = gen(q, short(q))
+                        out += self._nat_trim(smp, sr, keep=0.08)
+                        if j < len(parts) - 1:
+                            out += [0.0] * int(sr * gap["clause"])
             if k < len(sentences) - 1:
-                out += [0.0] * int(sr * SUP_NAT_GAP["sent"])
+                out += [0.0] * int(sr * gap["sent"])
         return out, sr
 
     def _nat_say(self, sentences):
@@ -9011,7 +9179,7 @@ class SupportMixin:
         self._nat_seq = getattr(self, "_nat_seq", 0) + 1
         seq = self._nat_seq
         self._tts_stop()
-        rate = self.conf.get("support_tts_rate", "slow")
+        rate = None
         lines = [sup_ko_read(x) for x in sentences]
 
         def work():
@@ -9223,7 +9391,7 @@ class SupportMixin:
             clean = [re.sub(r"\s+", " ", x).strip()[:400] for x in sentences if x and x.strip()]
             with open(txt, "w", encoding="utf-8") as f:
                 f.write(sup_ssml(clean[:24]))
-            rate = SUP_TTS_RATE.get(self.conf.get("support_tts_rate", "slow"), -3)
+            rate = -3 + round((sup_tts_mult(self.conf) - 1) * 8)          # 1배 -3 … 1.5배 +1
             self._sup_tts_proc = subprocess.Popen(sup_ps_command(SUP_TTS_PS, f=txt, rate=rate), creationflags=0x08000000)
         except Exception as e:
             self._log_error(e)
@@ -10434,10 +10602,11 @@ class SupportMixin:
             sub.add_checkbutton(label=label, variable=v,
                                 command=lambda k=key, vv=v: (self.conf.__setitem__(k, bool(vv.get())), save_conf(self.conf)))
         sp_m = tk.Menu(sub, tearoff=0)
-        self._tts_rate_var = tk.StringVar(value=self.conf.get("support_tts_rate", "slow"))
-        for val, lab in (("slow", "느리게 (또박또박 · 추천)"), ("normal", "보통"), ("fast", "빠르게")):
+        self._tts_rate_var = tk.DoubleVar(value=sup_tts_mult(self.conf))
+        for val in SUP_TTS_MULTS:
+            lab = f"{val:.1f}배" + (" (또박또박 · 추천)" if val == 1.0 else "")
             sp_m.add_radiobutton(label=lab, value=val, variable=self._tts_rate_var,
-                                 command=lambda v=val: (self.conf.__setitem__("support_tts_rate", v), save_conf(self.conf),
+                                 command=lambda v=val: (self.conf.__setitem__("support_tts_mult", v), save_conf(self.conf),
                                                         self._sup_tts_sample()))
         sp_m.add_separator()
         sp_m.add_command(label="🔊 지금 빠르기로 들어 보기", command=self._sup_tts_sample)
@@ -10665,10 +10834,10 @@ PC_TASKS = {
         {"t": "USB 꽂기", "x": "USB를 PC에 꽂아요. 잠시 뒤 USB 창이 뜰 수 있어요."},
         {"t": "파일 탐색기 열기", "x": "옮길 파일이 있는 폴더를 열어요.", "find": ["파일 탐색기", "File Explorer"], "run": "explorer",
          "keys": "Windows + E"},
-        {"t": "파일 복사", "x": "옮길 파일 위에서 마우스 오른쪽 버튼 → '복사'를 눌러요. (Ctrl + C도 같아요)", "find": ["복사", "Copy"],
+        {"t": "파일 복사", "x": "옮길 파일 위에서 마우스 오른쪽 버튼 → '복사'를 눌러요. (키보드로는 Ctrl + C를 눌러도 돼요)", "find": ["복사", "Copy"],
          "keys": "Ctrl + C"},
         {"t": "USB 열기", "x": "왼쪽 목록에서 USB(이동식 디스크)를 눌러요.", "find": ["USB 드라이브", "이동식 디스크", "USB Drive", "Removable Disk"]},
-        {"t": "붙여넣기", "x": "빈 곳에서 마우스 오른쪽 버튼 → '붙여넣기'를 눌러요. (Ctrl + V도 같아요)", "find": ["붙여넣기", "Paste"],
+        {"t": "붙여넣기", "x": "빈 곳에서 마우스 오른쪽 버튼 → '붙여넣기'를 눌러요. (키보드로는 Ctrl + V를 눌러도 돼요)", "find": ["붙여넣기", "Paste"],
          "keys": "Ctrl + V"},
         {"t": "USB 안전하게 빼기", "x": "다 옮겨지면 작업 표시줄 오른쪽 ^ 안의 USB 모양 → '꺼내기'를 누른 뒤 빼요."}]),
     "new_folder": ("🗂 새 폴더 만들기", "파일", [
@@ -10696,7 +10865,7 @@ PC_TASKS = {
         {"t": "주소창에 적기", "x": "맨 위 긴 칸을 누르고, 가고 싶은 곳(예: 네이버)을 적고 Enter를 눌러요.",
          "find": ["주소창 및 검색창", "주소 및 검색 창", "Address and search bar"]}]),
     "web_zoom": ("🔍 인터넷 글씨 크게", "인터넷", [
-        {"t": "크게 하기", "x": "Ctrl 키를 누른 채로 마우스 휠을 위로 굴려요. (또는 Ctrl과 + 키)", "keys": "Ctrl + 휠 위로"},
+        {"t": "크게 하기", "x": "Ctrl 키를 누른 채로 마우스 휠을 위로 굴려요. (또는 Ctrl 키와 + 키)", "keys": "Ctrl + 휠 위로"},
         {"t": "원래대로", "x": "Ctrl과 0(숫자 영) 키를 함께 누르면 원래 크기로 돌아와요.", "keys": "Ctrl + 0"}]),
     "bookmark": ("⭐ 즐겨찾기 넣기", "인터넷", [
         {"t": "별 모양 누르기", "x": "주소창 오른쪽 끝의 별 모양을 눌러요.",
@@ -11295,11 +11464,67 @@ class PcHelperMixin:
             t.attributes("-topmost", True)
         except Exception:
             pass
-        F = self._sup_font
-        btn = tk.Button(t, text="🙋 도와줘", font=F(13, "bold"), bg="#1a73e8", fg="white", relief="flat", padx=14, pady=8,
-                        cursor="hand2", activebackground="#1765cc",
-                        command=lambda: self.support_help_now(""))
-        btn.pack()
+        # 스누피 말풍선과 같은 만화풍(하얀 바탕 + 손그림 검은 테두리 + 꼬리) 안에 트레이 그림 + '서포트'
+        S = max(1.0, getattr(self, "S", 1.0) or 1.0)
+        try:
+            t.attributes("-transparentcolor", KEY)
+        except Exception:
+            pass
+        icon = None
+        try:
+            from PIL import Image, ImageTk
+            im = make_tray_image().convert("RGBA")
+            isz = int(34 * S)
+            im = im.resize((isz, isz), Image.LANCZOS)
+            bgim = Image.new("RGBA", im.size, (255, 255, 255, 255))   # 하얀 바탕에 합쳐 테두리 얼룩 없게
+            bgim.alpha_composite(im)
+            icon = ImageTk.PhotoImage(bgim.convert("RGB"))
+        except Exception:
+            icon = None
+        font = ("Malgun Gothic", -int(16 * S), "bold")
+        cv = tk.Canvas(t, bg=KEY, highlightthickness=0, bd=0, cursor="hand2")
+        tid = cv.create_text(0, 0, text="서포트", font=font, fill="#111111", anchor="w")
+        tx1, ty1, tx2, ty2 = cv.bbox(tid)
+        iw = (icon.width() + int(6 * S)) if icon else 0
+        pad_x, pad_y, tail_h, m = int(14 * S), int(9 * S), int(14 * S), int(5 * S)
+        bw_ = iw + (tx2 - tx1) + 2 * pad_x
+        bh_ = max(ty2 - ty1, icon.height() if icon else 0) + 2 * pad_y
+        W_, H_ = bw_ + 2 * m, bh_ + tail_h + 2 * m
+        cv.configure(width=W_, height=H_)
+        cv.pack()
+        x1, y1, x2, y2 = m, m, m + bw_, m + bh_
+        r = min(16 * S, bh_ / 2)
+        st_ = {"hot": False}
+
+        def draw():
+            cv.delete("bub")
+            fill = "#fff6d6" if st_["hot"] else "white"   # 마우스를 올리면 살짝 노랗게
+            ink, lw = "#111111", 2.6 * S
+            cv.create_polygon(comic_bubble_points(x1, y1, x2, y2, r, S, 4242), smooth=True,
+                              fill=fill, outline=ink, width=lw, tags="bub")
+            # 꼬리: 왼쪽 아래로 살짝 휜 만화 꼬리
+            base = x1 + r + 10 * S
+            tip, ty = x1 + r - 4 * S, y2 + tail_h - 2 * S
+            cv.create_polygon(base - 8 * S, y2 - 2 * S, base - 3 * S, y2 + 7 * S, tip, ty,
+                              base + 4 * S, y2 + 6 * S, base + 9 * S, y2 - 2 * S,
+                              smooth=True, fill=fill, outline=ink, width=lw, tags="bub")
+            cv.create_line(base - 6.5 * S, y2 - 1.5 * S, base + 7.5 * S, y2 - 1.5 * S, fill=fill, width=4 * S, tags="bub")
+            cv.tag_lower("bub")
+        draw()
+        cy = (y1 + y2) / 2
+        if icon:
+            cv.create_image(x1 + pad_x, cy, image=icon, anchor="w")
+            cv._icon = icon   # 그림이 사라지지 않게 붙잡아 둠
+        cv.coords(tid, x1 + pad_x + iw, cy)
+        cv.tag_raise(tid)
+
+        def hot(v):
+            st_["hot"] = v
+            draw()
+        cv.bind("<Enter>", lambda e: hot(True))
+        cv.bind("<Leave>", lambda e: hot(False))
+        cv.bind("<ButtonRelease-1>", lambda e: self.support_help_now(""))
+        btn = cv
         t.update_idletasks()
         saved = self.card_pos_get("pc_help_button", t.winfo_reqwidth(), t.winfo_reqheight())
         x, y = saved if saved else (int(self.R - t.winfo_reqwidth() - 12), int(self.T + (self.B - self.T) * 0.55))
@@ -11438,9 +11663,11 @@ class PcHelperMixin:
         if not g or not (force or self.conf.get("support_tts") or self._pc_novice()):
             return
         s_ = PC_TASKS[g["key"]][2][g["i"]]
-        say = [f"{sup_ordinal(g['i'])}, {s_['t']}.", sup_speakable(s_["x"])]
-        if s_.get("keys"):
-            say.append(sup_speakable(s_["keys"].replace("+", "와 ")) + " 키를 함께 눌러요.")
+        say = [sup_step_title(g['i'], s_['t']), sup_speakable(s_["x"])]
+        k_ = s_.get("keys") or ""
+        names = [sup_key_one(x) for x in re.split(r"\s*\+\s*", k_) if x.strip()] if k_ else []
+        if k_ and not re.search(r"[가-힣]", k_) and not all(x in say[1] for x in names):   # 본문이 이미 말한 키는 되풀이하지 않음
+            say.append(sup_keys_join(k_) + ("를 함께 눌러요." if "+" in k_ else "를 눌러요."))
         self._sup_speak(say)
 
     def _pc_step(self, d):
