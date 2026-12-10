@@ -7139,6 +7139,29 @@ while ($true) {
   $o = @{}
   try {
     $p = $l.Split(' ')
+    if ($p[0] -eq 'find' -or $p[0] -eq 'url') {
+      $root = $A::FromHandle([IntPtr][long]$p[1])
+      if ($p[0] -eq 'find') {
+        $names = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($p[2])).Split('|')
+        $conds = @()
+        foreach ($nm in $names) { $conds += New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), $nm }
+        if ($conds.Count -gt 1) { $cond = New-Object Windows.Automation.OrCondition ([Windows.Automation.Condition[]]$conds) } else { $cond = $conds[0] }
+        $f = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond)
+        if ($f -ne $null) { $r = $f.Current.BoundingRectangle; $o = @{found = $true; n = [string]$f.Current.Name; x = [int]$r.X; y = [int]$r.Y; w = [int]$r.Width; h = [int]$r.Height} }
+        else { $o = @{found = $false} }
+      } else {
+        $o = @{url = ''}
+        $an = @('주소창 및 검색창', '주소 및 검색 창', '주소 및 검색창', 'Address and search bar', '주소 표시줄', 'Address bar', 'Search or enter address', '검색어 또는 주소 입력')
+        $conds = @()
+        foreach ($nm in $an) { $conds += New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty), $nm }
+        $cond = New-Object Windows.Automation.OrCondition ([Windows.Automation.Condition[]]$conds)
+        $ed = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond)
+        if ($ed -ne $null) { try { $vp = $ed.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern); $o.url = [string]$vp.Current.Value } catch {} }
+      }
+      [Console]::Out.WriteLine(($o | ConvertTo-Json -Compress))
+      [Console]::Out.Flush()
+      continue
+    }
     if ($p[0] -eq 'pt') { $e = $A::FromPoint((New-Object System.Windows.Point ([double]$p[1]), ([double]$p[2]))) }
     else { $e = $A::FocusedElement }
     if ($e -ne $null) {
@@ -7382,7 +7405,7 @@ class SupportMixin:
         self._sup_clear_marks()
         title = self._sup_title(hwnd)
         self.say_text("화면 글자를 읽고 있어요..." if query else "화면을 보고 있어요. 잠깐만요!")
-        st = {"hwnd": hwnd, "rect": tuple(rect), "win": win, "scope": scope, "title": title,
+        st = {"hwnd": hwnd, "rect": tuple(rect), "win": win, "scope": scope, "title": title, "app": self._pc_exe(hwnd),
               "goal": (goal or "").strip(), "query": query, "no_ai": force_no_ai, "t": time.time()}
         # 스누피·말풍선·안내 카드가 찍히지 않게 잠깐 투명하게 → 찍고 → 되돌림
         hidden = []
@@ -8161,14 +8184,18 @@ class SupportMixin:
                 alerts.append(f"{nm}: {tip}")
         for w_ in (res.get("warn") if res else []) or []:
             alerts.append(w_)
+        if self.conf.get("pc_safety", True):               # 사기·불법 광고 문구 (빨강이 맨 앞)
+            raw = " ".join(str(l.get("raw", "")) for l in st.get("lines") or []) + " " + str(st.get("title") or "")
+            for lvl, msg_ in reversed(pc_scam_scan(raw)):
+                alerts.insert(0, ("⛔ " if lvl == "red" else "") + msg_)
         cur = sup_currency_note(st.get("lines"))
         if cur:
             alerts.append("💱 " + cur)
         if st.get("guide_note"):
             alerts.append("ℹ " + st["guide_note"])
         order = ("captcha", "warn:delete", "secret_card", "warn:realname", "warn:penalty")
-        alerts.sort(key=lambda a_: next((i for i, k in enumerate(order)
-                                         if SUPPORT_KIND_TIPS.get(k, "@@") in a_), len(order)))
+        alerts.sort(key=lambda a_: -1 if a_.startswith("⛔") else next((i for i, k in enumerate(order)
+                                                                       if SUPPORT_KIND_TIPS.get(k, "@@") in a_), len(order)))
         return alerts
 
     def _sup_show_card(self, st, res, ai_err=None):
@@ -8244,7 +8271,7 @@ class SupportMixin:
             box = tk.Frame(fr, bg="#fce8e6", padx=8, pady=5)
             box.pack(fill="x", pady=(0, 6))
             for a in alerts[:6]:
-                tk.Label(box, text=(a if a[:1] in "ℹ💱" else "⚠ " + a), font=F(9), fg=WARN, bg="#fce8e6", anchor="w", justify="left",
+                tk.Label(box, text=(a if a[:1] in "ℹ💱⛔" else "⚠ " + a), font=F(9), fg=WARN, bg="#fce8e6", anchor="w", justify="left",
                          wraplength=W - 20).pack(fill="x")
             if "captcha" in kinds and (pg.get("country") == "cn" or any(f["lang"] == "zh" for f in found)):
                 tk.Button(box, text="📖 그림 문제 단어장 (한자 모양 보고 비교하기)", font=F(9, "bold"), relief="flat",
@@ -8499,6 +8526,8 @@ class SupportMixin:
             title = res.get("screen") or "화면 도우미"
         elif guide_name:
             title = guide_name + (", 이렇게 해요" if st.get("goal_key") else " 같아요")
+        elif PC_WINDOWS.get(st.get("app") or "") and st.get("app") not in PC_BROWSERS:
+            title = PC_WINDOWS[st["app"]][0] + " 화면이에요"
         elif st.get("lines"):
             title = "화면 속 외국어"
         else:
@@ -8520,7 +8549,8 @@ class SupportMixin:
             info = a0[:1] in "ℹ💱"
             box = tk.Frame(fr, bg="#e8f0fe" if info else "#fce8e6", padx=8, pady=4)
             box.pack(fill="x", pady=(4, 4))
-            tk.Label(box, text=(a0 if info else "⚠ " + a0), font=F(9), fg=ACC if info else WARN, bg=box["bg"],
+            tk.Label(box, text=(a0 if info or a0.startswith("⛔") else "⚠ " + a0),
+                     font=F(10, "bold") if a0.startswith("⛔") else F(9), fg=ACC if info else WARN, bg=box["bg"],
                      anchor="w", justify="left", wraplength=W - 20).pack(fill="x")
             if len(alerts) > 1:
                 tk.Button(box, text=f"주의 {len(alerts) - 1}개 더 보기 (자세히)", font=F(8), relief="flat", bg=box["bg"], fg=ACC,
@@ -8555,7 +8585,10 @@ class SupportMixin:
         else:
             st["_simple"] = None
             nf = len({f["concept"] for f in found if f["lang"] != "ko"})
-            if not st.get("lines"):
+            app_ = PC_WINDOWS.get(st.get("app") or "") if st.get("app") not in PC_BROWSERS else None
+            if app_ and not nf:
+                txt = app_[1] + "\n'하려는 일 ▾'을 누르면 할 일을 고를 수 있어요. 고르면 하나씩 가리켜 드려요."
+            elif not st.get("lines"):
                 txt = "화면 글자를 읽지 못했어요." + (f" ({st['ocr_err'][:80]})" if st.get("ocr_err") else "")
             elif nf:
                 txt = f"아는 외국어 말 {nf}개를 찾았어요. 마우스를 가져다 대면 뜻이 나와요."
@@ -8787,6 +8820,17 @@ class SupportMixin:
     def _sup_goal_menu(self, st, widget):
         """'🎯 하려는 일' → 물건 사기·배송 확인·환불… 고르면 그 일에 필요한 곳만 하나씩 짚음 (다시 찍지 않음)"""
         m = tk.Menu(self.root, tearoff=0, font=self._sup_font(10))
+        pc_first = (st.get("app") or "") not in PC_BROWSERS and bool(st.get("app"))
+        pcm = tk.Menu(m, tearoff=0, font=self._sup_font(10))
+        for cat in PC_TASK_CATS:
+            cm = tk.Menu(pcm, tearoff=0, font=self._sup_font(10))
+            for k, (lab, c, _st) in PC_TASKS.items():
+                if c == cat:
+                    cm.add_command(label=lab, command=lambda kk=k: self.pc_guide(kk))
+            pcm.add_cascade(label=cat, menu=cm)
+        if pc_first:
+            m.add_cascade(label="🖥 PC 사용 (파일·카톡·인쇄·인터넷…)", menu=pcm)
+            m.add_separator()
         for gk, (glabel, _p, _s, _h) in SUP_GOALS.items():
             on_ = st.get("goal_key") == gk
             m.add_command(label=("✔ " if on_ else "    ") + glabel,
@@ -8794,6 +8838,9 @@ class SupportMixin:
         if st.get("goal_key"):
             m.add_separator()
             m.add_command(label="    목적 지우기 (화면 안내로)", command=lambda: self._sup_set_goal(st, st.get("goal_key")))
+        if not pc_first:
+            m.add_separator()
+            m.add_cascade(label="🖥 PC 사용 (파일·카톡·인쇄·인터넷…)", menu=pcm)
         try:
             m.tk_popup(widget.winfo_rootx(), widget.winfo_rooty() + widget.winfo_height())
         finally:
@@ -9257,9 +9304,15 @@ class SupportMixin:
             self.say_text("서포트 모드를 켰어요! 헷갈리는 화면에서 Ctrl+Shift+H 또는 '도와줘'" if on else
                           "서포트 모드를 껐어요.")
 
+    def _pc_startup_ask(self):
+        if self._sup_on() and not self.conf.get("pc_asked"):
+            self.pc_ask_level()
+
     def toggle_support(self):
         on = not self._sup_on()
         self.set_support(on)
+        if on and not self.conf.get("pc_asked"):
+            self.root.after(600, self.pc_ask_level)
         if on and not self.conf.get("support_intro_seen"):
             self.conf["support_intro_seen"] = True
             save_conf(self.conf)
@@ -9510,7 +9563,7 @@ class SupportMixin:
             pass
 
     # ---------- 접근성 정보 (마우스 아래 · 키보드가 있는 칸) ----------
-    def _uia_ask(self, cmd):
+    def _uia_ask(self, cmd, timeout=2.5):
         """'pt x y' 또는 'focus' → dict (Windows만 · 실패하면 None). 칸의 값은 읽지 않음"""
         if os.name != "nt":
             return None
@@ -9543,7 +9596,7 @@ class SupportMixin:
                 return None
             t = threading.Thread(target=rd, daemon=True)
             t.start()
-            t.join(12 if first else 2.5)
+            t.join(12 if first else timeout)
             if t.is_alive() or not box.get("l"):
                 try:
                     proc.kill()
@@ -10417,6 +10470,11 @@ class SupportMixin:
 
     def _sup_route(self, prompt):
         """물어보기 창의 '도와줘'·'○○ 어디 있어?' → 서포트 모드. 처리했으면 True"""
+        pk = self.pc_task_match(prompt)
+        if pk:
+            self._log_route("PC 도우미 (" + PC_TASKS[pk][0] + ")")
+            self.root.after(250, lambda: self.pc_guide(pk))
+            return True
         where = sup_where_word(prompt) if self._sup_on() else None
         if where:
             self._log_route("서포트 모드 (화면에서 찾기)")
@@ -10433,7 +10491,1149 @@ class SupportMixin:
         return True
 
 
-class Pet(SupportMixin):
+# ===================== PC 도우미 · 안전 지킴이 =====================
+# 브라우저 (이 창이면 쇼핑·웹 도우미, 아니면 PC 도우미)
+PC_BROWSERS = {"chrome.exe", "msedge.exe", "firefox.exe", "whale.exe", "opera.exe", "brave.exe", "iexplore.exe"}
+# 자주 보는 창 → 처음 뜰 때 한마디 (PC가 서툰 분께, 같은 창은 3번까지만)
+PC_WINDOWS = {
+    "explorer.exe": ("파일 탐색기", "파일과 폴더를 보는 곳이에요. 왼쪽에서 '다운로드'·'사진' 같은 폴더를 고를 수 있어요."),
+    "systemsettings.exe": ("설정", "PC의 화면·소리·인터넷 같은 걸 바꾸는 곳이에요. 왼쪽에서 고르면 오른쪽에 나와요."),
+    "kakaotalk.exe": ("카카오톡", "대화하는 곳이에요. 왼쪽 위 사람 모양은 친구, 말풍선 모양은 대화방이에요."),
+    "notepad.exe": ("메모장", "글을 적는 곳이에요. 다 쓰면 Ctrl+S로 저장해요."),
+    "hwp.exe": ("한글 문서", "문서를 쓰는 곳이에요. 저장은 Ctrl+S, 인쇄는 Ctrl+P예요."),
+    "winword.exe": ("워드 문서", "문서를 쓰는 곳이에요. 저장은 Ctrl+S, 인쇄는 Ctrl+P예요."),
+    "excel.exe": ("엑셀", "표를 만드는 곳이에요. 저장은 Ctrl+S예요."),
+    "powerpnt.exe": ("파워포인트", "발표 자료를 만드는 곳이에요."),
+    "taskmgr.exe": ("작업 관리자", "켜져 있는 프로그램을 보는 곳이에요. 멈춘 프로그램을 골라 '작업 끝내기'로 끌 수 있어요."),
+    "mspaint.exe": ("그림판", "그림을 그리거나 사진을 조금 고치는 곳이에요."),
+    "photos.exe": ("사진", "사진을 보는 곳이에요. 옆으로 넘기려면 화살표 키를 눌러요."),
+    "microsoft.photos.exe": ("사진", "사진을 보는 곳이에요. 옆으로 넘기려면 화살표 키를 눌러요."),
+    "snippingtool.exe": ("캡처 도구", "화면을 사진처럼 찍는 곳이에요."),
+    "chrome.exe": ("크롬 (인터넷)", "인터넷을 보는 곳이에요. 맨 위 긴 칸이 주소창이에요."),
+    "msedge.exe": ("엣지 (인터넷)", "인터넷을 보는 곳이에요. 맨 위 긴 칸이 주소창이에요."),
+    "whale.exe": ("웨일 (인터넷)", "인터넷을 보는 곳이에요. 맨 위 긴 칸이 주소창이에요."),
+}
+
+# 원격 조종 프로그램 (모르는 사람이 설치하라고 하면 사기일 가능성이 큼)
+PC_REMOTE_APPS = {
+    "anydesk.exe": "애니데스크(AnyDesk)", "teamviewer.exe": "팀뷰어(TeamViewer)", "teamviewerqs.exe": "팀뷰어 퀵서포트",
+    "tv_w32.exe": "팀뷰어(TeamViewer)", "rustdesk.exe": "러스트데스크(RustDesk)", "supremo.exe": "수프리모(Supremo)",
+    "ultraviewer_desktop.exe": "울트라뷰어(UltraViewer)", "ultraviewer_service.exe": "울트라뷰어(UltraViewer)",
+    "aa_v3.exe": "아미 어드민(Ammyy Admin)", "ammyy_admin.exe": "아미 어드민(Ammyy Admin)",
+    "screenconnect.windowsclient.exe": "스크린커넥트(ScreenConnect)", "connectwisecontrol.client.exe": "커넥트와이즈",
+    "remoteutilities.exe": "리모트 유틸리티", "rutserv.exe": "리모트 유틸리티", "rfusclient.exe": "리모트 유틸리티",
+    "logmein.exe": "로그미인(LogMeIn)", "lmiguardiansvc.exe": "로그미인(LogMeIn)", "zaservice.exe": "조호 어시스트(Zoho Assist)",
+    "splashtopstreamer.exe": "스플래시탑(Splashtop)", "remotepc.exe": "리모트PC", "dwrcc.exe": "DameWare",
+    "rcclient.exe": "원격 지원(RemoteCall)", "rsupport.exe": "알서포트 원격 지원", "remotecall.exe": "원격 지원(RemoteCall)",
+    "quickassist.exe": "Windows 빠른 지원(Quick Assist)",
+    # 뒤에서(서비스로) 도는 이름들
+    "teamviewer_service.exe": "팀뷰어 서비스(TeamViewer)", "anydeskservice.exe": "애니데스크 서비스",
+    "rustdesk_service.exe": "러스트데스크 서비스", "srservice.exe": "스플래시탑 서비스", "srserver.exe": "스플래시탑 서비스",
+    "remoting_host.exe": "크롬 원격 데스크톱", "winvnc.exe": "VNC 원격", "tvnserver.exe": "VNC 원격(TightVNC)",
+    "vncserver.exe": "VNC 원격(RealVNC)", "uvnc_service.exe": "VNC 원격(UltraVNC)", "todesk.exe": "ToDesk 원격",
+    "todesk_service.exe": "ToDesk 원격", "sunloginclient.exe": "썬로그인(向日葵) 원격", "awesun.exe": "썬로그인 원격",
+    "rcservice.exe": "AnyViewer 원격", "anyviewer.exe": "AnyViewer 원격", "dwagent.exe": "DWService 원격",
+    "meshagent.exe": "MeshCentral 원격", "remcos.exe": "원격 조종 악성 프로그램(Remcos)", "screenconnect.clientservice.exe":
+    "스크린커넥트 서비스", "basupsrvc.exe": "BeyondTrust 원격", "zohomeeting.exe": "조호 원격", "itarian_remote.exe": "원격 지원",
+}
+
+# 화면 속 위험한 말 (정규식, 수준, 알림). 화면 도우미가 읽은 글자·창 제목에서 찾음
+PC_SCAM = [
+    (r"(바이러스|악성\s*코드|해킹|virus|malware|trojan|spyware|infected|hacked).{0,40}"
+     r"(전화|연락|고객\s*센터|상담|call|contact|support|helpline|toll.?free)", "red",
+     "가짜 바이러스 경고일 가능성이 커요. 진짜 Windows·백신은 전화하라고 하지 않아요. 전화하지 말고 Alt+F4로 창을 닫으세요."),
+    (r"(your (pc|computer|windows).{0,30}(locked|blocked|infected|compromised))|"
+     r"(windows\s*(defender)?\s*(security)?\s*(alert|warning).{0,30}(call|contact))", "red",
+     "가짜 보안 경고예요. 전화하거나 프로그램을 설치하지 마세요. Alt+F4로 닫고, 안 닫히면 Ctrl+Shift+Esc로 브라우저를 끄세요."),
+    (r"(검찰|검사|금융\s*감독원|금감원|경찰청|수사관|사이버\s*수사대).{0,40}"
+     r"(계좌|이체|송금|앱\s*설치|원격|보안\s*프로그램|안전\s*계좌|현금|인출)", "red",
+     "기관 사칭일 가능성이 커요. 검찰·경찰·금감원은 앱 설치·원격 접속·이체를 요구하지 않아요. 전화를 끊고 가족에게 먼저 알리세요. (신고: 112, 금감원 1332)"),
+    (r"(국가\s*)?안전\s*계좌", "red", "'안전 계좌'는 없어요. 돈을 옮기라는 건 사기예요. (신고: 112)"),
+    (r"(해외\s*)?결제.{0,12}(승인|완료).{0,40}(본인이\s*아니|문의|신고|취소).{0,20}\d{2,4}[-\s]?\d{3,4}[-\s]?\d{4}", "red",
+     "결제 문자·화면을 흉내 낸 사기일 수 있어요. 적힌 번호로 전화하지 말고, 카드사 앱이나 카드 뒷면 번호로 직접 확인하세요."),
+    (r"(원격|remote).{0,10}(지원|제어|조종|support|desktop|access).{0,25}(설치|다운로드|실행|install|download|run)", "yellow",
+     "원격 조종 프로그램을 설치하라는 말이에요. 모르는 사람이 시키면 사기일 가능성이 커요. 가족에게 먼저 물어보세요."),
+    (r"(택배|배송).{0,20}(주소\s*(불일치|오류|확인)|보관\s*중).{0,30}(클릭|링크|확인|http)", "yellow",
+     "택배 문자를 흉내 낸 사기(스미싱)일 수 있어요. 링크 대신 택배사 공식 앱·사이트에서 확인하세요."),
+    (r"(투자|코인|주식|리딩).{0,15}(리딩방|수익\s*보장|원금\s*보장|고수익|무조건\s*수익)", "yellow",
+     "'수익 보장'은 투자 사기에서 자주 쓰는 말이에요. 돈을 보내기 전에 꼭 가족과 상의하세요."),
+    (r"(카지노|바카라|토토|먹튀|슬롯|홀덤).{0,20}(가입|첫\s*충|보너스|코드|이벤트|충전)", "yellow",
+     "불법 도박 광고일 수 있어요. 누르지 마세요."),
+    (r"(crack|keygen|크랙|키젠|정품\s*인증\s*우회|무료\s*정품|patch\s*by|activator)", "yellow",
+     "불법 프로그램(크랙)은 악성 프로그램이 섞여 있는 경우가 많아요. 받지 마세요."),
+]
+PC_SCAM_TITLE = r"(security\s*(warning|alert)|virus\s*(alert|detected)|보안\s*경고|바이러스\s*(경고|감염)|windows\s*defender\s*-)"
+
+# 공식 주소 (이 이름이 들어간 주소인데 공식이 아니면 '가짜 사이트' 경고)
+PC_OFFICIAL = {
+    "kbstar": ("KB국민은행", ["kbstar.com", "kbcard.com", "kbinsure.co.kr"]),
+    "shinhan": ("신한", ["shinhan.com", "shinhancard.com"]),
+    "woori": ("우리은행", ["wooribank.com", "wooricard.com", "woorifg.com"]),
+    "hanabank": ("하나은행", ["hanabank.com", "hanacard.co.kr"]),
+    "nonghyup": ("농협", ["nonghyup.com", "nhcard.co.kr"]),
+    "kakaobank": ("카카오뱅크", ["kakaobank.com"]),
+    "kakao": ("카카오", ["kakao.com", "kakaocorp.com", "daum.net", "kakaobank.com", "kakaopay.com", "kakaocdn.net", "kakao.co.kr"]),
+    "naver": ("네이버", ["naver.com", "naver.me", "navercorp.com", "pstatic.net", "naver.net"]),
+    "toss": ("토스", ["toss.im", "tossbank.com", "tosspayments.com"]),
+    "kbanknow": ("케이뱅크", ["kbanknow.com"]),
+    "epost": ("우체국", ["epost.go.kr", "epostbank.go.kr"]),
+    "hometax": ("홈택스", ["hometax.go.kr"]),
+    "wetax": ("위택스", ["wetax.go.kr"]),
+    "gov24": ("정부24", ["gov.kr"]),
+    "coupang": ("쿠팡", ["coupang.com", "coupangcdn.com"]),
+    "gmarket": ("G마켓", ["gmarket.co.kr"]),
+    "auction": ("옥션", ["auction.co.kr"]),
+    "11st": ("11번가", ["11st.co.kr"]),
+    "amazon": ("아마존", ["amazon.com", "amazon.co.jp", "amazon.de", "amazon.co.uk", "amazon.fr", "amazon.ca",
+                       "amazon.com.au", "amazon.it", "amazon.es", "amazonaws.com", "media-amazon.com"]),
+    "taobao": ("타오바오", ["taobao.com", "tmall.com", "alicdn.com", "alibaba.com", "alipay.com"]),
+    "alipay": ("알리페이", ["alipay.com", "alipayplus.com"]),
+    "aliexpress": ("알리익스프레스", ["aliexpress.com", "aliexpress.us"]),
+    "paypal": ("페이팔", ["paypal.com", "paypalobjects.com"]),
+    "apple": ("애플", ["apple.com", "icloud.com"]),
+    "microsoft": ("마이크로소프트", ["microsoft.com", "microsoftonline.com", "live.com", "office.com", "bing.com",
+                              "msn.com", "windows.com", "outlook.com", "xbox.com"]),
+    "google": ("구글", ["google.com", "google.co.kr", "youtube.com", "gstatic.com", "googleusercontent.com", "gmail.com"]),
+    "youtube": ("유튜브", ["youtube.com", "youtu.be", "google.com"]),
+    "ebay": ("이베이", ["ebay.com", "ebay.co.uk", "ebay.de"]),
+}
+PC_RISKY_EXT = {".exe", ".msi", ".apk", ".bat", ".cmd", ".scr", ".vbs", ".js", ".jse", ".hta", ".lnk", ".ps1", ".pif",
+                ".com", ".jar", ".wsf", ".iso", ".img"}
+PC_SCRIPT_EXT = {".bat", ".cmd", ".scr", ".vbs", ".js", ".jse", ".hta", ".ps1", ".pif", ".wsf", ".com"}
+
+
+def pc_registered(host):
+    """'login.secure.naver.com' → 'naver.com', 'shop.co.kr' 같은 2단 끝도 처리"""
+    parts = [p for p in (host or "").lower().strip(".").split(".") if p]
+    if len(parts) >= 3 and parts[-2] in ("co", "or", "go", "ac", "ne", "re", "com", "net", "org") and len(parts[-1]) == 2:
+        return ".".join(parts[-3:])
+    return ".".join(parts[-2:])
+
+
+def pc_check_url(url):
+    """주소 → (수준 'red'|'yellow'|None, 알림). 공식 이름을 흉내 낸 주소를 찾음"""
+    u = (url or "").strip()
+    if not u:
+        return None, ""
+    m = re.match(r"^(?:[a-z][a-z0-9+.-]*://)?([^/:?#\s]+)", u, re.I)
+    if not m:
+        return None, ""
+    host_raw = m.group(1)
+    host = host_raw.lower()
+    if host in ("localhost",) or host.endswith(".local"):
+        return None, ""
+    if re.fullmatch(r"\d{1,3}(\.\d{1,3}){3}", host):
+        return "yellow", f"주소가 숫자({host})로만 돼 있어요. 은행·쇼핑몰 로그인이라면 가짜일 수 있어요."
+    if "xn--" in host:
+        return "yellow", "주소에 특이한 글자가 섞여 있어요(비슷해 보이는 가짜 주소일 수 있어요). 로그인하기 전에 주소를 꼭 확인하세요."
+    reg = pc_registered(host)
+    norm = host_raw.replace("I", "l").lower().replace("0", "o").replace("1", "l").replace("rn", "m").replace("vv", "w")
+    for token, (name, offs) in PC_OFFICIAL.items():
+        hit = token in host or token in norm
+        if not hit:
+            continue
+        if reg in offs or any(host == o or host.endswith("." + o) for o in offs):
+            return None, ""
+        if token in ("gov24",) and host.endswith(".go.kr"):
+            return None, ""
+        return "red", (f"'{name}' 이름이 들어 있지만 공식 주소가 아니에요 (진짜: {offs[0]}). "
+                       f"로그인·결제·개인정보 입력을 멈추고 주소를 다시 확인하세요.")
+    return None, ""
+
+
+def pc_scam_scan(text):
+    """글 → [(수준, 알림)] (같은 알림은 한 번)"""
+    out, seen = [], set()
+    t = str(text or "")
+    for pat, lvl, msg in PC_SCAM:
+        if msg not in seen and re.search(pat, t, re.I | re.S):
+            seen.add(msg)
+            out.append((lvl, msg))
+    return out
+
+
+# PC 도우미가 알려 주는 일. 단계: t 제목, x 설명, find 화면에서 찾을 버튼 이름(Windows 접근성 이름, 여러 개면 아무거나),
+# run [열어 주기]로 열 것(프로그램·설정 화면만 · 삭제·설치는 안 함), keys 누를 키
+PC_TASKS = {
+    "dl_find": ("📁 받은 파일 찾기", "파일", [
+        {"t": "파일 탐색기 열기", "x": "노란 폴더 모양을 누르거나, 키보드에서 Windows 키 + E를 함께 눌러요.",
+         "find": ["파일 탐색기", "File Explorer"], "run": "shell:Downloads", "keys": "Windows + E"},
+        {"t": "'다운로드' 누르기", "x": "왼쪽 목록에서 '다운로드'를 눌러요. 인터넷에서 받은 파일은 대부분 여기 있어요.",
+         "find": ["다운로드", "Downloads"]},
+        {"t": "최근 것부터 보기", "x": "'수정한 날짜'를 누르면 최근에 받은 파일이 맨 위로 와요.", "find": ["수정한 날짜", "Date modified"]}]),
+    "usb_copy": ("💾 USB로 옮기기", "파일", [
+        {"t": "USB 꽂기", "x": "USB를 PC에 꽂아요. 잠시 뒤 USB 창이 뜰 수 있어요."},
+        {"t": "파일 탐색기 열기", "x": "옮길 파일이 있는 폴더를 열어요.", "find": ["파일 탐색기", "File Explorer"], "run": "explorer",
+         "keys": "Windows + E"},
+        {"t": "파일 복사", "x": "옮길 파일 위에서 마우스 오른쪽 버튼 → '복사'를 눌러요. (Ctrl + C도 같아요)", "find": ["복사", "Copy"],
+         "keys": "Ctrl + C"},
+        {"t": "USB 열기", "x": "왼쪽 목록에서 USB(이동식 디스크)를 눌러요.", "find": ["USB 드라이브", "이동식 디스크", "USB Drive", "Removable Disk"]},
+        {"t": "붙여넣기", "x": "빈 곳에서 마우스 오른쪽 버튼 → '붙여넣기'를 눌러요. (Ctrl + V도 같아요)", "find": ["붙여넣기", "Paste"],
+         "keys": "Ctrl + V"},
+        {"t": "USB 안전하게 빼기", "x": "다 옮겨지면 작업 표시줄 오른쪽 ^ 안의 USB 모양 → '꺼내기'를 누른 뒤 빼요."}]),
+    "new_folder": ("🗂 새 폴더 만들기", "파일", [
+        {"t": "폴더를 만들 곳 열기", "x": "파일 탐색기에서 폴더를 만들 곳을 열어요.", "find": ["파일 탐색기", "File Explorer"], "run": "explorer"},
+        {"t": "'새로 만들기' 누르기", "x": "위쪽 '새로 만들기'를 누르거나, 빈 곳에서 오른쪽 버튼 → 새로 만들기.", "find": ["새로 만들기", "New"]},
+        {"t": "'폴더' 고르기", "x": "'폴더'를 누르고 이름을 적은 뒤 Enter를 눌러요.", "find": ["폴더", "Folder"], "keys": "Ctrl + Shift + N"}]),
+    "restore": ("♻ 지운 파일 되살리기", "파일", [
+        {"t": "휴지통 열기", "x": "바탕 화면의 '휴지통'을 두 번 눌러요.", "find": ["휴지통", "Recycle Bin"], "run": "shell:RecycleBinFolder"},
+        {"t": "되살릴 파일 고르기", "x": "되살릴 파일을 한 번 눌러 골라요."},
+        {"t": "'복원' 누르기", "x": "오른쪽 버튼 → '복원'을 누르면 원래 있던 곳으로 돌아가요.", "find": ["복원", "Restore", "선택한 항목 복원"]}]),
+    "text_big": ("🔠 글씨 크게", "보기", [
+        {"t": "글씨 크기 설정 열기", "x": "[열어 주기]를 누르면 바로 열려요.", "run": "ms-settings:easeofaccess-display"},
+        {"t": "'텍스트 크기' 막대 옮기기", "x": "막대를 오른쪽으로 끌면 글씨가 커져요.", "find": ["텍스트 크기", "Text size"]},
+        {"t": "'적용' 누르기", "x": "'적용'을 누르면 바뀌어요.", "find": ["적용", "Apply"]}]),
+    "volume": ("🔉 소리 크기", "보기", [
+        {"t": "스피커 모양 누르기", "x": "화면 오른쪽 아래 스피커 모양을 눌러요.", "find": ["볼륨", "Volume", "스피커", "Speakers"]},
+        {"t": "막대 옮기기", "x": "막대를 오른쪽으로 끌면 소리가 커져요. 스피커에 X 표시가 있으면 한 번 눌러 소리를 켜요."},
+        {"t": "그래도 안 들리면", "x": "스피커·이어폰 연결과 전원을 확인해요. [열어 주기]로 소리 설정을 볼 수 있어요.", "run": "ms-settings:sound"}]),
+    "pointer_big": ("🖱 마우스 화살표 크게", "보기", [
+        {"t": "마우스 설정 열기", "x": "[열어 주기]를 눌러요.", "run": "ms-settings:easeofaccess-mousepointer"},
+        {"t": "'크기' 막대 옮기기", "x": "막대를 오른쪽으로 끌면 화살표가 커져요. 색도 바꿀 수 있어요.", "find": ["크기", "Size"]}]),
+    "browser_open": ("🌐 인터넷 열기", "인터넷", [
+        {"t": "인터넷 아이콘 누르기", "x": "작업 표시줄의 엣지(파란 물결)나 크롬(동그란 4색)을 눌러요.",
+         "find": ["Microsoft Edge", "Google Chrome", "Chrome", "Edge"]},
+        {"t": "주소창에 적기", "x": "맨 위 긴 칸을 누르고, 가고 싶은 곳(예: 네이버)을 적고 Enter를 눌러요.",
+         "find": ["주소창 및 검색창", "주소 및 검색 창", "Address and search bar"]}]),
+    "web_zoom": ("🔍 인터넷 글씨 크게", "인터넷", [
+        {"t": "크게 하기", "x": "Ctrl 키를 누른 채로 마우스 휠을 위로 굴려요. (또는 Ctrl과 + 키)", "keys": "Ctrl + 휠 위로"},
+        {"t": "원래대로", "x": "Ctrl과 0(숫자 영) 키를 함께 누르면 원래 크기로 돌아와요.", "keys": "Ctrl + 0"}]),
+    "bookmark": ("⭐ 즐겨찾기 넣기", "인터넷", [
+        {"t": "별 모양 누르기", "x": "주소창 오른쪽 끝의 별 모양을 눌러요.",
+         "find": ["이 탭을 북마크에 추가", "이 페이지를 즐겨찾기에 추가", "즐겨찾기에 이 페이지 추가", "Bookmark this tab",
+                  "Add this page to favorites"], "keys": "Ctrl + D"},
+        {"t": "'완료' 누르기", "x": "'완료'를 누르면 저장돼요. 다음엔 별 목록에서 바로 열 수 있어요.", "find": ["완료", "Done"]}]),
+    "yt_full": ("📺 유튜브 크게 보기", "인터넷", [
+        {"t": "전체 화면 버튼", "x": "영상 오른쪽 아래 네모 모양(전체 화면)을 눌러요. 키보드 F 키도 돼요.",
+         "find": ["전체 화면(f)", "전체 화면", "Full screen (f)", "Full screen"], "keys": "F"},
+        {"t": "원래대로", "x": "Esc 키를 누르면 작게 돌아와요.", "keys": "Esc"}]),
+    "kakao_login": ("💬 카카오톡 로그인", "카톡", [
+        {"t": "카카오톡 열기", "x": "바탕 화면이나 작업 표시줄의 노란 말풍선 아이콘을 눌러요.", "find": ["카카오톡", "KakaoTalk"]},
+        {"t": "계정 적기", "x": "카카오계정(이메일 또는 전화번호)을 적어요. 비밀번호는 직접 적어요.",
+         "find": ["카카오계정 (이메일 또는 전화번호)", "카카오계정", "이메일 또는 전화번호"]},
+        {"t": "휴대폰으로 확인", "x": "처음 쓰는 PC면 휴대폰 카카오톡에 온 인증 알림에서 '확인'을 눌러요."}]),
+    "kakao_photo": ("🖼 카톡으로 사진 보내기", "카톡", [
+        {"t": "대화방 열기", "x": "보낼 사람과의 대화방을 두 번 눌러 열어요."},
+        {"t": "파일 보내기 누르기", "x": "글 쓰는 칸 아래 클립(📎) 또는 사진 모양을 눌러요.", "find": ["파일 전송", "사진 전송", "파일 보내기", "사진"]},
+        {"t": "사진 고르고 '열기'", "x": "보낼 사진을 골라 '열기'를 누르면 보내져요.", "find": ["열기(O)", "열기", "Open"]}]),
+    "kakao_file": ("📎 카톡으로 파일 보내기", "카톡", [
+        {"t": "대화방 열기", "x": "보낼 사람과의 대화방을 열어요."},
+        {"t": "파일 끌어다 놓기", "x": "파일 탐색기에서 파일을 마우스로 잡아 대화방 안에 끌어다 놓아도 돼요. 또는 클립(📎) 버튼.",
+         "find": ["파일 전송", "파일 보내기"]},
+        {"t": "'전송' 확인", "x": "보낼지 물어보면 '전송'을 눌러요.", "find": ["전송", "보내기"]}]),
+    "kakao_find": ("🔎 카톡 대화방 찾기", "카톡", [
+        {"t": "대화방 목록", "x": "왼쪽 말풍선 모양을 눌러 대화방 목록을 열어요.", "find": ["채팅", "대화", "Chats"]},
+        {"t": "검색", "x": "위쪽 돋보기를 누르고 이름을 적어요.", "find": ["검색", "Search", "채팅방 이름, 참여자 검색"]}]),
+    "print": ("🖨 인쇄하기", "인쇄", [
+        {"t": "인쇄 창 열기", "x": "인쇄할 문서·사진을 연 상태에서 Ctrl과 P를 함께 눌러요.", "keys": "Ctrl + P"},
+        {"t": "프린터 고르기", "x": "쓰는 프린터가 맞는지 확인해요.", "find": ["프린터", "대상", "Printer", "Destination"]},
+        {"t": "매수 정하기", "x": "몇 장 뽑을지 정해요.", "find": ["매수", "복사본", "Copies"]},
+        {"t": "'인쇄' 누르기", "x": "'인쇄'를 누르면 나와요.", "find": ["인쇄", "Print"]}]),
+    "print_fix": ("🛠 프린터가 안 될 때", "인쇄", [
+        {"t": "기본 확인", "x": "프린터 전원, 종이, 잉크, 케이블(또는 와이파이)을 확인해요."},
+        {"t": "프린터 설정 열기", "x": "[열어 주기]로 프린터 목록을 열어요.", "run": "ms-settings:printers"},
+        {"t": "문제 해결", "x": "쓰는 프린터를 누르고 '문제 해결사 실행'을 눌러요. 그래도 안 되면 프린터를 껐다 켜요.",
+         "find": ["문제 해결사 실행", "Run the troubleshooter"]}]),
+    "wifi": ("📶 와이파이 연결", "연결", [
+        {"t": "인터넷 모양 누르기", "x": "화면 오른쪽 아래 부채꼴(와이파이) 모양을 눌러요.", "find": ["네트워크", "Network", "Wi-Fi", "와이파이"],
+         "run": "ms-settings:network-wifi"},
+        {"t": "와이파이 이름 고르기", "x": "목록에서 집·가게 와이파이 이름을 누르고 '연결'을 눌러요.", "find": ["연결", "Connect"]},
+        {"t": "비밀번호 적기", "x": "와이파이 비밀번호를 직접 적어요(공유기 뒷면에 적혀 있는 경우가 많아요)."}]),
+    "bluetooth": ("🎧 블루투스 이어폰 연결", "연결", [
+        {"t": "이어폰을 연결 대기로", "x": "이어폰 설명서대로 연결 대기 상태로 만들어요(보통 케이스 버튼을 길게)."},
+        {"t": "블루투스 설정 열기", "x": "[열어 주기]를 눌러요.", "run": "ms-settings:bluetooth"},
+        {"t": "'디바이스 추가'", "x": "'디바이스 추가' → 'Bluetooth' → 이어폰 이름을 눌러요.",
+         "find": ["디바이스 추가", "장치 추가", "Add device", "Bluetooth 또는 기타 디바이스 추가"]}]),
+    "weird_popup": ("🚨 이상한 창이 떴을 때", "안전", [
+        {"t": "누르지 말기", "x": "'감염', '전화하세요', '당첨' 같은 창의 버튼·번호는 누르지도, 전화하지도 마세요."},
+        {"t": "창 닫기", "x": "Alt 키와 F4 키를 함께 눌러 창을 닫아요.", "keys": "Alt + F4"},
+        {"t": "안 닫히면", "x": "Ctrl + Shift + Esc로 작업 관리자를 열어 브라우저를 골라 '작업 끝내기'를 눌러요.", "run": "taskmgr",
+         "keys": "Ctrl + Shift + Esc"},
+        {"t": "가족에게 알리기", "x": "무엇을 눌렀는지 가족에게 알려 주세요. 돈이나 개인정보를 적었으면 112에 신고해요."}]),
+    "remote_ask": ("☎ 원격 프로그램 설치하라고 할 때", "안전", [
+        {"t": "멈추기", "x": "모르는 사람(검찰·은행·택배·컴퓨터 회사라고 해도)이 설치하라고 하면 사기일 가능성이 커요. 설치하지 마세요."},
+        {"t": "전화 끊기", "x": "전화를 끊고, 그 기관의 공식 번호로 직접 확인해요."},
+        {"t": "이미 설치했다면", "x": "인터넷을 끊고(와이파이 끄기), 가족에게 알리고, 112나 금감원 1332에 신고해요.",
+         "run": "ms-settings:network-wifi"}]),
+    "protect_on": ("🛡 PC 보호 기능 켜기", "안전", [
+        {"t": "Windows 보안 열기", "x": "[열어 주기]를 눌러요.", "run": "windowsdefender:"},
+        {"t": "'바이러스 및 위협 방지'", "x": "'바이러스 및 위협 방지'를 눌러요.", "find": ["바이러스 및 위협 방지", "Virus & threat protection"]},
+        {"t": "실시간 보호 켜기", "x": "'설정 관리'에서 '실시간 보호'가 켬인지 확인해요.", "find": ["설정 관리", "Manage settings"]}]),
+    "lost_window": ("🪟 창이 사라졌을 때", "기본", [
+        {"t": "작업 표시줄 보기", "x": "화면 맨 아래 줄(작업 표시줄)에서 그 프로그램 아이콘을 눌러요."},
+        {"t": "창 바꾸기", "x": "Alt 키를 누른 채 Tab 키를 누르면 열린 창들이 보여요.", "keys": "Alt + Tab"},
+        {"t": "바탕 화면 보기", "x": "Windows 키 + D를 누르면 바탕 화면이 보이고, 한 번 더 누르면 돌아와요.", "keys": "Windows + D"}]),
+    "update": ("🔄 업데이트 창이 떴을 때", "기본", [
+        {"t": "무엇인지", "x": "Windows를 고치고 안전하게 하는 업데이트예요. 진짜 업데이트는 '설정' 안에서만 해요."},
+        {"t": "지금 바쁘면", "x": "'나중에 다시 시작'을 골라도 돼요. 하던 걸 저장한 뒤 다시 시작해요.",
+         "find": ["다시 시작 예약", "나중에", "Schedule the restart"]},
+        {"t": "직접 확인", "x": "[열어 주기]로 Windows 업데이트 화면을 열 수 있어요.", "run": "ms-settings:windowsupdate"}]),
+    "capture": ("📸 화면 사진 찍기", "기본", [
+        {"t": "캡처 시작", "x": "Windows 키 + Shift + S를 함께 눌러요. 화면이 살짝 어두워져요.", "keys": "Windows + Shift + S"},
+        {"t": "영역 고르기", "x": "찍을 부분을 마우스로 끌어 네모를 그려요."},
+        {"t": "붙여넣기", "x": "카톡·메일에서 Ctrl + V를 누르면 찍은 화면이 들어가요.", "keys": "Ctrl + V"}]),
+}
+PC_TASK_CATS = ["파일", "보기", "인터넷", "카톡", "인쇄", "연결", "안전", "기본"]
+
+
+class PcHelperMixin:
+    """PC 사용 도우미(가리키기·따라 하기) + 안전 지킴이(원격 프로그램·가짜 경고·사칭·가짜 주소·받은 파일·보호 기능).
+    원칙: 클릭·입력·설치·삭제는 사람이 함. 스누피는 알려 주고 가리키기만. 화면 내용은 밖으로 보내지 않음."""
+
+    # ---------- 지금 창 정보 ----------
+    @staticmethod
+    def _pc_exe(hwnd):
+        """창 → 실행 파일 이름(소문자). 못 구하면 ''"""
+        if not hwnd or os.name != "nt":
+            return ""
+        try:
+            import ctypes
+            from ctypes import wintypes
+            pid = wintypes.DWORD()
+            _user32().GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+            k = ctypes.windll.kernel32
+            h = k.OpenProcess(0x1000, False, pid.value)
+            if not h:
+                return ""
+            try:
+                buf = ctypes.create_unicode_buffer(520)
+                n = wintypes.DWORD(520)
+                if k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+                    return os.path.basename(buf.value).lower()
+            finally:
+                k.CloseHandle(h)
+        except Exception:
+            pass
+        return ""
+
+    def _pc_fullscreen(self, hwnd):
+        try:
+            r, m = window_rect(hwnd), sup_monitor_rect(hwnd)
+            return bool(r and m and r[0] <= m[0] and r[1] <= m[1] and r[2] >= m[2] and r[3] >= m[3])
+        except Exception:
+            return False
+
+    def _pc_novice(self):
+        return bool(self.conf.get("pc_helper"))
+
+    # ---------- 주기적으로 (스누피 움직임 고리에서 약 0.3초마다 불림 · 가벼운 것만) ----------
+    def _pc_tick(self):
+        if os.name != "nt" and not getattr(self, "_pc_test", False):
+            return
+        now = time.time()
+        st = self.__dict__.setdefault("_pc_state", {})
+        for k_, v_ in (("fg", None), ("remote", 0), ("dl", 0), ("def", now - 6 * 3600 + 60), ("url", 0), ("busy", set())):
+            st.setdefault(k_, v_)
+        try:
+            h = _user32().GetForegroundWindow() if os.name == "nt" else getattr(self, "_pc_fake_fg", None)
+        except Exception:
+            h = None
+        if h and h != st["fg"]:
+            st["fg"] = h
+            self._pc_on_fg(h)
+        safe = self.conf.get("pc_safety", True)
+        if safe and now - st["remote"] > 20:
+            st["remote"] = now
+            self._pc_bg("remote", self._pc_scan_remote)
+        if safe and now - st["dl"] > 10:
+            st["dl"] = now
+            self._pc_bg("dl", self._pc_scan_downloads)
+        if safe and now - st.setdefault("auto", now - 45) > 60:
+            st["auto"] = now
+            self._pc_bg("auto", self._pc_scan_autoruns)
+        if safe and now - st["def"] > 6 * 3600:
+            st["def"] = now
+            self._pc_bg("def", self._pc_check_defender)
+        if safe and now - st["url"] > 2 and getattr(self, "_pc_fg_exe", "") in PC_BROWSERS:
+            st["url"] = now
+            hh = st["fg"]
+            tt = self._sup_title(hh) if os.name == "nt" else getattr(self, "_pc_fake_title", "")
+            if tt != st.get("url_title") or now - st.get("url_at", 0) > 30:   # 페이지가 바뀔 때만 주소를 물어봄 (가볍게)
+                st["url_title"], st["url_at"] = tt, now
+                self._pc_bg("url", lambda: self._pc_check_browser_url(hh))
+        if self._pc_novice() and self.conf.get("pc_help_button", True):
+            self._pc_help_button_show()
+        elif getattr(self, "_pc_hbtn", None) is not None:
+            self._pc_help_button_hide()
+
+    def _pc_bg(self, name, fn):
+        busy = self._pc_state["busy"]
+        if name in busy:
+            return
+        busy.add(name)
+
+        def run():
+            try:
+                fn()
+            except Exception as e:
+                self._log_error(e)
+            finally:
+                busy.discard(name)
+        threading.Thread(target=run, daemon=True).start()
+
+    def _pc_on_fg(self, h):
+        """창이 바뀜: 가짜 경고 창 제목 확인 · (서툰 분께) 처음 보는 창 한마디"""
+        exe = self._pc_exe(h) if os.name == "nt" else getattr(self, "_pc_fake_exe", "")
+        try:
+            import ctypes
+            pid = ctypes.c_ulong()
+            if os.name == "nt":
+                _user32().GetWindowThreadProcessId(h, ctypes.byref(pid))
+                if pid.value == os.getpid():
+                    return                                   # 스누피 자기 창
+        except Exception:
+            pass
+        self._pc_fg_exe = exe
+        title = self._sup_title(h) if os.name == "nt" else getattr(self, "_pc_fake_title", "")
+        if self.conf.get("pc_safety", True) and exe in PC_BROWSERS and re.search(PC_SCAM_TITLE, title or "", re.I):
+            self._pc_alert("red", "가짜 보안 경고 같아요", PC_SCAM[1][2], key="title:" + title[:40],
+                           guide="weird_popup")
+            return
+        if not self._pc_novice() or self.conf.get("pc_level", "new") == "familiar":
+            return
+        info = PC_WINDOWS.get(exe)
+        if not info or self._pc_fullscreen(h):
+            return
+        seen = dict(self.conf.get("pc_seen") or {})
+        if seen.get(exe, 0) >= 3:                            # 같은 창은 3번까지만 먼저 말함 (점점 조용히)
+            return
+        seen[exe] = seen.get(exe, 0) + 1
+        self.conf["pc_seen"] = seen
+        save_conf(self.conf)
+        self.say_text(f"이건 {info[0]}이에요. {info[1]}")
+        if self.conf.get("support_tts"):
+            self._sup_speak([f"이건 {info[0]}이에요.", info[1]])
+
+    # ---------- 안전 지킴이 ----------
+    def _pc_alert(self, level, title, msg, key=None, buttons=(), guide=None, scan=False):
+        """빨강(위험)·노랑(확인) 알림 카드. 같은 알림은 30분에 한 번"""
+        key = key or msg[:60]
+        shown = self.__dict__.setdefault("_pc_alerted", {})
+        if time.time() - shown.get(key, 0) < 1800:
+            return
+        shown[key] = time.time()
+
+        def ui():
+            F = self._sup_font
+            red = level == "red"
+            win = CardWin(self.root, self)
+            win.title("안전 지킴이")
+            win.pos_key = "pc_alert"
+            fr = tk.Frame(win, bg="#ffffff", padx=8, pady=6)
+            fr.pack(fill="both", expand=True)
+            box = tk.Frame(fr, bg="#fce8e6" if red else "#fef7e0", padx=10, pady=8)
+            box.pack(fill="x")
+            tk.Label(box, text=("⛔ " if red else "⚠ ") + title, font=F(13 if red else 12, "bold"),
+                     fg="#c5221f" if red else "#b06000", bg=box["bg"], anchor="w").pack(fill="x")
+            tk.Label(box, text=msg, font=F(11), fg="#202124", bg=box["bg"], anchor="w", justify="left",
+                     wraplength=440).pack(fill="x", pady=(4, 0))
+            row = tk.Frame(fr, bg="#ffffff")
+            row.pack(fill="x", pady=(8, 0))
+            for lab, cmd, primary in list(buttons):
+                tk.Button(row, text=lab, font=F(10, "bold") if primary else F(10), relief="flat", padx=10, pady=3,
+                          bg="#c5221f" if primary else "#f1f3f4", fg="white" if primary else "#202124", cursor="hand2",
+                          command=lambda c=cmd: (win._close(), c())).pack(side="left", padx=(0, 6))
+            if scan:
+                tk.Button(row, text="Windows 보안으로 검사", font=F(10), relief="flat", padx=10, pady=3, bg="#e6f4ea",
+                          fg="#137333", cursor="hand2",
+                          command=lambda: (win._close(), self._pc_open("windowsdefender://threat"))).pack(side="left", padx=(0, 6))
+            if guide:
+                tk.Button(row, text="어떻게 하나요?", font=F(10), relief="flat", padx=10, pady=3, bg="#e8f0fe",
+                          fg="#1a73e8", cursor="hand2",
+                          command=lambda: (win._close(), self.pc_guide(guide))).pack(side="left", padx=(0, 6))
+            tk.Button(row, text="닫기", font=F(10), relief="flat", padx=10, pady=3, bg="#f1f3f4",
+                      command=win._close).pack(side="right")
+            saved = self.card_pos_get("pc_alert", 480, 200)
+            win.update_idletasks()
+            if saved:
+                win.geometry(f"+{saved[0]}+{saved[1]}")
+            else:
+                win.geometry(f"+{int(max(self.L + 8, (self.L + self.R - win.winfo_reqwidth()) / 2))}+{int(self.T + 60)}")
+            self.say_text(("조심하세요! " if red else "확인해 보세요. ") + title)
+            if red or self.conf.get("support_tts"):
+                self._sup_speak([("조심하세요. " if red else "") + title + ".", sup_speakable(msg)])
+            self._pc_last_alert = (level, title, msg)
+        self.q.put(ui)
+
+    def _pc_tasklist(self):
+        """[(이름 소문자, pid)]"""
+        try:
+            out = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, timeout=15,
+                                 creationflags=0x08000000).stdout
+            text = out.decode("mbcs", "replace") if os.name == "nt" else out.decode("utf-8", "replace")
+        except Exception:
+            return []
+        res = []
+        for line in text.splitlines():
+            m = re.match(r'^"([^"]+)","(\d+)"', line.strip())
+            if m:
+                res.append((m.group(1).lower(), int(m.group(2))))
+        return res
+
+    def _pc_scan_remote(self, procs=None):
+        procs = self._pc_tasklist() if procs is None else procs
+        known = self.__dict__.setdefault("_pc_remote_seen", set())
+        allowed = set(self.conf.get("pc_remote_ok") or [])
+        running = set()
+        for name, pid in procs:
+            if name not in PC_REMOTE_APPS:
+                continue
+            running.add(name)
+            if pid in known or name in allowed:
+                continue
+            known.add(pid)
+            label = PC_REMOTE_APPS[name]
+            quick = name == "quickassist.exe"
+            self._pc_alert(
+                "yellow" if quick else "red", f"원격 조종 프로그램이 켜졌어요: {label}",
+                ("다른 사람이 이 PC를 보고 조종할 수 있는 프로그램이에요. 직접 설치했거나 가족·회사가 도와주는 중이면 괜찮아요. "
+                 "모르는 사람(검찰·은행·택배·컴퓨터 회사라고 해도)이 설치하라고 했다면 사기일 가능성이 커요. 지금 끄고 가족에게 알리세요."),
+                key=f"remote:{pid}",
+                buttons=[("지금 끄기", lambda p=pid, n=label: self._pc_kill(p, n), True),
+                         ("제가 아는 사람이에요", lambda n=name: self._pc_remote_ok(n), False)],
+                guide="remote_ask", scan=not quick)
+        self._pc_remote_running = running
+
+    def _pc_kill(self, pid, label):
+        """사람이 [지금 끄기]를 눌렀을 때만 (스누피가 몰래 끄지 않음). 권한이 모자라면 제거·검사 안내로"""
+        ok, err = False, ""
+        try:
+            r = subprocess.run(["taskkill", "/PID", str(int(pid)), "/T", "/F"], capture_output=True, timeout=10,
+                               creationflags=0x08000000)
+            ok = getattr(r, "returncode", 0) == 0
+            raw = (getattr(r, "stderr", b"") or b"") + (getattr(r, "stdout", b"") or b"")
+            err = raw.decode("mbcs", "replace") if os.name == "nt" else raw.decode("utf-8", "replace")
+        except Exception as e:
+            err = str(e)
+        if ok:
+            self.say_text(f"{label}을(를) 껐어요. 가족에게 꼭 알려 주세요.")
+            return
+        denied = bool(re.search(r"거부|denied|access|권한", err, re.I))
+        self._pc_alert(
+            "red", f"{label}을(를) 끄지 못했어요",
+            ("이 프로그램은 PC 깊은 곳(관리자 권한)에서 돌고 있어서 스누피가 끌 수 없어요. " if denied else "") +
+            "① 인터넷을 먼저 끊고(와이파이 끄기) ② '앱 제거' 화면에서 이 프로그램을 지우고 ③ Windows 보안으로 검사해요. "
+            "어렵다면 가족에게 이 화면을 보여 주세요.",
+            key=f"killfail:{pid}", scan=True,
+            buttons=[("와이파이 끄러 가기", lambda: self._pc_open("ms-settings:network-wifi"), True),
+                     ("앱 제거 화면 열기", lambda: self._pc_open("ms-settings:appsfeatures"), False)])
+
+    def _pc_remote_ok(self, name):
+        ok = list(self.conf.get("pc_remote_ok") or [])
+        if name not in ok:
+            ok.append(name)
+        self.conf["pc_remote_ok"] = ok
+        save_conf(self.conf)
+        self.say_text("알겠어요. 이 프로그램은 다음부터 알리지 않을게요. (서포트 모드 메뉴에서 되돌릴 수 있어요)")
+
+    def _pc_dl_dir(self):
+        return os.path.join(os.path.expanduser("~"), "Downloads")
+
+    def _pc_scan_downloads(self):
+        d = self._pc_dl_dir()
+        try:
+            names = os.listdir(d)
+        except Exception:
+            return
+        seen = self.__dict__.get("_pc_dl_seen")
+        if seen is None:                                     # 처음엔 지금 있는 파일은 건너뜀
+            self._pc_dl_seen = set(names)
+            self._pc_dl_wait = {}
+            return
+        wait = self._pc_dl_wait
+        for n in names:
+            if n in seen:
+                continue
+            ext = os.path.splitext(n)[1].lower()
+            if ext in (".crdownload", ".part", ".tmp", ".download") or ext not in PC_RISKY_EXT:
+                if ext not in (".crdownload", ".part", ".tmp", ".download"):
+                    seen.add(n)
+                continue
+            p = os.path.join(d, n)
+            try:
+                size = os.path.getsize(p)
+            except Exception:
+                continue
+            if wait.get(n) != size:                          # 다 받을 때까지 (크기가 안 변할 때) 기다림
+                wait[n] = size
+                continue
+            seen.add(n)
+            wait.pop(n, None)
+            self._pc_check_file(p)
+
+    def _pc_check_file(self, path):
+        n = os.path.basename(path)
+        ext = os.path.splitext(n)[1].lower()
+        if re.search(r"\.(jpe?g|png|gif|pdf|docx?|hwp|xlsx?|pptx?|txt|mp[34]|zip)\s*\.(exe|scr|bat|cmd|vbs|js|com|pif|lnk)$",
+                     n, re.I):
+            self._pc_alert("red", "사진·문서인 척하는 실행 파일", f"'{n}' 은(는) 이름은 사진·문서 같지만 실제로는 프로그램이에요. "
+                           "열지 마세요. 받은 곳(메일·문자·카톡)이 모르는 사람이면 사기일 가능성이 커요.", scan=True, key="dl:" + n,
+                           buttons=[("받은 폴더 열기", lambda: self._pc_open("shell:Downloads"), False)])
+            return
+        if ext in PC_SCRIPT_EXT:
+            self._pc_alert("red", "위험할 수 있는 파일을 받았어요", f"'{n}' 은(는) 컴퓨터에 명령을 내리는 파일이에요. 보통 사람은 "
+                           "쓸 일이 거의 없어요. 누가 열라고 했다면 열지 마세요.", scan=True, key="dl:" + n)
+            return
+        if ext == ".apk":
+            self._pc_alert("yellow", "휴대폰 앱 설치 파일을 받았어요", f"'{n}' 은(는) 휴대폰 앱 설치 파일이에요. 문자·전화로 받으라고 "
+                           "했다면 사기 앱일 수 있어요. 앱은 플레이스토어에서만 받으세요.", key="dl:" + n)
+            return
+        if ext in (".exe", ".msi"):
+            status, signer = self._pc_signature(path)
+            if status == "Valid":
+                self.q.put(lambda s=signer: self.say_text(f"받은 프로그램 '{n[:24]}' — 만든 곳 확인됨: {s[:30]}"))
+                return
+            if status == "HashMismatch":
+                self._pc_alert("red", "받은 프로그램이 바뀌어 있어요", f"'{n}' 의 서명이 맞지 않아요(중간에 바뀐 파일일 수 있어요). "
+                               "실행하지 마세요.", scan=True, key="dl:" + n)
+                return
+            self._pc_alert("yellow", "만든 곳이 확인되지 않는 프로그램", f"'{n}' 에는 만든 회사의 서명이 없어요. 공식 사이트에서 "
+                           "직접 받은 게 아니라면 실행하지 마세요. 누가 설치하라고 했다면 가족에게 먼저 물어보세요.",
+                           key="dl:" + n, buttons=[("받은 폴더 열기", lambda: self._pc_open("shell:Downloads"), False)])
+
+    def _pc_signature(self, path):
+        ps = ("try { $s = Get-AuthenticodeSignature -LiteralPath $f; $n = ''; "
+              "if ($s.SignerCertificate) { $n = $s.SignerCertificate.Subject }; "
+              "[Console]::Out.Write($s.Status.ToString() + '|' + $n) } catch { [Console]::Out.Write('Unknown|') }")
+        try:
+            r = subprocess.run(sup_ps_command(ps, f=path), capture_output=True, timeout=30, creationflags=0x08000000)
+            st, _, sub = r.stdout.decode("utf-8", "replace").strip().partition("|")
+            m = re.search(r"CN=\"?([^,\"]+)", sub)
+            return st.strip(), (m.group(1) if m else sub)[:60]
+        except Exception:
+            return "Unknown", ""
+
+    # ---------- 자동 실행 감시 (PC를 켤 때 저절로 도는 프로그램이 새로 생기면 알림) ----------
+    def _pc_autoruns(self):
+        """[(종류, 이름, 실행 명령)] — 시작 프로그램(레지스트리·시작 폴더) + 예약 작업(Microsoft 것 제외)"""
+        items = []
+        if os.name != "nt":
+            return items
+        try:
+            import winreg
+            keys = [(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run"),
+                    (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\Run"),
+                    (winreg.HKEY_LOCAL_MACHINE, r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run"),
+                    (winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\RunOnce"),
+                    (winreg.HKEY_LOCAL_MACHINE, r"Software\Microsoft\Windows\CurrentVersion\RunOnce")]
+            for root, path in keys:
+                try:
+                    with winreg.OpenKey(root, path) as k:
+                        i = 0
+                        while True:
+                            try:
+                                n, v, _t = winreg.EnumValue(k, i)
+                            except OSError:
+                                break
+                            items.append(("시작 프로그램", str(n), str(v)[:200]))
+                            i += 1
+                except OSError:
+                    pass
+        except Exception:
+            pass
+        for d in (os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs\Startup"),
+                  os.path.join(os.environ.get("PROGRAMDATA", ""), r"Microsoft\Windows\Start Menu\Programs\Startup")):
+            try:
+                for n in os.listdir(d):
+                    if n.lower() != "desktop.ini":
+                        items.append(("시작 폴더", n, os.path.join(d, n)))
+            except Exception:
+                pass
+        st = self.__dict__.setdefault("_pc_state", {})
+        if time.time() - st.get("tasks_at", 0) > 300:          # 예약 작업은 5분에 한 번만 (조금 무거움)
+            st["tasks_at"] = time.time()
+            try:
+                r = subprocess.run(["schtasks", "/query", "/fo", "csv", "/nh"], capture_output=True, timeout=30,
+                                   creationflags=0x08000000)
+                tasks = []
+                for line in r.stdout.decode("mbcs", "replace").splitlines():
+                    m = re.match(r'^"([^"]+)"', line.strip())
+                    if m and not m.group(1).lower().startswith("\\microsoft\\") and m.group(1) not in tasks:
+                        tasks.append(m.group(1))
+                st["tasks"] = tasks
+            except Exception:
+                pass
+        for t in st.get("tasks", []):
+            items.append(("예약 작업", t, ""))
+        return items
+
+    def _pc_scan_autoruns(self, items=None):
+        items = self._pc_autoruns() if items is None else items
+        if not items:
+            return
+        base = self.conf.get("pc_autorun_base")
+        keys = [f"{k}|{n}" for k, n, _c in items]
+        if base is None:                                       # 처음: 지금 있는 것은 기억만 (알리지 않음)
+            self.conf["pc_autorun_base"] = keys
+            save_conf(self.conf)
+            return
+        known = set(base)
+        new = [(k, n, c) for (k, n, c), key in zip(items, keys) if key not in known]
+        if not new:
+            return
+        for kind, name, cmd in new[:3]:
+            key = f"{kind}|{name}"
+            risky = any(PC_REMOTE_APPS.get(os.path.basename(x).lower()) for x in re.findall(r"[\w.-]+\.exe", cmd, re.I))
+            risky = risky or bool(re.search(r"\\(temp|appdata\\local\\temp)\\|powershell.*-enc|wscript|mshta|\.vbs|\.js\b",
+                                            cmd, re.I))
+            self._pc_alert(
+                "red" if risky else "yellow", "PC를 켤 때 저절로 도는 프로그램이 새로 생겼어요",
+                f"{kind}: {name}" + (f"\n({cmd[:120]})" if cmd else "") +
+                ("\n원격 조종·명령 실행 프로그램일 수 있어요. 직접 설치한 게 아니라면 끄고 검사하세요." if risky else
+                 "\n직접 설치한 프로그램이면 괜찮아요. 모르는 이름이면 '시작 앱'에서 꺼 두고 가족에게 물어보세요."),
+                key="autorun:" + key, scan=True,
+                buttons=[("시작 앱 관리 열기", lambda: self._pc_open("ms-settings:startupapps"), True),
+                         ("제가 설치했어요", lambda kk=key: self._pc_autorun_ok(kk), False)])
+        # 알린 것은 기억 (같은 걸 계속 알리지 않게). '제가 설치했어요'는 그대로 두고, 무시해도 30분 뒤 다시 알리지 않음
+        self.conf["pc_autorun_base"] = list(known | {f"{k}|{n}" for k, n, _c in new})
+        save_conf(self.conf)
+
+    def _pc_autorun_ok(self, key):
+        self.say_text("알겠어요. 직접 설치한 것으로 기억할게요.")
+
+    def _pc_check_defender(self):
+        ps = ("try { $m = Get-MpComputerStatus; [Console]::Out.Write([string]$m.RealTimeProtectionEnabled + '|' + "
+              "[string]$m.AntivirusEnabled) } catch { [Console]::Out.Write('unknown') }")
+        try:
+            r = subprocess.run(sup_ps_command(ps), capture_output=True, timeout=40, creationflags=0x08000000)
+            out = r.stdout.decode("utf-8", "replace").strip()
+        except Exception:
+            return
+        self._pc_defender = out
+        if "False" in out.split("|"):
+            self._pc_alert("yellow", "PC 보호 기능이 꺼져 있어요", "Windows 보안의 실시간 보호가 꺼져 있어요. 다른 백신을 쓰는 게 아니라면 "
+                           "켜 두는 게 안전해요.", key="defender", guide="protect_on",
+                           buttons=[("Windows 보안 열기", lambda: self._pc_open("windowsdefender:"), True)])
+
+    def _pc_check_browser_url(self, hwnd):
+        d = self._uia_ask(f"url {int(hwnd or 0)}", timeout=4.0)
+        url = (d or {}).get("url") or ""
+        self._pc_last_url = url
+        lvl, msg = pc_check_url(url)
+        if lvl:
+            host = re.sub(r"^[a-z]+://", "", url, flags=re.I).split("/")[0]
+            self._pc_alert(lvl, "가짜 사이트일 수 있어요" if lvl == "red" else "주소를 확인해 보세요", msg, key="url:" + host,
+                           guide="weird_popup")
+
+    def _pc_open(self, target):
+        """[열어 주기]: 설정 화면·폴더·Windows 프로그램만 엶 (설치·삭제는 안 함)"""
+        try:
+            if target == "explorer" or target.startswith("shell:"):
+                subprocess.Popen(["explorer.exe"] + ([target] if target != "explorer" else []))
+            elif target == "taskmgr":
+                subprocess.Popen(["taskmgr.exe"])
+            elif re.match(r"^(ms-settings:|windowsdefender:)", target):
+                os.startfile(target)
+            else:
+                return
+            self.say_text("열었어요!")
+        except Exception as e:
+            self.say_text(f"열지 못했어요: {str(e)[:40]}")
+
+    # ---------- 끌 때 확인 (사기꾼이 '그 강아지 끄세요'라고 시킬 수 있어서) ----------
+    def quit_from_menu(self):
+        if self._pc_novice() or getattr(self, "_pc_remote_running", None):
+            from tkinter import messagebox
+            extra = ""
+            if getattr(self, "_pc_remote_running", None):
+                extra = "\n\n지금 원격 조종 프로그램이 켜져 있어요. 모르는 사람이 끄라고 했다면 끄지 마세요!"
+            if not messagebox.askyesno("스누피 끄기", "스누피를 끌까요?\n\n혹시 누가 끄라고 했나요? 모르는 사람이 시켰다면 "
+                                                  "끄지 말고 가족에게 먼저 알려 주세요." + extra, parent=self.root):
+                return
+        self.quit()
+
+    # ---------- 처음 한 번: PC가 익숙한가요? ----------
+    def pc_ask_level(self, force=False):
+        if self.conf.get("pc_asked") and not force:
+            return
+        F = self._sup_font
+        win = CardWin(self.root, self)
+        win.title("PC 도우미")
+        fr = tk.Frame(win, bg="#ffffff", padx=10, pady=8)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text="🖥 이 PC를 쓰시는 분은 PC가 익숙하세요?", font=F(13, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        tk.Label(fr, text="'아직 서툴러요'를 고르면 스누피가 늘 옆에서 천천히 알려 드려요. (큰 글씨 · 소리로 읽기 · 도와줘 버튼)\n"
+                          "익숙해지면 점점 조용해지고, 나중에 메뉴에서 언제든 바꿀 수 있어요.",
+                 font=F(10), fg="#3c4043", bg="#ffffff", anchor="w", justify="left", wraplength=440).pack(fill="x", pady=(4, 8))
+        row = tk.Frame(fr, bg="#ffffff")
+        row.pack(fill="x")
+
+        def pick(novice):
+            self.conf["pc_asked"] = True
+            self.conf["pc_helper"] = bool(novice)
+            if novice:
+                self.conf.update({"pc_level": "new", "support_tts": True, "support_big": True, "pc_help_button": True,
+                                  "support_on": True})
+            save_conf(self.conf)
+            win._close()
+            self.build_menu()
+            self.say_text("알겠어요! 모르는 게 있으면 '도와줘' 버튼을 눌러 주세요." if novice else
+                          "알겠어요! 필요할 때 Ctrl+Shift+H로 불러 주세요.")
+        tk.Button(row, text="네, 익숙해요", font=F(11), relief="flat", padx=12, pady=4, bg="#f1f3f4",
+                  command=lambda: pick(False)).pack(side="left")
+        tk.Button(row, text="아니요, 아직 서툴러요", font=F(11, "bold"), relief="flat", padx=12, pady=4, bg="#1a73e8",
+                  fg="white", command=lambda: pick(True)).pack(side="left", padx=8)
+        win.update_idletasks()
+        win.geometry(f"+{int(max(self.L + 8, (self.L + self.R - win.winfo_reqwidth()) / 2))}+{int(self.T + 80)}")
+
+    def pc_reset_level(self):
+        self.conf.update({"pc_level": "new", "pc_seen": {}, "pc_task_done": {}})
+        save_conf(self.conf)
+        self.say_text("처음처럼 다시 천천히 알려 드릴게요.")
+
+    # ---------- 도와줘 버튼 (서툰 분께 늘 보이게) ----------
+    def _pc_help_button_show(self):
+        b = getattr(self, "_pc_hbtn", None)
+        try:
+            if b is not None and b.winfo_exists():
+                return
+        except Exception:
+            pass
+        t = tk.Toplevel(self.root)
+        t.overrideredirect(True)
+        try:
+            t.attributes("-topmost", True)
+        except Exception:
+            pass
+        F = self._sup_font
+        btn = tk.Button(t, text="🙋 도와줘", font=F(13, "bold"), bg="#1a73e8", fg="white", relief="flat", padx=14, pady=8,
+                        cursor="hand2", activebackground="#1765cc",
+                        command=lambda: self.support_help_now(""))
+        btn.pack()
+        t.update_idletasks()
+        saved = self.card_pos_get("pc_help_button", t.winfo_reqwidth(), t.winfo_reqheight())
+        x, y = saved if saved else (int(self.R - t.winfo_reqwidth() - 12), int(self.T + (self.B - self.T) * 0.55))
+        t.geometry(f"+{x}+{y}")
+        drag = {}
+        btn.bind("<ButtonPress-3>", lambda e: drag.update(d=(e.x_root - t.winfo_x(), e.y_root - t.winfo_y())))
+        btn.bind("<B3-Motion>", lambda e: drag.get("d") and t.geometry(f"+{e.x_root - drag['d'][0]}+{e.y_root - drag['d'][1]}"))
+        btn.bind("<ButtonRelease-3>", lambda e: self.card_pos_save("pc_help_button", t.winfo_x(), t.winfo_y()))
+        self._pc_hbtn = t
+
+    def _pc_help_button_hide(self):
+        b = getattr(self, "_pc_hbtn", None)
+        self._pc_hbtn = None
+        try:
+            if b is not None:
+                b.destroy()
+        except Exception:
+            pass
+
+    # ---------- 일 안내 (가리키기 + 따라 하기) ----------
+    def pc_task_match(self, text):
+        """'USB로 사진 옮기는 법' → 'usb_copy' (모르면 None)"""
+        t = (text or "").strip()
+        if not re.search(r"법|어떻게|방법|알려|도와|하고\s*싶|안\s*돼|안\s*나|안\s*보여|모르겠", t):
+            return None
+        for key, words in PC_TASK_WORDS:
+            if all(re.search(w, t, re.I) for w in words):
+                return key
+        return None
+
+    def pc_guide(self, key):
+        task = PC_TASKS.get(key)
+        if not task:
+            return
+        self._pc_guide_close()
+        self._sup_track_fg()
+        g = {"key": key, "i": 0, "target": None, "hwnd": getattr(self, "_sup_last_fg", None)}
+        self._pc_g = g
+        F = self._sup_font
+        big = 1.25 if (self.conf.get("support_big") or self._pc_novice()) else 1.0
+        W = int(430 * big)
+        win = CardWin(self.root, self)
+        win.title("PC 도우미")
+        fr = tk.Frame(win, bg="#ffffff", padx=8, pady=4)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text=task[0], font=F(int(13 * big), "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        body = tk.Frame(fr, bg="#fef7e0", padx=10, pady=8)
+        body.pack(fill="x", pady=(6, 4))
+        l_n = tk.Label(body, text="", font=F(int(9 * big), "bold"), fg="white", bg="#d93025", padx=6)
+        l_n.pack(anchor="w")
+        l_t = tk.Label(body, text="", font=F(int(12 * big), "bold"), fg="#202124", bg="#fef7e0", anchor="w", justify="left",
+                       wraplength=W - 30)
+        l_t.pack(fill="x", pady=(4, 0))
+        l_x = tk.Label(body, text="", font=F(int(11 * big)), fg="#3c4043", bg="#fef7e0", anchor="w", justify="left",
+                       wraplength=W - 30)
+        l_x.pack(fill="x")
+        l_k = tk.Label(body, text="", font=F(int(11 * big), "bold"), fg="#1a73e8", bg="#fef7e0", anchor="w")
+        l_k.pack(fill="x", pady=(4, 0))
+        l_f = tk.Label(fr, text="", font=F(int(9 * big)), fg="#5f6368", bg="#ffffff", anchor="w", justify="left",
+                       wraplength=W)
+        l_f.pack(fill="x")
+        row1 = tk.Frame(fr, bg="#ffffff")
+        row1.pack(fill="x", pady=(4, 0))
+        row2 = tk.Frame(fr, bg="#ffffff")
+        row2.pack(fill="x", pady=(4, 0))
+
+        def btn(parent, text, cmd, primary=False, side="left"):
+            b = tk.Button(parent, text=text, command=cmd, font=F(int(10 * big), "bold") if primary else F(int(10 * big)),
+                          relief="flat", cursor="hand2", padx=10, pady=3, bg="#1a73e8" if primary else "#f1f3f4",
+                          fg="white" if primary else "#202124")
+            b.pack(side=side, padx=(0, 5))
+            return b
+        btn(row1, "◀ 이전", lambda: self._pc_step(-1))
+        b_next = btn(row1, "다음 ▶", lambda: self._pc_step(1), primary=True)
+        b_run = btn(row2, "열어 주기", lambda: None)
+        b_sound = btn(row2, "소리로 읽기", lambda: self._pc_speak_step(force=True))
+        btn(row2, "닫기", lambda: win._close(), side="right")
+        g.update(win=win, l_n=l_n, l_t=l_t, l_x=l_x, l_k=l_k, l_f=l_f, b_next=b_next, b_run=b_run, b_sound=b_sound)
+        win.bind("<Destroy>", lambda e: self._pc_guide_gone() if e.widget is win else None, add="+")
+        win.pos_key = "pc_guide"
+        self._pc_show_step()                              # 글을 먼저 채우고 크기를 잰 뒤 자리 잡기
+        win.update_idletasks()
+        ww, wh = win.winfo_reqwidth(), win.winfo_reqheight()
+        saved = self.card_pos_get("pc_guide", ww, wh)
+        win.geometry(f"+{saved[0]}+{saved[1]}" if saved else
+                     f"+{int(max(self.L + 8, self.R - ww - 20))}+{int(self.T + 40)}")
+        self._pc_follow_tick()
+
+    def _pc_guide_gone(self):
+        g = getattr(self, "_pc_g", None)
+        self._pc_g = None
+        self._pc_mark_clear()
+
+    def _pc_guide_close(self):
+        g = getattr(self, "_pc_g", None)
+        if g and g.get("win") is not None:
+            try:
+                g["win"].destroy()
+            except Exception:
+                pass
+        self._pc_g = None
+        self._pc_mark_clear()
+
+    def _pc_show_step(self):
+        g = getattr(self, "_pc_g", None)
+        if not g:
+            return
+        steps = PC_TASKS[g["key"]][2]
+        i = g["i"] = max(0, min(len(steps) - 1, g["i"]))
+        s_ = steps[i]
+        g["target"], g["clicked"] = None, None
+        self._pc_mark_clear()
+        last = i == len(steps) - 1
+        try:
+            g["l_n"].configure(text=f" {i + 1} / {len(steps)} ")
+            g["l_t"].configure(text=s_["t"])
+            g["l_x"].configure(text=s_["x"])
+            g["l_k"].configure(text=("⌨ " + s_["keys"]) if s_.get("keys") else "")
+            g["l_f"].configure(text=("화면에서 찾는 중..." if s_.get("find") else ""))
+            g["b_next"].configure(text="✔ 다 했어요" if last else "다음 ▶",
+                                  command=(lambda: self._pc_done()) if last else (lambda: self._pc_step(1)))
+            if s_.get("run"):
+                g["b_run"].configure(command=lambda r=s_["run"]: self._pc_open(r), state="normal")
+                g["b_run"].pack(side="left", padx=(0, 5), before=g["b_sound"])
+            else:
+                g["b_run"].pack_forget()
+        except Exception:
+            pass
+        self._pc_speak_step()
+        if s_.get("find"):
+            g["tries"] = 0
+            self._pc_find_target()
+
+    def _pc_speak_step(self, force=False):
+        g = getattr(self, "_pc_g", None)
+        if not g or not (force or self.conf.get("support_tts") or self._pc_novice()):
+            return
+        s_ = PC_TASKS[g["key"]][2][g["i"]]
+        say = [f"{sup_ordinal(g['i'])}, {s_['t']}.", sup_speakable(s_["x"])]
+        if s_.get("keys"):
+            say.append(sup_speakable(s_["keys"].replace("+", "와 ")) + " 키를 함께 눌러요.")
+        self._sup_speak(say)
+
+    def _pc_step(self, d):
+        g = getattr(self, "_pc_g", None)
+        if g:
+            g["i"] += d
+            self._pc_show_step()
+
+    def _pc_done(self):
+        g = getattr(self, "_pc_g", None)
+        if not g:
+            return
+        done = dict(self.conf.get("pc_task_done") or {})
+        done[g["key"]] = done.get(g["key"], 0) + 1
+        self.conf["pc_task_done"] = done
+        if self._pc_novice() and sum(1 for v in done.values() if v >= 3) >= 5 and self.conf.get("pc_level") == "new":
+            self.conf["pc_level"] = "learning"               # 여러 일을 혼자 해냄 → 조금 덜 나서기
+        save_conf(self.conf)
+        n = done[g["key"]]
+        self.say_text("잘하셨어요! 🎉" + (" 이제 이 일은 혼자서도 하실 수 있어요." if n >= 3 else ""))
+        self._pc_guide_close()
+
+    def _pc_find_target(self):
+        """지금 단계의 버튼을 화면에서 찾아 주황 네모로 (지금 창 → 작업 표시줄 순서)"""
+        g = getattr(self, "_pc_g", None)
+        if not g:
+            return
+        s_ = PC_TASKS[g["key"]][2][g["i"]]
+        step_i = g["i"]
+        self._sup_track_fg()
+        hwnds = [h for h in (getattr(self, "_sup_last_fg", None), self._pc_taskbar()) if h]
+
+        def work():
+            found = None
+            names = "|".join(s_["find"])
+            b64 = base64.b64encode(names.encode("utf-8")).decode("ascii")
+            for h in hwnds:
+                d = self._uia_ask(f"find {int(h)} {b64}", timeout=4.0)
+                if d and d.get("found") and d.get("w", 0) > 2 and d.get("h", 0) > 2:
+                    found = (d["x"], d["y"], d["w"], d["h"], d.get("n", ""))
+                    break
+
+            def ui():
+                g2 = getattr(self, "_pc_g", None)
+                if g2 is not g or g["i"] != step_i:
+                    return
+                if found:
+                    g["target"] = found[:4]
+                    self._pc_mark(found[:4])
+                    g["l_f"].configure(text=f"👉 주황 네모 '{found[4][:24]}'를 눌러요. 누르면 다음으로 넘어가요.")
+                else:
+                    g["tries"] = g.get("tries", 0) + 1
+                    if g["tries"] < 4:                       # 창이 늦게 뜰 수 있어서 몇 번 더 찾아봄
+                        self.root.after(1500, self._pc_find_target)
+                    g["l_f"].configure(text="화면에서 그 버튼을 못 찾았어요. 설명을 보고 찾아 주세요." if g["tries"] >= 4
+                                       else "화면에서 찾는 중...")
+            self.q.put(ui)
+        threading.Thread(target=work, daemon=True).start()
+
+    @staticmethod
+    def _pc_taskbar():
+        try:
+            return _user32().FindWindowW("Shell_TrayWnd", None) if os.name == "nt" else None
+        except Exception:
+            return None
+
+    def _pc_mark(self, rect):
+        self._pc_mark_clear()
+        x, y, w, h = rect
+        p_ = 6
+        t, c = self._sup_overlay(x - p_, y - p_, w + 2 * p_, h + 2 * p_)
+        try:
+            self._sup_marks.remove(t)
+        except ValueError:
+            pass
+        c.create_rectangle(3, 3, w + 2 * p_ - 3, h + 2 * p_ - 3, outline="#ff6d00", width=5)
+        self._sup_clickthrough(t)
+        self._pc_marks = [t]
+        blink = {"on": True}
+
+        def tick():
+            if not self._pc_marks or self._pc_marks[0] is not t:
+                return
+            try:
+                blink["on"] = not blink["on"]
+                t.attributes("-alpha", 1.0 if blink["on"] else 0.35)
+                t.after(450, tick)
+            except Exception:
+                pass
+        t.after(450, tick)
+
+    def _pc_mark_clear(self):
+        for t in getattr(self, "_pc_marks", []) or []:
+            try:
+                t.destroy()
+            except Exception:
+                pass
+        self._pc_marks = []
+
+    def _pc_follow_tick(self):
+        """따라 하기: 주황 네모 안을 사람이 누르면 알아채고 다음 단계로 (스누피는 누르지 않음)"""
+        g = getattr(self, "_pc_g", None)
+        if not g:
+            return
+        try:
+            tgt = g.get("target")
+            if tgt:
+                down = False
+                if os.name == "nt":
+                    down = bool(_user32().GetAsyncKeyState(0x01) & 0x8000)
+                else:
+                    down = bool(getattr(self, "_pc_fake_down", False))
+                x, y = self._cursor_now()
+                inside = tgt[0] - 8 <= x <= tgt[0] + tgt[2] + 8 and tgt[1] - 8 <= y <= tgt[1] + tgt[3] + 8
+                if down and inside:
+                    g["clicked"] = True
+                elif not down and g.get("clicked"):
+                    g["clicked"], g["target"] = None, None
+                    self._pc_mark_clear()
+                    steps = PC_TASKS[g["key"]][2]
+                    if g["i"] < len(steps) - 1:
+                        self.root.after(900, lambda: self._pc_step(1))
+                    else:
+                        self.root.after(600, self._pc_done)
+        except Exception as e:
+            self._log_error(e)
+        if getattr(self, "_pc_g", None) is g:
+            self.root.after(120, self._pc_follow_tick)
+
+    # ---------- 메뉴 ----------
+    def _pc_menu(self, m):
+        sub = tk.Menu(m, tearoff=0)
+        for cat in PC_TASK_CATS:
+            cm = tk.Menu(sub, tearoff=0)
+            for k, (lab, c, _st) in PC_TASKS.items():
+                if c == cat:
+                    n = (self.conf.get("pc_task_done") or {}).get(k, 0)
+                    cm.add_command(label=lab + (f"  ✔{n}" if n else ""), command=lambda kk=k: self.pc_guide(kk))
+            sub.add_cascade(label=cat, menu=cm)
+        sub.add_separator()
+        self._pc_nov_var = tk.BooleanVar(value=self._pc_novice())
+        sub.add_checkbutton(label="PC가 아직 서툴러요 (늘 옆에서 도와주기)", variable=self._pc_nov_var,
+                            command=lambda: (self.conf.__setitem__("pc_helper", bool(self._pc_nov_var.get())),
+                                             self.conf.__setitem__("pc_asked", True), save_conf(self.conf)))
+        self._pc_hb_var = tk.BooleanVar(value=self.conf.get("pc_help_button", True))
+        sub.add_checkbutton(label="큰 '도와줘' 버튼 보이기 (오른쪽 버튼으로 끌어 옮기기)", variable=self._pc_hb_var,
+                            command=lambda: (self.conf.__setitem__("pc_help_button", bool(self._pc_hb_var.get())),
+                                             save_conf(self.conf)))
+        sub.add_command(label="처음처럼 다시 천천히 알려 주기", command=self.pc_reset_level)
+        sub.add_separator()
+        self._pc_safe_var = tk.BooleanVar(value=self.conf.get("pc_safety", True))
+        sub.add_checkbutton(label="🛡 안전 지킴이 (원격 프로그램·가짜 경고·가짜 사이트·받은 파일)", variable=self._pc_safe_var,
+                            command=lambda: (self.conf.__setitem__("pc_safety", bool(self._pc_safe_var.get())),
+                                             save_conf(self.conf)))
+        if self.conf.get("pc_remote_ok"):
+            sub.add_command(label="원격 프로그램 '아는 사람' 목록 지우기",
+                            command=lambda: (self.conf.__setitem__("pc_remote_ok", []), save_conf(self.conf),
+                                             self.say_text("다시 알려 드릴게요.")))
+        sub.add_command(label="PC 보호 기능 지금 확인", command=lambda: (self.say_text("확인하고 있어요..."),
+                                                                   self._pc_bg("def", self._pc_check_defender)))
+        m.add_cascade(label="🖥 PC 사용 도우미" + (" · 늘 도와줌" if self._pc_novice() else ""), menu=sub)
+
+
+# 물어보기 창의 말 → PC 일 (모든 조각이 맞아야 함)
+PC_TASK_WORDS = [
+    ("dl_find", [r"(받은|다운|내려\s*받)", r"(파일|거|것)", r"(찾|어디)"]),
+    ("usb_copy", [r"(usb|유에스비)", r"(옮기|복사|넣|저장)"]),
+    ("new_folder", [r"(새\s*)?폴더", r"(만들|만드|생성)"]),
+    ("restore", [r"(지운|삭제한|휴지통)", r"(되살|복원|살리|찾)"]),
+    ("text_big", [r"(글씨|글자|텍스트)", r"(크게|키우|커지)"]),
+    ("volume", [r"(소리|볼륨|음량)", r"(크게|작게|조절|안\s*나|안\s*들)"]),
+    ("pointer_big", [r"(마우스|화살표|포인터)", r"(크게|안\s*보)"]),
+    ("web_zoom", [r"(인터넷|웹|사이트|화면)", r"(확대|크게)"]),
+    ("bookmark", [r"(즐겨\s*찾기|북마크)"]),
+    ("yt_full", [r"(유튜브|영상|동영상)", r"(크게|전체\s*화면)"]),
+    ("kakao_login", [r"(카톡|카카오)", r"(로그인|들어가)"]),
+    ("kakao_photo", [r"(카톡|카카오)", r"(사진)", r"(보내|전송)"]),
+    ("kakao_file", [r"(카톡|카카오)", r"(파일|문서)", r"(보내|전송)"]),
+    ("kakao_find", [r"(카톡|카카오)", r"(대화방|채팅방|방)", r"(찾)"]),
+    ("print_fix", [r"(프린터|인쇄)", r"(안\s*돼|안\s*나|고장|문제)"]),
+    ("print", [r"(프린트|인쇄|출력)"]),
+    ("wifi", [r"(와이파이|wifi|wi-fi|인터넷\s*연결)"]),
+    ("bluetooth", [r"(블루투스|무선\s*이어폰|에어팟|버즈)"]),
+    ("weird_popup", [r"(이상한|모르는|갑자기)", r"(창|화면|광고|경고)"]),
+    ("remote_ask", [r"(원격|애니데스크|팀뷰어)"]),
+    ("protect_on", [r"(백신|보호|바이러스\s*검사|디펜더)"]),
+    ("lost_window", [r"(창|프로그램)", r"(사라|없어|안\s*보|숨)"]),
+    ("update", [r"(업데이트)"]),
+    ("capture", [r"(캡처|캡쳐|화면\s*사진|스크린\s*샷)"]),
+]
+
+
+class Pet(SupportMixin, PcHelperMixin):
     def __init__(self):
         root = self.root = tk.Tk()
         self.S = S = max(1.0, root.winfo_fpixels("1i") / 96.0)
@@ -10507,7 +11707,8 @@ class Pet(SupportMixin):
         self._brain_last = None                     # 스누피 학습이 방금 한 판단 (상점·벌점용)
         self.root.after(5 * 60 * 1000, self._brain_teacher_tick)   # 선생님 AI 채점 (켠 사람만, 하루 한 번)
         self.root.after(3 * 60 * 1000, self._brain_age_tick)       # 말투 따라가기 (켠 사람만)
-        self.root.after(2500, lambda: self._sup_on() and self._sup_start_hotkey())   # 나만의 AI를 쓰면 하루 한 번 '바깥에 열려 있지 않은지' 확인
+        self.root.after(2500, lambda: self._sup_on() and self._sup_start_hotkey())
+        self.root.after(9000, self._pc_startup_ask)          # 서포트 모드가 켜져 있으면 처음 한 번 'PC가 익숙한가요?'   # 나만의 AI를 쓰면 하루 한 번 '바깥에 열려 있지 않은지' 확인
         root.protocol("WM_DELETE_WINDOW", self.quit)
 
         self.root.after(1500, self._apply_keep_awake)
@@ -18473,6 +19674,7 @@ class Pet(SupportMixin):
         m = self.menu
         m.delete(0, "end")
         self._sup_menu(m)                         # 맨 위: 서포트 모드 (화면 도우미)
+        self._pc_menu(m)                          # PC 사용 도우미 · 안전 지킴이
         m.add_command(label=f"{self.name}에게 물어보기" + (" (AI)" if self._ai_on() else ""), command=self.ask_ai)
         ll = getattr(self, "_last_local", None)
         if ll and time.time() - ll[1] < 600:     # 방금 스누피가 대화로 받은 말 → 판단 고치기
@@ -18690,7 +19892,7 @@ class Pet(SupportMixin):
                          command=self.change_awake_minutes)
         m.add_cascade(label="PC 도우미", menu=pc_m)
         m.add_command(label="숨기기 (트레이 아이콘으로 다시 보기)", command=self.hide)
-        m.add_command(label=f"잘 가, {call_name(self.name)} (종료)", command=self.quit)
+        m.add_command(label=f"잘 가, {call_name(self.name)} (종료)", command=self.quit_from_menu)
         try:
             if getattr(self, "tray", None):
                 self.tray.update_menu()           # 트레이 메뉴의 체크 표시도 같이 맞춤
@@ -18899,7 +20101,7 @@ class Pet(SupportMixin):
             M("PC 켤 때 자동 실행", post(self.toggle_autostart),
               checked=lambda item: self.autostart),
             pystray.Menu.SEPARATOR,
-            M("종료", post(self.quit)),
+            M("종료", post(self.quit_from_menu)),
         )
         try:
             self.tray = pystray.Icon(APP_ID, make_tray_image(), f"{self.name} - 데스크톱 펫", menu)
@@ -19010,6 +20212,10 @@ class Pet(SupportMixin):
             self._song_tick()
         if self.t % 10 == 0:
             self._sup_track_fg()                # 서포트 모드: 도와줄 창(스누피가 아닌 마지막 활성 창) 기억
+            try:
+                self._pc_tick()                 # PC 도우미·안전 지킴이 (가벼운 것만 · 무거운 건 뒤에서)
+            except Exception as e:
+                self._log_error(e)
         if self.t % 15 == 0:
             self._alarm_tick()
             self._memo_tick()
