@@ -5776,10 +5776,10 @@ USER_GUIDE = (
 화면 아래를 걸어 다니며 응원하고, 물어보면 대답하고, 헷갈리는 화면을 짚어 주고, 책을 읽어 주는 데스크톱 펫이에요. AI를 연결하지 않아도 대부분의 기능을 무료로 써요.
 
 【기본 조작】
-· 스누피를 짧게 클릭 → 한마디 해요. 무슨 말을 할지는 우클릭 → ⚙ 설정 → 클릭하면 할 말에서 골라요.
+· 스누피를 짧게 클릭 → 한마디 해요. 무슨 말을 할지는 트레이 아이콘 → 클릭하면 할 말에서 골라요.
 · 길게 누르거나(0.4초) 누른 채 끌기 → 들어서 옮겨요. 창 윗변에 놓으면 그 창 위를 걸어 다녀요.
 · 우클릭 → 메뉴. 자주 쓰는 일이 위에, 설정은 아래 ⚙ 설정에 있어요.
-· 작업표시줄 오른쪽 트레이 아이콘 → 숨기기·보이기, 성격(시크·보통·활발), 모습(이름·그림), PC 켤 때 자동 실행, 종료.
+· 작업표시줄 오른쪽 트레이 아이콘 → 숨기기·보이기, 성격(시크·보통·활발), 모습(이름·그림), 클릭하면 할 말, PC 켤 때 자동 실행, 종료.
 
 【화면 오른쪽의 '서포트' 말풍선】
 · 누르면 서포트 메뉴가 열려요: 지금 화면 도와줘 · 화면에서 말 찾기 · 책 읽기·이어 읽기 · PC 사용법 따라 하기 · 안전 검사.
@@ -20406,6 +20406,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
         self.conf["click_talk"] = key
         save_conf(self.conf)
         self.build_menu()
+        self.refresh_tray()
         self.say(key)       # 고르자마자 한 번 들려주기
 
     def toggle_greet(self):
@@ -23725,16 +23726,9 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
         wt_m.add_command(label="날씨 지역 · 기상 알림 설정...", command=self.open_weather_settings)
         m.add_cascade(label="☀ 날씨", menu=wt_m)
         set_m = tk.Menu(m, tearoff=0)             # ⚙ 설정 (맨 아래 쪽에 붙임)
-        talk_m = tk.Menu(set_m, tearoff=0)
-        self.talk_var = tk.StringVar(value=self.conf.get("click_talk", "cheer"))
-        for key, label in self.TALKS:
-            talk_m.add_radiobutton(label=label, value=key, variable=self.talk_var,
-                                   command=lambda k=key: self.set_click_talk(k))
-        cur_talk = dict(self.TALKS).get(self.conf.get("click_talk", "cheer"), "응원해 줘")
         self._sup_menu(set_m)                     # 서포트 모드 설정
         self._voice_menu(set_m)                   # 목소리·읽기
         self._pc_menu(set_m)                      # PC가 서툰 분 · 안전 지킴이
-        set_m.add_cascade(label=f"클릭하면 할 말 (지금: {cur_talk})", menu=talk_m)
         set_m.add_command(label="안내 카드 자리 처음처럼 (마지막 닫은 자리 잊기)", command=self.reset_card_pos)
         ai_m = tk.Menu(m, tearoff=0)
         brain_m = tk.Menu(m, tearoff=0)
@@ -24093,6 +24087,27 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
         keys = [k for k, _t, _b in USER_GUIDE]
         show(section if section in keys else (self.conf.get("guide_last") if self.conf.get("guide_last") in keys else "start"))
         win.bind("<Escape>", lambda e: win.destroy())
+        # 물어보기 창처럼 입력을 붙잡고 있는 창 위에서 열면, 설명서가 입력을 받고 닫을 때 돌려줌 (안 그러면 설명서를 못 누름)
+        try:
+            prev_grab = self.root.grab_current()
+        except (tk.TclError, KeyError):
+            prev_grab = None
+        if prev_grab is not None and prev_grab is not win:
+            try:
+                win.grab_set()
+            except tk.TclError:
+                pass
+
+            def give_back(e):
+                if e.widget is not win:
+                    return
+                try:
+                    if prev_grab.winfo_exists():
+                        prev_grab.grab_set()
+                        prev_grab.focus_force()
+                except tk.TclError:
+                    pass
+            win.bind("<Destroy>", give_back, add="+")
         win.update_idletasks()
         saved = self.card_pos_get("user_guide", win.winfo_reqwidth(), win.winfo_reqheight())
         if saved:
@@ -24169,6 +24184,11 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
               post(self.toggle_lean), checked=lambda item: self._lean_allowed(),
               enabled=lambda item: act() != "chic"),
         )
+        cur_talk = lambda: self.conf.get("click_talk", "cheer")
+        talks = pystray.Menu(                     # 클릭하면 할 말 (우클릭 ⚙ 설정에서 옮겨 옴)
+            *[M(label, post(lambda k=key: self.set_click_talk(k)),
+                checked=lambda item, k=key: cur_talk() == k, radio=True) for key, label in self.TALKS],
+        )
         looks = pystray.Menu(
             M(lambda item: f"이름 바꾸기... (지금: {self.name})", post(self.rename)),
             pystray.Menu.SEPARATOR,
@@ -24190,6 +24210,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
             pystray.Menu.SEPARATOR,
             M(lambda item: f"성격 (지금: {self.ACTIVITY[act()]['label'].split()[0]})", personality),
             M("모습 (이름·그림)", looks),
+            M(lambda item: f"클릭하면 할 말 (지금: {dict(self.TALKS).get(cur_talk(), '응원해 줘')})", talks),
             pystray.Menu.SEPARATOR,
             M("PC 켤 때 자동 실행", post(self.toggle_autostart),
               checked=lambda item: self.autostart),
