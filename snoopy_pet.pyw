@@ -9077,6 +9077,8 @@ class SupportMixin:
         self._nat_touch = time.time()
 
         def chk():
+            if getattr(self, "_book", None):               # 책 읽는 중엔 내려놓지 않음
+                return self._nat_release_later()
             if time.time() - getattr(self, "_nat_touch", 0) >= 290 and getattr(self, "_nat_eng", None) is not None:
                 self._nat_eng = None                         # 메모리 돌려주기
         try:
@@ -9372,6 +9374,8 @@ class SupportMixin:
             return
         sentences = [re.sub(r"\s+", " ", x).strip()[:400] for x in (text if isinstance(text, list) else [text])
                      if x and x.strip()][:24]
+        if getattr(self, "book_active", None) and self.book_active():   # 책 읽는 중에 다른 안내가 나오면 책은 잠깐 멈춤
+            self.book_pause("다른 안내를 읽느라 잠깐 멈췄어요. ▶ 이어 듣기를 누르세요.")
         if self._tts_voice() == "natural":
             if self._nat_ready() and not getattr(self, "_nat_broken", False):
                 self._nat_say(sentences)
@@ -11860,7 +11864,980 @@ PC_TASK_WORDS = [
 ]
 
 
-class Pet(SupportMixin, PcHelperMixin):
+# ====================== 📖 스누피 PDF 읽기 (책 보기 + 읽어 주기) ======================
+# PDFium(크롬의 PDF 엔진, pypdfium2)으로 쪽을 그리고 글자 위치를 알아내, 읽는 문장에 형광펜을 칠함.
+# PDF 내용은 '읽을 거리'일 뿐 스누피에게 시키는 말이 아님(명령으로 쓰지 않음). 파일은 읽기만 함. 책 내용은 PC 밖으로 안 나감.
+BOOK_SENT_END = re.compile(r"[.!?…。]+[\"'”’」』)\]]*(?=\s|$)")
+BOOK_NUM_JOIN = re.compile(r"(\d)(\s+)(?=(?:이고|이며|이다|이에요|예요|이라|이|가|은|는|을|를|의|에서|에게|에|와|과|로|으로|도|만|"
+                           r"세기|세|살|년|월|일|번째|번|장|쪽|개|명|원|시|분|초|층|권|회|차|부|편|절|위|등|퍼센트|%|가지|대|달러)"
+                           r"(?![가-힣]{3,}))")
+BOOK_PAGE_NO = re.compile(r"^[-–—\s]*(?:\d{1,4}|[ivxlcIVXLC]{1,6})(?:\s*/\s*\d{1,4})?[-–—\s]*$")
+
+
+def book_norm_line(s):
+    return re.sub(r"\d+", "#", re.sub(r"\s+", " ", s.strip()))
+
+
+def book_lines(raw):
+    """쪽 글 → [(줄 글, 그 줄 첫 글자의 원래 번호)]  (\r\n·\n 모두)"""
+    out, st = [], 0
+    for m in re.finditer(r"\r\n|\n|\r", raw):
+        out.append((raw[st:m.start()], st))
+        st = m.end()
+    out.append((raw[st:], st))
+    return out
+
+
+def book_detect_hf(sample_pages):
+    """여러 쪽에 똑같이 되풀이되는 머리글·바닥글 줄 찾기 (숫자는 같게 봄: '- 12 -', '책 제목 12')"""
+    cnt = collections.Counter()
+    used = 0
+    for raw in sample_pages:
+        lines = [l for l, _ in book_lines(raw or "") if l.strip()]
+        if len(lines) < 3:
+            continue
+        used += 1
+        for l in set(book_norm_line(x) for x in lines[:2] + lines[-2:]):
+            cnt[l] += 1
+    need = max(2, int(used * 0.4 + 0.5))
+    return {k for k, v in cnt.items() if v >= need and len(k) <= 80}
+
+
+def _book_tidy(s, m):
+    """띄어쓰기 여러 개 → 하나, '19 세기' → '19세기' (글자마다 원래 위치 번호 m을 함께 지킴)"""
+    s2, m2 = [], []
+    for ch, k in zip(s, m):
+        if ch.isspace():
+            if not s2 or s2[-1] == " ":
+                continue
+            ch = " "
+        s2.append(ch)
+        m2.append(k)
+    s, m = "".join(s2), m2
+    drop = set()
+    for mt in BOOK_NUM_JOIN.finditer(s):
+        drop.update(range(mt.start(2), mt.end(2)))
+    if drop:
+        m = [k for i, k in enumerate(m) if i not in drop]
+        s = "".join(ch for i, ch in enumerate(s) if i not in drop)
+    a, b = 0, len(s)
+    while a < b and s[a] == " ":
+        a += 1
+    while b > a and s[b - 1] == " ":
+        b -= 1
+    return s[a:b], m[a:b]
+
+
+def book_clean_page(raw, hf=(), page=0):
+    """한 쪽 글 → ([(문단 글, 글자별 (쪽, 원래 번호))], 다음 쪽으로 이어지나, 마지막 줄이 띄어쓰기로 끝났나)
+    · 위아래 2줄의 머리글·바닥글·쪽 번호를 뺌
+    · 줄 끝이 띄어쓰기면 띄어서, 아니면(낱말 중간에서 줄이 바뀜) 붙여서 이음
+    · 짧은 줄(제목·문단 끝)에서 문단을 나눔"""
+    lines = book_lines(raw or "")
+    idx = [i for i, (l, _) in enumerate(lines) if l.strip()]
+    drop = set()
+    for i in idx[:2] + idx[-2:]:
+        s = lines[i][0].strip()
+        if book_norm_line(s) in hf or BOOK_PAGE_NO.match(s):
+            drop.add(i)
+    lines = [x for i, x in enumerate(lines) if i not in drop]
+    body = [l for l, _ in lines if l.strip()]
+    if not body:
+        return [], False, True
+    lens = sorted(len(l.strip()) for l in body)
+    med = lens[len(lens) // 2]
+    space_info = any(l.endswith((" ", "\t")) for l in body[:-1])   # 이 PDF가 줄 끝 띄어쓰기를 남기나
+    paras, cs, cm, prev = [], [], [], ""
+
+    def flush():
+        if cs:
+            s, m = _book_tidy("".join(cs), cm)
+            if s:
+                paras.append((s, m))
+        cs.clear()
+        cm.clear()
+    for l, st in lines:
+        s = l.strip()
+        if not s:
+            flush()
+            prev = ""
+            continue
+        off = st + (len(l) - len(l.lstrip()))
+        if cs:
+            if prev.endswith((" ", "\t")) or not space_info:
+                j = " "
+            elif re.search(r"[가-힣]$", prev.strip()) and re.match(r"[가-힣]", s):
+                j = ""                                  # '칩 히' + '스와' → '칩 히스와'
+            elif re.search(r"[A-Za-z]-$", prev.strip()) and re.match(r"[a-z]", s):
+                cs.pop()
+                cm.pop()
+                j = ""                                  # 영어 낱말 끊김 'impor-' + 'tant'
+            else:
+                j = " "
+            if j:
+                cs.append(j)
+                cm.append(None)
+        cs.extend(s)
+        cm.extend((page, off + k) for k in range(len(s)))
+        prev = l
+        if len(s) < med * 0.6 and len(lens) >= 4:      # 짧은 줄 = 제목이거나 문단 끝
+            flush()
+            prev = ""
+    flush()
+    open_end = bool(paras) and not BOOK_SENT_END.search(paras[-1][0][-4:] + " ")
+    if open_end and len(body[-1].strip()) < med * 0.6:
+        open_end = False
+    last_sp = lines[-1][0].endswith((" ", "\t")) if lines else True
+    if not space_info:
+        last_sp = True
+    return paras, open_end, last_sp
+
+
+def book_lead_len(s):
+    """문단 맨 앞에서 첫 문장 끝까지의 길이 (앞 쪽에서 이어진 부분)"""
+    m = BOOK_SENT_END.search(s)
+    return m.end() if m else len(s)
+
+
+def book_sent_spans(s):
+    """문단 → [(시작, 끝)] 문장 자리 (마침표·물음표 뒤 띄어쓰기에서 나눔. '3.5'처럼 숫자 속 점은 안 나눔)"""
+    out, st = [], 0
+    for m in BOOK_SENT_END.finditer(s):
+        a, b = st, m.end()
+        while a < b and s[a] == " ":
+            a += 1
+        if a < b:
+            out.append((a, b))
+        st = m.end()
+    a = st
+    while a < len(s) and s[a] == " ":
+        a += 1
+    if a < len(s):
+        out.append((a, len(s)))
+    return out
+
+
+def book_sents(para):
+    return [para[a:b] for a, b in book_sent_spans(para)]
+
+
+class BookReaderMixin:
+    # ---------- 열기 ----------
+    def book_open(self, path=None):
+        try:
+            import pypdfium2  # noqa: F401
+        except Exception:
+            return self._book_msg("PDF를 여는 부품(pypdfium2)이 없어요. 새로 만든 exe에는 들어 있어요.")
+        if not path:
+            path = filedialog.askopenfilename(title="읽을 PDF 고르기", filetypes=[("PDF", "*.pdf"), ("모든 파일", "*.*")])
+        if not path:
+            return
+        self.book_close(save=True)
+        self._book = {"path": path, "name": os.path.basename(path), "state": "load", "token": 0, "page": 0, "idx": 0,
+                      "units": {}, "clean": {}, "raw": {}, "tp": {}, "n": 0, "msg": "책을 여는 중…", "follow": True,
+                      "view": 0, "lock": threading.RLock()}
+        self._book_view()
+        threading.Thread(target=self._book_load, args=(self._book,), daemon=True).start()
+
+    def _book_key(self, path):
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            size = 0
+        return hashlib.sha1((os.path.abspath(path).lower() + "|" + str(size)).encode("utf-8")).hexdigest()[:16]
+
+    def _book_load(self, b):
+        try:
+            import pypdfium2 as pdfium
+            with b["lock"]:
+                b["pdf"] = pdfium.PdfDocument(b["path"])
+                n = len(b["pdf"])
+                try:                                          # 글 꺼내기는 pypdf가 띄어쓰기를 더 잘 지킴 (그림·글자 자리는 PDFium)
+                    import pypdf
+                    rd = pypdf.PdfReader(b["path"])
+                    if rd.is_encrypted:
+                        rd.decrypt("")
+                    b["rd"] = rd if len(rd.pages) == n else None
+                except Exception:
+                    b["rd"] = None
+            b["n"] = n
+            step = max(1, n // 24)
+            sample = [self._book_raw(b, p) for p in range(0, n, step)][:24]
+            b["hf"] = book_detect_hf(sample)
+            chars = sum(len(re.sub(r"\s", "", s)) for s in sample)
+            mark = (self.conf.get("book_marks") or {}).get(self._book_key(b["path"]))
+            if n and chars < 30 * len(sample):
+                b["scan"] = True
+                b["msg"] = ("이 PDF에는 글자가 거의 없어요. 종이를 찍은(스캔한) 책 같아요. "
+                            "볼 수는 있지만 소리로 읽지는 못해요.")
+            elif mark and 0 <= mark.get("page", 0) < n:
+                b["page"], b["idx"] = mark["page"], mark.get("idx", 0)
+                b["msg"] = f"지난번 {mark['page'] + 1}쪽에서 이어서 읽어요."
+            else:
+                p = 0
+                while p < n and not self._book_units(b, p):
+                    p += 1
+                b["page"], b["idx"] = (p if p < n else 0), 0
+                b["msg"] = ""
+            if not b.get("scan"):
+                us = self._book_units(b, b["page"])
+                if b["idx"] >= len(us):
+                    b["idx"] = 0
+            b["view"] = b["page"]
+            b["state"] = "pause"
+            self.q.put(self._book_refresh)
+            if b is getattr(self, "_book", None) and not b.get("scan") and self._nat_ready():
+                self.q.put(self.book_play)
+        except Exception as e:
+            self._log_error(e)
+            b["state"] = "stop"
+            b["msg"] = "이 PDF를 열지 못했어요. (암호가 걸렸거나 망가진 파일일 수 있어요)"
+            self.q.put(self._book_refresh)
+
+    def _book_tp(self, b, p):
+        """쪽의 글자 정보(PDFium textpage) — 최근 몇 쪽만 붙잡아 둠"""
+        with b["lock"]:
+            if b.get("closed"):
+                raise RuntimeError("closed")
+            pair = b["tp"].get(p)
+            if pair is None:
+                pg = b["pdf"][p]
+                pair = (pg, pg.get_textpage())                 # 쪽과 글자 정보를 같이 붙잡았다가 같이 닫음
+                b["tp"][p] = pair
+                if len(b["tp"]) > 8:
+                    for k in list(b["tp"])[:len(b["tp"]) - 8]:
+                        if k != p:
+                            self._book_tp_close(b["tp"].pop(k))
+            tp = pair[1]
+            return tp
+
+    @staticmethod
+    def _book_tp_close(pair):
+        for x in (pair[1], pair[0]):
+            try:
+                x.close()
+            except Exception:
+                pass
+
+    def _book_ftext(self, b, p):
+        """PDFium이 본 글 (글자 번호 = 형광펜·누르기 자리)"""
+        try:
+            with b["lock"]:
+                return self._book_tp(b, p).get_text_range() or ""
+        except Exception:
+            return ""
+
+    def _book_raw(self, b, p):
+        """읽을 글: pypdf 글(줄 끝 띄어쓰기가 정확) + PDFium 글자 번호로 잇는 표. pypdf가 없거나 실패하면 PDFium 글"""
+        if p not in b["raw"]:
+            ft = self._book_ftext(b, p)
+            pt, mp = None, None
+            if b.get("rd") is not None:
+                try:
+                    with b["lock"]:
+                        pt = b["rd"].pages[p].extract_text() or ""
+                except Exception:
+                    pt = None
+            if pt is not None and pt.strip():
+                P = [i for i, c in enumerate(pt) if not c.isspace()]
+                Fp = [j for j, c in enumerate(ft) if not c.isspace()]
+                ps, fs = "".join(pt[i] for i in P), "".join(ft[j] for j in Fp)
+                mp = {}
+                if ps == fs:
+                    mp = dict(zip(P, Fp))
+                else:
+                    import difflib
+                    for a_, b_, n_ in difflib.SequenceMatcher(None, ps, fs, autojunk=False).get_matching_blocks():
+                        for k in range(n_):
+                            mp[P[a_ + k]] = Fp[b_ + k]
+                b["raw"][p] = (pt, mp)
+            else:
+                b["raw"][p] = (ft, None)
+            if len(b["raw"]) > 400:                          # 아주 두꺼운 책: 오래된 쪽은 잊음
+                for k in list(b["raw"])[:100]:
+                    b["raw"].pop(k, None)
+        return b["raw"][p][0]
+
+    def _book_clean(self, b, p):
+        if p not in b["clean"]:
+            raw = self._book_raw(b, p)
+            paras, oe, ls = book_clean_page(raw, b.get("hf", ()), p)
+            mp = b["raw"][p][1]
+            if mp is not None:                                # pypdf 글자 번호 → PDFium 글자 번호
+                conv = lambda x: (x[0], mp[x[1]]) if x and x[1] in mp else None
+                paras = [(s_, [conv(x) for x in m_]) for s_, m_ in paras]
+            b["clean"][p] = (paras, oe, ls)
+            if len(b["clean"]) > 400:
+                for k in list(b["clean"])[:100]:
+                    b["clean"].pop(k, None)
+        return b["clean"][p]
+
+    def _book_units(self, b, p):
+        """한 쪽에서 읽을 문장들 [{"t", "para", "end", "m"(글자별 (쪽, 번호))}].
+        쪽 끝에서 끊긴 문장은 다음 쪽 앞부분을 붙여 이 쪽에서 끝까지 읽고, 다음 쪽에서는 건너뜀"""
+        if p in b["units"]:
+            return b["units"][p]
+        if not (0 <= p < b.get("n", 0)) or b.get("scan"):
+            return []
+        paras, open_end, last_sp = self._book_clean(b, p)
+        paras = list(paras)
+        if p > 0 and paras:
+            pp, p_open, _ = self._book_clean(b, p - 1)
+            if p_open and pp:
+                s0, m0 = paras[0]
+                k = book_lead_len(s0)
+                rest_s, rest_m = s0[k:], m0[k:]
+                while rest_s.startswith(" "):
+                    rest_s, rest_m = rest_s[1:], rest_m[1:]
+                paras[0:1] = [(rest_s, rest_m)] if rest_s else []
+        if open_end and paras and p + 1 < b["n"]:
+            np_, _, _ = self._book_clean(b, p + 1)
+            if np_:
+                fs, fm = np_[0]
+                k = book_lead_len(fs)
+                ls, lm = paras[-1]
+                j = " " if last_sp else ("" if re.search(r"[가-힣]$", ls) and re.match(r"[가-힣]", fs) else " ")
+                paras[-1] = (ls + j + fs[:k], lm + ([None] if j else []) + fm[:k])
+        units = []
+        for k, (s, m) in enumerate(paras):
+            sp = book_sent_spans(s)
+            for i, (a, z) in enumerate(sp):
+                units.append({"t": s[a:z], "para": k, "end": i == len(sp) - 1, "m": [x for x in m[a:z] if x]})
+        b["units"][p] = units
+        if len(b["units"]) > 400:
+            for k in list(b["units"])[:100]:
+                b["units"].pop(k, None)
+        return units
+
+    def _book_next(self, b, page, idx):
+        us = self._book_units(b, page)
+        if idx + 1 < len(us):
+            return page, idx + 1
+        p = page + 1
+        while p < b["n"] and p < page + 40:
+            if self._book_units(b, p):
+                return p, 0
+            p += 1
+        return None
+
+    # ---------- 재생 ----------
+    def book_play(self):
+        b = getattr(self, "_book", None)
+        if not b or b.get("state") == "load" or not b.get("n"):
+            return
+        if b.get("scan"):
+            b["msg"] = "스캔한 PDF라 소리로 읽지 못해요."
+            return self._book_refresh()
+        if not self._nat_ready() or getattr(self, "_nat_broken", False):
+            return self._book_need_voice()
+        b["state"] = "play"
+        b["token"] += 1
+        b["msg"] = ""
+        b["follow"] = True
+        self._book_refresh()
+        threading.Thread(target=self._book_worker, args=(b, b["token"]), daemon=True).start()
+
+    def book_pause(self, why=""):
+        b = getattr(self, "_book", None)
+        if not b or b.get("state") != "play":
+            return
+        b["state"] = "pause"
+        b["token"] += 1
+        b["msg"] = why
+        self._book_stop_sound()
+        self._book_save_mark(force=True)
+        self._book_refresh()
+
+    def book_toggle(self):
+        b = getattr(self, "_book", None)
+        if not b:
+            return
+        if b.get("state") == "play":
+            self.book_pause()
+        else:
+            self.book_play()
+
+    def _book_stop_sound(self):
+        if os.name == "nt":
+            try:
+                import winsound
+                winsound.PlaySound(None, 0)
+            except Exception:
+                pass
+
+    def _book_mult(self):
+        try:
+            return min(1.5, max(1.0, float(self.conf.get("book_mult", sup_tts_mult(self.conf)))))
+        except (TypeError, ValueError):
+            return 1.0
+
+    def _book_render(self, b, page, idx, slot):
+        """문장 하나 → wav 파일 (끝에 쉼: 문단 끝은 길게). 돌려줌: (경로, 길이초) / 읽을 게 없으면 (None, 0)"""
+        us = self._book_units(b, page)
+        if not (0 <= idx < len(us)):
+            return None, 0
+        u = us[idx]
+        mult = self._book_mult()
+        line = sup_ko_read(sup_speakable(u["t"]))
+        if not re.search(r"[가-힣A-Za-z0-9]", line):
+            return None, 0
+        with self.__dict__.setdefault("_nat_lock", threading.Lock()):
+            out, sr = self._nat_render([line], rate=None, mult=mult)
+        self._nat_touch = time.time()
+        if out is None:
+            raise RuntimeError("voice")
+        out = list(out) + [0.0] * int(sr * (0.85 if u["end"] else 0.35) / mult)
+        import wave
+        import array
+        d = os.path.join(CONF_DIR, "support_tmp")
+        os.makedirs(d, exist_ok=True)
+        path = os.path.join(d, f"book_{slot % 3}.wav")
+        pcm = array.array("h", (max(-32768, min(32767, int(x * 32767))) for x in out))
+        with wave.open(path, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(sr)
+            w.writeframes(pcm.tobytes())
+        return path, len(out) / sr
+
+    def _book_worker(self, b, token):
+        """한 문장을 틀어 놓고, 그동안 다음 문장 소리를 미리 만듦 → 끊김 없이 이어 읽기"""
+        alive = lambda: b is getattr(self, "_book", None) and b["token"] == token and b["state"] == "play"
+        slot = 0
+        try:
+            pos = (b["page"], b["idx"])
+            self.q.put(lambda: self._book_refresh(busy=True))
+            cur = self._book_render(b, *pos, slot)
+            while alive():
+                b["page"], b["idx"] = pos
+                self.q.put(self._book_refresh)
+                path, dur = cur
+                t0 = time.time()
+                if path and os.name == "nt":
+                    import winsound
+                    winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+                nxt_pos = self._book_next(b, *pos)
+                nxt = None
+                if nxt_pos:
+                    slot += 1
+                    nxt = self._book_render(b, *nxt_pos, slot)
+                speed = getattr(self, "_book_test_speed", 1.0)        # 시험할 때만 빨리 감기
+                while alive() and time.time() - t0 < dur / speed:
+                    time.sleep(0.05)
+                if not alive():
+                    return
+                self._book_save_mark()
+                if not nxt_pos:
+                    b["state"] = "stop"
+                    b["msg"] = "책 끝까지 읽었어요."
+                    b["page"], b["idx"] = pos
+                    self.q.put(self._book_refresh)
+                    return
+                pos, cur = nxt_pos, nxt
+        except Exception as e:
+            if str(e) != "voice":
+                self._log_error(e)
+            if b is getattr(self, "_book", None):
+                b["state"] = "pause"
+                b["msg"] = "목소리를 만들지 못했어요. 잠시 뒤 ▶ 읽기를 눌러 보세요."
+                self.q.put(self._book_refresh)
+
+    def _book_jump(self, page, idx=0, play=None):
+        b = getattr(self, "_book", None)
+        if not b or not b.get("n"):
+            return
+        page = max(0, min(b["n"] - 1, page))
+        playing = b.get("state") == "play" if play is None else play
+        b["token"] += 1
+        self._book_stop_sound()
+        us = self._book_units(b, page)
+        b["page"], b["idx"] = page, max(0, min(idx, max(0, len(us) - 1)))
+        b["view"], b["follow"] = page, True
+        if b.get("state") == "play":
+            b["state"] = "pause"
+        self._book_save_mark(force=True)
+        if playing:
+            self.book_play()
+        else:
+            self._book_refresh()
+
+    def book_para(self, step):
+        """step -1: 이 문단 처음(이미 처음이면 앞 문단) / +1: 다음 문단"""
+        b = getattr(self, "_book", None)
+        if not b or not b.get("n"):
+            return
+        p, i = b["page"], b["idx"]
+        us = self._book_units(b, p)
+        cur_para = us[i]["para"] if i < len(us) else 0
+        if step > 0:
+            for j in range(i + 1, len(us)):
+                if us[j]["para"] != cur_para:
+                    return self._book_jump(p, j)
+            q = p + 1
+            while q < b["n"] and not self._book_units(b, q):
+                q += 1
+            if q < b["n"]:
+                return self._book_jump(q, 0)
+            return
+        start = next((j for j in range(len(us)) if us[j]["para"] == cur_para), 0)
+        if i > start:
+            return self._book_jump(p, start)
+        if start > 0:
+            prev_para = us[start - 1]["para"]
+            return self._book_jump(p, next(j for j in range(len(us)) if us[j]["para"] == prev_para))
+        q = p - 1
+        while q >= 0 and not self._book_units(b, q):
+            q -= 1
+        if q >= 0:
+            uq = self._book_units(b, q)
+            last_para = uq[-1]["para"]
+            return self._book_jump(q, next(j for j in range(len(uq)) if uq[j]["para"] == last_para))
+        return self._book_jump(p, 0)
+
+    def _book_hit(self, b, page, x_pt, y_pt):
+        """쪽 위 한 점 → 그 자리 문장 (쪽, 번호). 못 찾으면 None"""
+        try:
+            with b["lock"]:
+                tp = self._book_tp(b, page)
+                ci = None
+                for tol in (4, 10, 22):
+                    ci = tp.get_index(x_pt, y_pt, tol, tol)
+                    if ci is not None and ci >= 0:
+                        break
+        except Exception:
+            ci = None
+        if ci is None or ci < 0:
+            return None
+        key = (page, ci)
+        for p in (page, page - 1):
+            for i, u in enumerate(self._book_units(b, p) if p >= 0 else []):
+                if key in u["m"]:
+                    return p, i
+        best = None                                          # 띄어쓰기 위를 눌렀으면 가장 가까운 글자의 문장
+        for i, u in enumerate(self._book_units(b, page)):
+            for (pg, k) in u["m"]:
+                if pg == page:
+                    d = abs(k - ci)
+                    if best is None or d < best[0]:
+                        best = (d, i)
+        return (page, best[1]) if best and best[0] <= 3 else None
+
+    def _book_boxes(self, b, page, unit):
+        """문장 글자들의 자리 → 줄마다 하나로 합친 네모들 [(왼, 아래, 오른, 위)] (PDF 좌표)"""
+        out = []
+        try:
+            with b["lock"]:
+                tp = self._book_tp(b, page)
+                for pg, k in unit["m"]:
+                    if pg != page:
+                        continue
+                    l, bt, r, t = tp.get_charbox(k, loose=True)
+                    if r - l < 0.5:
+                        continue
+                    if out and abs(out[-1][1] - bt) < (t - bt) * 0.5 and l >= out[-1][0] - 2:
+                        L, B, R, T = out[-1]
+                        out[-1] = (min(L, l), min(B, bt), max(R, r), max(T, t))
+                    else:
+                        out.append((l, bt, r, t))
+        except Exception:
+            pass
+        return out
+
+    def _book_save_mark(self, force=False):
+        b = getattr(self, "_book", None)
+        if not b or not b.get("n") or b.get("scan"):
+            return
+        if not force and time.time() - b.get("saved", 0) < 15:
+            return
+        b["saved"] = time.time()
+        marks = dict(self.conf.get("book_marks") or {})
+        marks[self._book_key(b["path"])] = {"page": b["page"], "idx": b["idx"], "name": b["name"][:80],
+                                            "path": b["path"], "n": b["n"], "t": int(time.time())}
+        if len(marks) > 30:
+            for k, _ in sorted(marks.items(), key=lambda kv: kv[1].get("t", 0))[:len(marks) - 30]:
+                marks.pop(k, None)
+        self.conf["book_marks"] = marks
+        try:
+            save_conf(self.conf)
+        except Exception:
+            pass
+
+    def book_close(self, save=True):
+        b = getattr(self, "_book", None)
+        if not b:
+            return
+        if save and b.get("n"):
+            self._book_save_mark(force=True)
+        b["token"] += 1
+        b["state"] = "stop"
+        self._book_stop_sound()
+        self._book = None
+        w = getattr(self, "_book_win", None)
+        self._book_win = None
+        try:
+            if w is not None and w.winfo_exists():
+                self._book_save_geom(w)
+                w.destroy()
+        except Exception:
+            pass
+        try:
+            with b["lock"]:                                   # 글자 정보 → 책 순서로 닫기 (뒤에서 도는 일이 더는 PDFium을 못 쓰게)
+                b["closed"] = True
+                for pair in list(b["tp"].values()):
+                    self._book_tp_close(pair)
+                b["tp"].clear()
+                if b.get("pdf") is not None:
+                    b["pdf"].close()
+        except Exception:
+            pass
+
+    def book_active(self):
+        b = getattr(self, "_book", None)
+        return bool(b and b.get("state") == "play")
+
+    def book_last(self):
+        """가장 최근에 읽던 책 (메뉴 '이어 듣기'용). 파일이 없어졌으면 None"""
+        marks = self.conf.get("book_marks") or {}
+        for k, v in sorted(marks.items(), key=lambda kv: -kv[1].get("t", 0)):
+            if v.get("path") and os.path.exists(v["path"]):
+                return v
+        return None
+
+    # ---------- 책 보기 창 ----------
+    def _book_save_geom(self, w):
+        try:
+            if w.state() == "zoomed":
+                self.conf["book_geom"] = "zoomed"
+            else:
+                self.conf["book_geom"] = w.geometry()
+            save_conf(self.conf)
+        except Exception:
+            pass
+
+    def _book_view(self):
+        """보통 창(크기 조절·최대화 가능): 쪽 그림 + 읽는 문장 형광펜 + 아래 조절 줄"""
+        from PIL import ImageTk
+        F = self._sup_font
+        old = getattr(self, "_book_win", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.deiconify()
+                old.lift()
+                return
+        except Exception:
+            pass
+        win = tk.Toplevel(self.root)
+        win.title("스누피 PDF 읽기")
+        try:
+            win.iconphoto(False, ImageTk.PhotoImage(make_tray_image().resize((32, 32))))
+        except Exception:
+            pass
+        win.configure(bg="#e8eaed")
+        win.minsize(420, 360)
+        g = self.conf.get("book_geom")
+        if g and g != "zoomed" and re.match(r"^\d+x\d+[+-]-?\d+[+-]-?\d+$", g):
+            win.geometry(g)
+        else:
+            W = int(min(900, max(500, (self.R - self.L) * 0.5)))
+            H = int(min(1000, max(500, (self.B - self.T) * 0.85)))
+            win.geometry(f"{W}x{H}+{int(self.L + (self.R - self.L - W) / 2)}+{int(self.T + 20)}")
+            if g == "zoomed":
+                try:
+                    win.state("zoomed")
+                except Exception:
+                    pass
+        self._book_win = win
+        w = {}
+        top = tk.Frame(win, bg="#ffffff", padx=8, pady=4)
+        top.pack(fill="x", side="top")
+        bs = dict(font=F(10), relief="flat", padx=9, pady=2, cursor="hand2", bg="#f1f3f4", activebackground="#e8eaed")
+        tk.Button(top, text="📂 다른 책", command=self.book_open, **bs).pack(side="left")
+        w["title"] = tk.Label(top, text="📖", font=F(11, "bold"), bg="#ffffff", fg="#202124", anchor="w")
+        w["title"].pack(side="left", padx=8, fill="x", expand=True)
+        for t, cmd in (("−", lambda: self._bv_zoom(1 / 1.15)), ("+", lambda: self._bv_zoom(1.15)),
+                       ("한 쪽 다 보기", lambda: self._bv_fit("page")), ("가로 맞춤", lambda: self._bv_fit("width"))):
+            tk.Button(top, text=t, command=cmd, **bs).pack(side="right", padx=(4, 0))
+        bot = tk.Frame(win, bg="#ffffff", padx=8, pady=6)
+        bot.pack(fill="x", side="bottom")
+        w["msg"] = tk.Label(bot, text="", font=F(9), bg="#ffffff", fg="#b06000", anchor="w", justify="left")
+        w["msg"].pack(fill="x")
+        row = tk.Frame(bot, bg="#ffffff")
+        row.pack(fill="x", pady=(4, 0))
+        tk.Button(row, text="◀ 이전 문단", command=lambda: self.book_para(-1), **bs).pack(side="left")
+        w["play"] = tk.Button(row, text="▶ 읽기", command=self.book_toggle,
+                              **dict(bs, font=F(10, "bold"), bg="#1a73e8", fg="white", activebackground="#1765cc",
+                                     activeforeground="white"))
+        w["play"].pack(side="left", padx=6)
+        tk.Button(row, text="다음 문단 ▶", command=lambda: self.book_para(1), **bs).pack(side="left")
+        w["here"] = tk.Button(row, text="읽는 곳 보기", command=self._bv_follow, **bs)
+        sv = tk.StringVar(value=f"{self._book_mult():.1f}배")
+
+        def set_speed(v):
+            self.conf["book_mult"] = float(v.replace("배", ""))
+            save_conf(self.conf)
+        om = tk.OptionMenu(row, sv, *[f"{m:.1f}배" for m in SUP_TTS_MULTS], command=set_speed)
+        om.configure(font=F(10), relief="flat", bg="#f1f3f4", highlightthickness=0)
+        om.pack(side="right")
+        tk.Label(row, text="빠르기", font=F(10), bg="#ffffff").pack(side="right", padx=(10, 2))
+        row2 = tk.Frame(bot, bg="#ffffff")
+        row2.pack(fill="x", pady=(4, 0))
+        tk.Button(row2, text="◁ 앞 쪽", command=lambda: self._bv_page(-1), **bs).pack(side="left")
+        w["page"] = tk.Label(row2, text="", font=F(10), bg="#ffffff", fg="#3c4043")
+        w["page"].pack(side="left", padx=6)
+        tk.Button(row2, text="뒤 쪽 ▷", command=lambda: self._bv_page(1), **bs).pack(side="left")
+        ent = tk.Entry(row2, width=5, font=F(10), relief="solid", bd=1)
+        ent.pack(side="left", padx=(12, 2))
+
+        def go(_e=None):
+            try:
+                b = getattr(self, "_book", None)
+                p = int(re.sub(r"\D", "", ent.get())) - 1
+                if b and b.get("n"):
+                    b["view"], b["follow"] = max(0, min(b["n"] - 1, p)), False
+                    self._book_refresh()
+            except ValueError:
+                pass
+            ent.delete(0, "end")
+        ent.bind("<Return>", go)
+        tk.Button(row2, text="쪽으로 가기", command=go, **bs).pack(side="left")
+        tk.Label(row2, text="글을 누르면 거기서부터 읽어요", font=F(9), bg="#ffffff", fg="#80868b").pack(side="right")
+        mid = tk.Frame(win, bg="#e8eaed")
+        mid.pack(fill="both", expand=True)
+        cv = tk.Canvas(mid, bg="#e8eaed", highlightthickness=0, cursor="hand2")
+        vs = tk.Scrollbar(mid, orient="vertical", command=cv.yview)
+        hs = tk.Scrollbar(mid, orient="horizontal", command=cv.xview)
+        cv.configure(yscrollcommand=vs.set, xscrollcommand=hs.set)
+        vs.pack(side="right", fill="y")
+        hs.pack(side="bottom", fill="x")
+        cv.pack(side="left", fill="both", expand=True)
+        w["cv"] = cv
+        win._book_w = w
+        win._bv = {"fit": self.conf.get("book_fit", "width"), "scale": float(self.conf.get("book_scale", 1.3)),
+                   "shown": None, "img": None, "job": None}
+
+        def wheel(e):
+            if e.state & 0x4:                                 # Ctrl + 휠 = 확대·축소
+                self._bv_zoom(1.1 if e.delta > 0 else 1 / 1.1)
+            else:
+                cv.yview_scroll(int(-e.delta / 40) or (-1 if e.delta > 0 else 1), "units")
+        cv.bind("<MouseWheel>", wheel)
+        cv.bind("<Button-4>", lambda e: cv.yview_scroll(-3, "units"))
+        cv.bind("<Button-5>", lambda e: cv.yview_scroll(3, "units"))
+        cv.bind("<ButtonRelease-1>", self._bv_click)
+        cv.bind("<Configure>", lambda e: self._bv_resized())
+        for k, f in (("<space>", lambda e: self.book_toggle()), ("<Prior>", lambda e: self._bv_page(-1)),
+                     ("<Next>", lambda e: self._bv_page(1)), ("<Escape>", lambda e: self.book_close(save=True))):
+            win.bind(k, f)
+        win.protocol("WM_DELETE_WINDOW", lambda: self.book_close(save=True))
+        win.after(50, self._book_refresh)
+
+    def _bv_resized(self):
+        win = getattr(self, "_book_win", None)
+        if win is None:
+            return
+        bv = win._bv
+        if bv["job"]:
+            try:
+                win.after_cancel(bv["job"])
+            except Exception:
+                pass
+        if bv["fit"]:
+            bv["job"] = win.after(160, lambda: (bv.__setitem__("shown", None), self._book_refresh()))
+
+    def _bv_fit(self, mode):
+        win = getattr(self, "_book_win", None)
+        if win is None:
+            return
+        win._bv["fit"], win._bv["shown"] = mode, None
+        self.conf["book_fit"] = mode
+        save_conf(self.conf)
+        self._book_refresh()
+
+    def _bv_zoom(self, k):
+        win = getattr(self, "_book_win", None)
+        if win is None:
+            return
+        bv = win._bv
+        bv["scale"] = max(0.4, min(5.0, bv["scale"] * k))
+        bv["fit"], bv["shown"] = None, None
+        self.conf.update({"book_fit": None, "book_scale": round(bv["scale"], 3)})
+        save_conf(self.conf)
+        self._book_refresh()
+
+    def _bv_page(self, step):
+        b = getattr(self, "_book", None)
+        if not b or not b.get("n"):
+            return
+        b["view"] = max(0, min(b["n"] - 1, b.get("view", 0) + step))
+        b["follow"] = b["view"] == b["page"]
+        self._book_refresh()
+        try:
+            self._book_win._book_w["cv"].yview_moveto(0 if step > 0 else 0)
+        except Exception:
+            pass
+
+    def _bv_follow(self):
+        b = getattr(self, "_book", None)
+        if b:
+            b["view"], b["follow"] = b["page"], True
+            self._book_refresh()
+
+    def _bv_click(self, e):
+        b = getattr(self, "_book", None)
+        win = getattr(self, "_book_win", None)
+        if not b or win is None or not b.get("n") or b.get("scan"):
+            return
+        bv, cv = win._bv, win._book_w["cv"]
+        if not bv.get("size"):
+            return
+        x, y = cv.canvasx(e.x) - bv["ox"], cv.canvasy(e.y) - bv["oy"]
+        s, (pw, ph) = bv["s"], bv["size"]
+        if not (0 <= x <= pw * s and 0 <= y <= ph * s):
+            return
+        hit = self._book_hit(b, b["view"], x / s, ph - y / s)
+        if hit:
+            self._book_jump(hit[0], hit[1], play=True)
+
+    def _bv_draw(self, b, win):
+        """보는 쪽 그림 그리기(바뀔 때만) + 형광펜"""
+        from PIL import ImageTk
+        bv, w = win._bv, win._book_w
+        cv = w["cv"]
+        p = b.get("view", 0)
+        cw, ch = max(50, cv.winfo_width()), max(50, cv.winfo_height())
+        key = (p, bv["fit"], round(bv["scale"], 3), cw if bv["fit"] else 0, ch if bv["fit"] == "page" else 0)
+        if bv["shown"] != key:
+            try:
+                with b["lock"]:                               # PDFium은 한 번에 하나씩만 (그림·글자 꺼내기 모두)
+                    if b.get("closed"):
+                        return
+                    pg = b["pdf"][p]
+                    pw, ph = pg.get_size()
+                    if bv["fit"] == "width":
+                        s = (cw - 24) / pw
+                    elif bv["fit"] == "page":
+                        s = min((cw - 24) / pw, (ch - 24) / ph)
+                    else:
+                        s = bv["scale"]
+                    s = max(0.2, min(6.0, s))
+                    bm = pg.render(scale=s)
+                    im = bm.to_pil().copy()
+                    bm.close()
+                    pg.close()
+            except Exception as ex:
+                self._log_error(ex)
+                return
+            if bv["fit"]:
+                bv["scale"] = s
+            bv["base"], bv["hlkey"] = im, None
+            bv["img"] = ImageTk.PhotoImage(im)
+            cv.delete("all")
+            ox = max(12, (cw - im.width) // 2)
+            oy = 12
+            cv.create_rectangle(ox - 1, oy - 1, ox + im.width, oy + im.height, outline="#bdc1c6", fill="#ffffff")
+            cv.create_image(ox, oy, image=bv["img"], anchor="nw", tags="pg")
+            cv.configure(scrollregion=(0, 0, max(cw, im.width + 2 * ox), im.height + 2 * oy))
+            bv.update({"shown": key, "s": s, "size": (pw, ph), "ox": ox, "oy": oy})
+            cv.yview_moveto(0)
+        boxes = []
+        if not (b.get("scan") or b.get("state") == "load"):
+            us = self._book_units(b, b["page"]) if b["page"] in (p, p - 1) else []
+            if 0 <= b["idx"] < len(us):
+                boxes = self._book_boxes(b, p, us[b["idx"]])
+        s, (pw, ph), ox, oy = bv["s"], bv["size"], bv["ox"], bv["oy"]
+        rects = [(l * s - 2, (ph - t) * s - 1, r * s + 2, (ph - bt) * s + 2) for l, bt, r, t in boxes]
+        hk = (bv["shown"], tuple(tuple(round(v) for v in rc) for rc in rects))
+        if bv.get("hlkey") != hk:                          # 형광펜은 쪽 그림 위에 직접 칠함 (Windows에서도 반투명으로 또렷하게)
+            bv["hlkey"] = hk
+            if rects:
+                from PIL import Image, ImageDraw
+                over = Image.new("RGBA", bv["base"].size, (0, 0, 0, 0))
+                dr = ImageDraw.Draw(over)
+                for x1, y1, x2, y2 in rects:
+                    dr.rectangle((x1, y1, x2, y2), fill=(253, 214, 99, 120))
+                    dr.rectangle((x1, y2 - 2, x2, y2), fill=(242, 153, 0, 230))
+                img = Image.alpha_composite(bv["base"].convert("RGBA"), over).convert("RGB")
+            else:
+                img = bv["base"]
+            bv["img"] = ImageTk.PhotoImage(img)
+            cv.itemconfigure("pg", image=bv["img"])
+        if rects and b.get("follow"):                      # 형광펜이 창 밖이면 보이게 굴림
+            top, bot = oy + min(r[1] for r in rects), oy + max(r[3] for r in rects)
+            sr = cv.cget("scrollregion")
+            total = float(sr.split()[3]) if sr else ch
+            v0, v1 = cv.canvasy(0), cv.canvasy(ch)
+            if top < v0 + 20 or bot > v1 - 20:
+                cv.yview_moveto(max(0.0, (top - ch * 0.3) / max(1.0, total)))
+
+    def _book_refresh(self, busy=False):
+        b = getattr(self, "_book", None)
+        win = getattr(self, "_book_win", None)
+        try:
+            if not b or win is None or not win.winfo_exists():
+                return
+        except Exception:
+            return
+        w = win._book_w
+        nm = b["name"][:60] + ("…" if len(b["name"]) > 60 else "")
+        w["title"].configure(text="📖 " + nm)
+        win.title(f"{b['name']} - 스누피 PDF 읽기")
+        if b.get("follow") and b.get("n"):
+            b["view"] = b["page"]
+        if b.get("n") and b.get("pdf") is not None:
+            us = b["units"].get(b["page"]) or []
+            reading = f" · 읽는 곳 {b['page'] + 1}쪽" + (f" {b['idx'] + 1}/{len(us)}문장" if us else "")
+            w["page"].configure(text=f"{b.get('view', 0) + 1} / {b['n']}쪽" + ("" if b.get("scan") else reading))
+            self._bv_draw(b, win)
+        st = b.get("state")
+        msg = b.get("msg") or ("소리를 만드는 중이에요…" if busy else "")
+        w["msg"].configure(text=msg)
+        w["play"].configure(text="■ 멈춤" if st == "play" else "▶ 읽기")
+        if b.get("n") and b.get("view") != b.get("page") and not b.get("scan"):
+            if not w["here"].winfo_ismapped():
+                w["here"].pack(side="left", padx=6)
+        elif w["here"].winfo_ismapped():
+            w["here"].pack_forget()
+
+    def _book_msg(self, text):
+        F = self._sup_font
+        win = CardWin(self.root, self)
+        win.title("PDF 읽기")
+        fr = tk.Frame(win, bg="#ffffff", padx=10, pady=8)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text="📖 " + text, font=F(10), bg="#ffffff", anchor="w", justify="left", wraplength=400).pack(fill="x")
+        tk.Button(fr, text="닫기", font=F(9), relief="flat", bg="#f1f3f4", padx=10, command=win._close).pack(anchor="e", pady=(8, 0))
+        return win
+
+    def _book_need_voice(self):
+        F = self._sup_font
+        win = CardWin(self.root, self)
+        win.title("PDF 읽기")
+        fr = tk.Frame(win, bg="#ffffff", padx=10, pady=8)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text="📖 책 읽어 주기는 자연스러운 목소리로 읽어요.", font=F(11, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        tk.Label(fr, text="처음 한 번 약 129MB를 받으면 인터넷 없이 PC 안에서 읽어요. 받은 뒤 ▶ 읽기를 다시 눌러 주세요. "
+                          "(받지 않아도 책 보기는 돼요)",
+                 font=F(9), fg="#3c4043", bg="#ffffff", anchor="w", justify="left", wraplength=400).pack(fill="x", pady=(4, 8))
+        row = tk.Frame(fr, bg="#ffffff")
+        row.pack(fill="x")
+        tk.Button(row, text="목소리 받기", font=F(9), relief="flat", bg="#1a73e8", fg="white", padx=10,
+                  command=lambda: (win._close(), self.download_nat_voice())).pack(side="left")
+        tk.Button(row, text="닫기", font=F(9), relief="flat", bg="#f1f3f4", padx=10, command=win._close).pack(side="left", padx=6)
+        return win
+
+    def _book_menu(self, m):
+        b = getattr(self, "_book", None)
+        if b:
+            m.add_command(label=f"📖 읽는 중인 책 창 보기 ({b['name'][:20]})", command=self._book_view)
+            return
+        m.add_command(label="📖 PDF 책 읽기…", command=self.book_open)
+        last = self.book_last()
+        if last:
+            m.add_command(label=f"📖 이어 읽기: {last['name'][:24]} ({last['page'] + 1}쪽)",
+                          command=lambda p=last["path"]: self.book_open(p))
+
+
+class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
     def __init__(self):
         root = self.root = tk.Tk()
         self.S = S = max(1.0, root.winfo_fpixels("1i") / 96.0)
@@ -19902,6 +20879,7 @@ class Pet(SupportMixin, PcHelperMixin):
         m.delete(0, "end")
         self._sup_menu(m)                         # 맨 위: 서포트 모드 (화면 도우미)
         self._pc_menu(m)                          # PC 사용 도우미 · 안전 지킴이
+        self._book_menu(m)                        # 📖 PDF 책 읽기 (보기 + 읽어 주기)
         m.add_command(label=f"{self.name}에게 물어보기" + (" (AI)" if self._ai_on() else ""), command=self.ask_ai)
         ll = getattr(self, "_last_local", None)
         if ll and time.time() - ll[1] < 600:     # 방금 스누피가 대화로 받은 말 → 판단 고치기
@@ -20372,6 +21350,17 @@ class Pet(SupportMixin, PcHelperMixin):
         self.alive = False
         try:
             self._uia_stop()                                  # 접근성 정보 도우미 끄기
+        except Exception:
+            pass
+        try:
+            self.book_close(save=True)                        # 읽던 책 자리 기억
+        except Exception:
+            pass
+        try:                                                  # 목소리를 만드는 중이면 끝날 때까지 잠깐 기다림 (만들다 끄면 오류 창이 뜰 수 있음)
+            lk = self.__dict__.get("_nat_lock")
+            if lk is not None and lk.acquire(timeout=6):
+                self._nat_eng = None
+                lk.release()
         except Exception:
             pass
         if self.tray:
