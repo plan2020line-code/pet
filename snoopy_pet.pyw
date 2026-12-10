@@ -5799,6 +5799,8 @@ class CardWin(tk.Toplevel):
         self.bind("<Escape>", lambda e: self._close())
         self.bind("<Map>", lambda e: self.after_idle(self._polish), add="+")
         self.after(30, self._polish)
+        self.pos_key = None                        # 이름을 주면 닫을 때 자리를 기억 (화면 도우미·찾기 등)
+        self.bind("<Destroy>", self._remember_pos, add="+")
         self._scroll = None
         for ms in (90, 700, 2000):                 # 내용이 늦게 늘어나는 창(나만의 AI 만들기 등)도 다시 확인
             self.after(ms, self._fit_screen)
@@ -5896,7 +5898,18 @@ class CardWin(tk.Toplevel):
             self._title = string
         return tk.Toplevel.title(self, string)
 
+    def _remember_pos(self, e=None):
+        if e is not None and e.widget is not self:
+            return
+        if self.pos_key and self._pet is not None and not getattr(self, "_pos_saved", False):
+            try:
+                self._pos_saved = True
+                self._pet.card_pos_save(self.pos_key, self.winfo_x(), self.winfo_y())
+            except Exception:
+                pass
+
     def _close(self):
+        self._remember_pos()
         cmd = self.protocol("WM_DELETE_WINDOW")
         if cmd:
             try:
@@ -5976,7 +5989,11 @@ class CardWin(tk.Toplevel):
                           smooth=True, fill="white", outline=ink, width=max(3, 2.6 * S))
         cv.create_line(base - 8.5, y2 - 1.5, base + 8.5, y2 - 1.5, fill="white", width=5)
         # 닫기 ✕
-        cv.create_text(w - 22, 20, text="✕", fill="#5f6368", font=("Malgun Gothic", 11, "bold"))
+        cx_, cy_, r_ = w - 22, 20, 11 * max(1.0, S)
+        cv.create_oval(cx_ - r_, cy_ - r_, cx_ + r_, cy_ + r_, fill="#e8eaed", outline="#bdc1c6")
+        d_ = r_ * 0.45
+        for a_, b_, c_, e_ in ((cx_ - d_, cy_ - d_, cx_ + d_, cy_ + d_), (cx_ - d_, cy_ + d_, cx_ + d_, cy_ - d_)):
+            cv.create_line(a_, b_, c_, e_, fill="#3c4043", width=max(2.0, 2.2 * S), capstyle="round")
         tk.Misc.lower(cv)
 
 
@@ -6877,7 +6894,8 @@ SUP_GOALS = {
             "이 화면에는 살 때 누르는 버튼이 안 보여요. 상품을 먼저 눌러 상품 화면으로 들어가 보세요."),
     "track": ("📦 배송 확인", r"배송|택배|어디쯤|조회|언제 와|도착",
               [("반품·주문 내역", "주문 내역으로 들어가기"), ("구매한 상품(주문 내역)", "주문 내역으로 들어가기"),
-               ("주문 내역", "주문 내역으로 들어가기"), ("배송 조회", "배송 조회 누르기"), ("운송장 번호", "운송장 번호 확인"),
+               ("주문 내역", "주문 내역으로 들어가기"), ("수령 대기", "배송 중인 물건(받을 차례) 누르기"),
+               ("배송 조회", "배송 조회 누르기"), ("운송장 번호", "운송장 번호 확인"),
                ("해외 배송 관리", "해외 배송 관리에서 확인")],
               "이 화면에는 배송 메뉴가 안 보여요. 보통 '내 계정'이나 '주문 내역' 안에 있어요. 로그인부터 해 보세요."),
     "refund": ("↩ 환불·반품", r"환불|반품|교환|취소|돈 돌려",
@@ -6978,6 +6996,87 @@ def sup_speakable(text):
     t = re.sub(r"\s+([,.])", r"\1", t)
     t = re.sub(r",\s*,", ",", t).replace(" 으로", "으로").replace(" 로 ", "로 ")
     return t.strip(" .,")
+
+
+# ---------- 숫자를 한국어로 읽기 (자연스러운 목소리용) ----------
+# 전화번호·0으로 시작하는 번호·가려진 번호 끝자리는 ⟦마디|마디⟧ 표시로 남겨서 한 자리씩 또박또박 따로 읽음
+_KO_SINO="영일이삼사오육칠팔구"
+_KO_DIG={"0":"공","1":"일","2":"이","3":"삼","4":"사","5":"오","6":"육","7":"칠","8":"팔","9":"구"}
+_KO_N1=["","한","두","세","네","다섯","여섯","일곱","여덟","아홉"]
+_KO_N10=["","열","스물","서른","마흔","쉰","예순","일흔","여든","아흔"]
+_KO_NA1=["","하나","둘","셋","넷","다섯","여섯","일곱","여덟","아홉"]
+def sup_ko_sino(n):
+    n=int(n)
+    if n==0: return "영"
+    out=""
+    units=[(10**12,"조"),(10**8,"억"),(10**4,"만")]
+    def under(x):
+        s=""
+        for v,u in ((1000,"천"),(100,"백"),(10,"십")):
+            q,x=divmod(x,v)
+            if q: s+=("" if q==1 else _KO_SINO[q])+u
+        if x: s+=_KO_SINO[x]
+        return s
+    for v,u in units:
+        q,n=divmod(n,v)
+        if q: out+=("" if (q==1 and u=="만") else under(q))+u+" "
+    out+=under(n)
+    return out.strip()
+def sup_ko_native(n, counter=True):
+    n=int(n)
+    if not 1<=n<=99: return sup_ko_sino(n)
+    t,o=divmod(n,10)
+    if counter:
+        if n==20: return "스무"
+        return _KO_N10[t]+_KO_N1[o]
+    return _KO_N10[t]+_KO_NA1[o]
+def sup_ko_digits(s): return "".join(_KO_DIG[c] for c in s if c.isdigit())
+def sup_ko_read(t):
+    # 0) 가려진 번호(82-109****535): 끝자리만 한 자리씩
+    t=re.sub(r"[\d][\d\-]*\*+[\d\-*]*", lambda m:"끝자리 ⟦"+" ".join(sup_ko_digits(re.split(r"\*+", m.group(0))[-1]))+"⟧", t)
+    # 1) 전화번호: 010-1234-5678 / 10-1234-5678 → 한 자리씩, 마디마다 쉼
+    t=re.sub(r"(?<!\d)(0?1[016789]|0\d{1,2})-(\d{3,4})-(\d{4})(?!\d)", lambda m:"⟦"+"|".join(" ".join(sup_ko_digits(x)) for x in m.groups())+"⟧", t)
+    # 2) 날짜·시간
+    MON={"6":"유","06":"유","10":"시"}
+    t=re.sub(r"(\d{4})[-./](\d{1,2})[-./](\d{1,2})", lambda m:f"{sup_ko_sino(m[1])} 년 {MON.get(m[2], sup_ko_sino(m[2]))}월 {sup_ko_sino(m[3])} 일", t)
+    t=re.sub(r"(?<!\d)(6|10)\s*월", lambda m:MON[m[1]]+"월", t)
+    t=re.sub(r"(\d{1,2}):(\d{2})", lambda m:f"{sup_ko_native(m[1])} 시"+("" if m[2]=="00" else f" {sup_ko_sino(m[2])} 분"), t)
+    # 3) 0으로 시작하는 번호(010, 02)는 한 자리씩
+    t=re.sub(r"(?<![\d,.])(0\d{1,3})(?![\d,.])", lambda m:"⟦"+" ".join(sup_ko_digits(m.group(1)))+"⟧", t)
+    # 4) 분수·범위
+    t=re.sub(r"(\d+)\s*/\s*(\d+)", lambda m:f"{sup_ko_native(m[2])} 개 중 {'첫' if m[1]=='1' else sup_ko_native(m[1])} 번째", t)
+    t=re.sub(r"(\d+)\s*[~∼-]\s*(?=\d)", lambda m:sup_ko_sino(m[1])+"에서 ", t)
+    # 5) 금액·퍼센트·단위
+    t=re.sub(r"(\d[\d,]*)\s*원", lambda m:sup_ko_sino(m[1].replace(",",""))+" 원", t)
+    t=re.sub(r"(\d[\d,]*)\s*달러", lambda m:sup_ko_sino(m[1].replace(",",""))+" 달러", t)
+    t=re.sub(r"(\d+(?:\.\d+)?)\s*%", lambda m:(sup_ko_sino(m[1].split(".")[0])+(" 점 "+sup_ko_digits(m[1].split(".")[1]) if "." in m[1] else ""))+" 퍼센트", t)
+    t=re.sub(r"(\d+)\s*(세|살)", lambda m:sup_ko_native(m[1])+" 살", t)
+    t=re.sub(r"(\d+)\s*(개|명|시간|번째|장|대|마리|권|잔|군데|자리|가지|통)", lambda m:sup_ko_native(m[1])+" "+m[2], t)
+    t=re.sub(r"(\d+)\s*(일|분|초|월|년|번|층|호|단계|주|kg|g)", lambda m:sup_ko_sino(m[1])+" "+m[2], t)
+    t=re.sub(r"(\d+)\.(\d+)", lambda m:sup_ko_sino(m[1])+" 점 "+sup_ko_digits(m[2]), t)
+    t=re.sub(r"\d[\d,]*", lambda m:sup_ko_sino(m[0].replace(",","")), t)
+    return re.sub(r"\s+"," ",t).strip()
+
+
+def sup_ko_plain(t):
+    """⟦ ⟧ 표시를 쉼표로 (Windows 목소리용)"""
+    return re.sub(r"⟦([^⟧]*)⟧", lambda m: ", ".join(m.group(1).split("|")), t)
+
+
+# 자연스러운 목소리 (Supertonic 3 · 한국 회사 Supertone 모델 · PC 안에서만). 처음 한 번 받음
+SUP_NAT = {
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/"
+           "sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2",
+    "sha256": "82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427",
+    "size": 128774318,
+    "dir": "sherpa-onnx-supertonic-3-tts-int8-2026-05-11",
+    "files": {"duration_predictor.int8.onnx": 3700147, "text_encoder.int8.onnx": 36416150,
+              "vector_estimator.int8.onnx": 78400833, "vocoder.int8.onnx": 25991073, "tts.json": 8253,
+              "unicode_indexer.bin": 262144, "voice.bin": 517168},
+}
+SUP_NAT_BASE = {"slow": 0.85, "normal": 0.95, "fast": 1.05}   # 문장 빠르기 (느리게가 기본 · 들어 보고 0.85로 정함)
+SUP_NAT_DIGIT = 0.8                                          # 번호 마디는 또박또박
+SUP_NAT_GAP = {"sent": 0.65, "group": 0.15, "pre": 0.22, "post": 0.08}   # 쉼(초)
 
 
 SUP_TTS_RATE = {"slow": -3, "normal": -1, "fast": 1}      # Windows 목소리 빠르기 (-10 ~ 10)
@@ -7757,11 +7856,51 @@ class SupportMixin:
         k = 1.3 if self.conf.get("support_big") else 1.0
         return ("맑은 고딕", int(round(size * k))) + ((weight,) if weight else ())
 
-    def _sup_place(self, win, rect):
-        """카드를 도움받는 창 옆(오른쪽 → 왼쪽 → 화면 오른쪽 아래)에"""
+    # ---------- 카드 자리 기억 (마지막으로 닫은 곳) ----------
+    def card_pos_save(self, key, x, y):
+        pos = dict(self.conf.get("card_pos") or {})
+        if pos.get(key) == [int(x), int(y)]:
+            return
+        pos[key] = [int(x), int(y)]
+        self.conf["card_pos"] = pos
+        save_conf(self.conf)
+
+    def card_pos_get(self, key, w=200, h=120):
+        """기억한 자리 (지금 연결된 모니터 안에 들어올 때만). 없으면 None"""
+        p_ = (self.conf.get("card_pos") or {}).get(key)
+        if not p_:
+            return None
+        x, y = int(p_[0]), int(p_[1])
         try:
+            if os.name == "nt":
+                u = _user32()
+                vx, vy, vw, vh = (u.GetSystemMetrics(76), u.GetSystemMetrics(77), u.GetSystemMetrics(78),
+                                  u.GetSystemMetrics(79))
+            else:
+                vx, vy, vw, vh = 0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+            if vw <= 0 or vh <= 0:
+                return None
+            x = max(vx, min(x, vx + vw - min(w, vw)))
+            y = max(vy, min(y, vy + vh - min(h, vh)))
+            return x, y
+        except Exception:
+            return None
+
+    def reset_card_pos(self):
+        self.conf["card_pos"] = {}
+        save_conf(self.conf)
+        self.say_text("카드 자리를 처음처럼 되돌렸어요.")
+
+    def _sup_place(self, win, rect, key="support"):
+        """카드를 마지막으로 닫은 자리에. 처음이면 도움받는 창 옆(오른쪽 → 왼쪽 → 화면 오른쪽 아래)에"""
+        try:
+            win.pos_key = key
             win.update_idletasks()
             w, h = win.winfo_reqwidth(), win.winfo_reqheight()
+            saved = self.card_pos_get(key, w, h)
+            if saved:
+                win.geometry(f"+{saved[0]}+{saved[1]}")
+                return
             L, T, R, B = rect
             if self.R - R >= w + 4:
                 x = R + 4
@@ -8286,14 +8425,18 @@ class SupportMixin:
             b.pack(side="left", padx=(0, 4))
             return b
         if st["steps_scr"]:
-            btn(row, "◀", lambda: self._sup_step(st, -1))
+            btn(row, "◀ 이전", lambda: self._sup_step(st, -1))
             btn(row, "다음 ▶", lambda: self._sup_step(st, 1), primary=True)
-            btn(row, "전체", lambda: self._sup_focus(st, None))
+            btn(row, "전체 단계", lambda: self._sup_focus(st, None))
+        row_b = tk.Frame(fr, bg="#ffffff")
+        row_b.pack(fill="x", pady=(4, 0))
         if self.conf.get("support_view", "simple") == "simple":
-            btn(row, "⬅ 간단히", lambda: (st.__setitem__("full", False), self._sup_show_card(st, res)))
-        btn(row, "🔊 읽어 주기", lambda: self._sup_read_aloud(st, res))
-        btn(row, "🔄 다시", lambda: (win._close(), self.support_help_now(st.get("goal", ""))))
-        btn(row, "지우기", self._sup_clear_marks)
+            btn(row_b, "간단히", lambda: (st.__setitem__("full", False), self._sup_show_card(st, res)))
+        btn(row_b, "소리로 읽기", lambda: self._sup_read_aloud(st, res))
+        btn(row_b, "다시 보기", lambda: (win._close(), self.support_help_now(st.get("goal", ""))))
+        btn(row_b, "표시 지우기", self._sup_clear_marks)
+        b_close = btn(row_b, "닫기", win._close)
+        b_close.pack_configure(side="right")
         cost = st.get("cost") or {}
         if res:
             won = cost.get("won")
@@ -8308,8 +8451,12 @@ class SupportMixin:
         win.bind("<Destroy>", lambda e: self._sup_clear_marks() if e.widget is win else None, add="+")
         self._sup_place(win, st.get("win") or st["rect"])
         self._sup_draw(st)
-        self.say_text(title[:40])
         self._sup_point_start()
+        key_ = (st.get("guide_name"), st.get("goal_key"), bool(res))
+        if st.get("_announced") == key_:                 # 간단히↔자세히·영역 칩: 같은 안내는 다시 말하지 않음
+            return
+        st["_announced"] = key_
+        self.say_text(title[:40])
         if self.conf.get("support_tts"):
             self._sup_read_aloud(st, res, brief=True)        # 저절로 읽을 때는 짧게 (다음 ▶마다 한 단계씩)
 
@@ -8351,7 +8498,7 @@ class SupportMixin:
         if res:
             title = res.get("screen") or "화면 도우미"
         elif guide_name:
-            title = guide_name + " 같아요"
+            title = guide_name + (", 이렇게 해요" if st.get("goal_key") else " 같아요")
         elif st.get("lines"):
             title = "화면 속 외국어"
         else:
@@ -8376,7 +8523,7 @@ class SupportMixin:
             tk.Label(box, text=(a0 if info else "⚠ " + a0), font=F(9), fg=ACC if info else WARN, bg=box["bg"],
                      anchor="w", justify="left", wraplength=W - 20).pack(fill="x")
             if len(alerts) > 1:
-                tk.Button(box, text=f"주의 {len(alerts) - 1}개 더 보기", font=F(8), relief="flat", bg=box["bg"], fg=ACC,
+                tk.Button(box, text=f"주의 {len(alerts) - 1}개 더 보기 (자세히)", font=F(8), relief="flat", bg=box["bg"], fg=ACC,
                           cursor="hand2", command=lambda: self._sup_full(st, res)).pack(anchor="w")
             if "captcha" in kinds and (pg.get("country") == "cn" or any(f["lang"] == "zh" for f in found)):
                 tk.Button(box, text="📖 그림 문제 단어장", font=F(9, "bold"), relief="flat", bg="#ffffff", fg=ACC,
@@ -8411,11 +8558,30 @@ class SupportMixin:
             if not st.get("lines"):
                 txt = "화면 글자를 읽지 못했어요." + (f" ({st['ocr_err'][:80]})" if st.get("ocr_err") else "")
             elif nf:
-                txt = f"아는 외국어 말 {nf}개를 찾았어요. 궁금한 곳에 마우스를 올리면 뜻을 알려 줘요."
+                txt = f"아는 외국어 말 {nf}개를 찾았어요. 마우스를 가져다 대면 뜻이 나와요."
             else:
-                txt = "사전에 있는 외국어 말은 없었어요. 궁금한 곳에 마우스를 올려 보세요."
+                txt = "사전에 있는 외국어 말은 없었어요. 마우스를 가져다 대면 뜻이 나와요."
             tk.Label(body, text=txt, font=F(10), fg="#3c4043", bg="#ffffff", anchor="w", justify="left",
                      wraplength=W - 20).pack(fill="x")
+        if st.get("lines"):                              # 찾을 말 적는 칸 (한국어로 적어도 외국어 버튼을 찾음)
+            sr = tk.Frame(fr, bg="#f8f9fa", padx=6, pady=4)
+            sr.pack(fill="x", pady=(0, 4))
+            tk.Label(sr, text="🔎", font=F(10), bg="#f8f9fa").pack(side="left")
+            ent = tk.Entry(sr, font=F(10), relief="solid", bd=1)
+            ent.pack(side="left", fill="x", expand=True, padx=4)
+            hint_ = "찾을 말 (예: 환불, 배송, 쿠폰)"
+            ent.insert(0, hint_)
+            ent.configure(fg="#9aa0a6")
+
+            def _clear(_e=None):
+                if ent.get() == hint_:
+                    ent.delete(0, "end")
+                    ent.configure(fg=INK)
+            ent.bind("<FocusIn>", _clear)
+            go_ = lambda _e=None: (_clear(), self._sup_find_in(st, ent.get().strip()))
+            ent.bind("<Return>", go_)
+            tk.Button(sr, text="찾기", font=F(9), relief="flat", bg=ACC, fg="white", padx=8, cursor="hand2",
+                      command=go_).pack(side="left")
         if st.get("goal_hint"):
             tk.Label(fr, text="ℹ " + st["goal_hint"], font=F(9), fg="#b06000", bg="#ffffff", anchor="w",
                      justify="left", wraplength=W).pack(fill="x")
@@ -8425,24 +8591,28 @@ class SupportMixin:
         self._sup_note = tk.Label(fr, text="", font=F(8), fg=ACC, bg="#ffffff", anchor="w", justify="left",
                                   wraplength=W)
         self._sup_note.pack(fill="x")
-        row = tk.Frame(fr, bg="#ffffff")
-        row.pack(fill="x", pady=(4, 0))
-
-        def btn(text, cmd, primary=False):
-            b = tk.Button(row, text=text, command=cmd, font=F(9), relief="flat", cursor="hand2", padx=8, pady=2,
-                          bg=ACC if primary else "#f1f3f4", fg="white" if primary else INK)
-            b.pack(side="left", padx=(0, 4))
+        def btn(parent, text, cmd, primary=False, side="left"):
+            b = tk.Button(parent, text=text, command=cmd, font=F(9, "bold") if primary else F(9), relief="flat",
+                          cursor="hand2", padx=9, pady=3, bg=ACC if primary else "#f1f3f4",
+                          fg="white" if primary else INK, activebackground="#1765cc" if primary else "#e8eaed")
+            b.pack(side=side, padx=(0, 4))
             return b
-        if steps:
-            btn("◀", lambda: self._sup_step(st, -1))
-            btn("다음 ▶", lambda: self._sup_step(st, 1), primary=True)
-        btn("🧭 다른 일", lambda: self._sup_full(st, res))
-        btn("더 보기", lambda: self._sup_full(st, res))
-        btn("🔊", lambda: self._sup_read_aloud(st, res))
-        btn("🔄", lambda: (win._close(), self.support_help_now(st.get("goal", ""))))
+        if steps:                                         # 1줄: 단계 넘기기
+            row1 = tk.Frame(fr, bg="#ffffff")
+            row1.pack(fill="x", pady=(4, 0))
+            btn(row1, "◀ 이전", lambda: self._sup_step(st, -1))
+            btn(row1, "다음 ▶", lambda: self._sup_step(st, 1), primary=True)
+        row = tk.Frame(fr, bg="#ffffff")                  # 2줄: 나머지 (그림 문자 없이 글자로)
+        row.pack(fill="x", pady=(4, 0))
+        b_goal = btn(row, "하려는 일 ▾", lambda: None)
+        b_goal.configure(command=lambda b=b_goal: self._sup_goal_menu(st, b))
+        btn(row, "자세히", lambda: self._sup_full(st, res))
+        btn(row, "소리로 읽기", lambda: self._sup_read_aloud(st, res))
+        btn(row, "다시 보기", lambda: (win._close(), self.support_help_now(st.get("goal", ""))))
+        btn(row, "닫기", win._close, side="right")
         hint = []
         if self.conf.get("support_point", True):
-            hint.append("🖱 마우스를 올리면 뜻 · Ctrl을 누르고 있으면 그 자리를 바로 읽어요")
+            hint.append("🖱 마우스를 가져다 대면 뜻이 나와요 · 그림 속 글자는 Ctrl을 누른 채로")
         cost = st.get("cost") or {}
         if res and cost.get("won"):
             hint.append(f"이번 약 {max(1, round(cost['won']))}원 · 이번 달 약 {round(self._sup_month_spent())}원")
@@ -8453,8 +8623,12 @@ class SupportMixin:
         self._sup_place(win, st.get("win") or st["rect"])
         self._sup_simple_update(st)
         self._sup_draw(st)
-        self.say_text(title[:40])
         self._sup_point_start()
+        key_ = (st.get("guide_name"), st.get("goal_key"), bool(res))
+        if st.get("_announced") == key_:                 # 간단히↔자세히·영역 칩: 같은 안내는 다시 말하지 않음
+            return
+        st["_announced"] = key_
+        self.say_text(title[:40])
         if self.conf.get("support_tts"):
             self._sup_read_aloud(st, res, brief=True)
 
@@ -8593,15 +8767,38 @@ class SupportMixin:
         if uniq:
             extra = f" ({', '.join(dict.fromkeys(names))[:40]})" if names else ""
             self.say_text(f"'{q}'{extra} — 파란 네모로 {len(uniq)}곳 표시했어요!")
+            try:
+                self._sup_note.configure(text=f"🔎 '{q}'{extra}: 화면에 파란 네모로 {len(uniq)}곳 표시했어요")
+            except Exception:
+                pass
         elif not lines:
             self.say_text("화면 글자를 읽지 못했어요." + (f" {st.get('ocr_err', '')[:60]}" if st.get("ocr_err") else ""))
         else:
             ch = self._sup_ai_choice()
+            try:
+                self._sup_note.configure(text=f"🔎 '{q}'는 이 화면에서 못 찾았어요. 다른 말로 찾거나 스크롤해 보세요.")
+            except Exception:
+                pass
             self.say_text(f"'{q}'를 화면에서 못 찾았어요." +
                           (" 숨은 메뉴일 수 있어요. '도와줘 " + q + "'라고 하면 AI가 길을 찾아 줘요." if ch else
                            " 다른 말(예: 취소 → 반품·주문 내역)로 찾아보거나, 위아래로 스크롤해 보세요."))
 
     # ---------- 읽어 주기 ----------
+    def _sup_goal_menu(self, st, widget):
+        """'🎯 하려는 일' → 물건 사기·배송 확인·환불… 고르면 그 일에 필요한 곳만 하나씩 짚음 (다시 찍지 않음)"""
+        m = tk.Menu(self.root, tearoff=0, font=self._sup_font(10))
+        for gk, (glabel, _p, _s, _h) in SUP_GOALS.items():
+            on_ = st.get("goal_key") == gk
+            m.add_command(label=("✔ " if on_ else "    ") + glabel,
+                          command=lambda k=gk: self._sup_set_goal(st, k))
+        if st.get("goal_key"):
+            m.add_separator()
+            m.add_command(label="    목적 지우기 (화면 안내로)", command=lambda: self._sup_set_goal(st, st.get("goal_key")))
+        try:
+            m.tk_popup(widget.winfo_rootx(), widget.winfo_rooty() + widget.winfo_height())
+        finally:
+            m.grab_release()
+
     def _sup_set_goal(self, st, key):
         """목적 칩을 누름: 다시 찍지 않고 읽어 둔 글자로 그 일에 필요한 곳만 짚음"""
         st["goal_key"] = None if st.get("goal_key") == key else key
@@ -8654,8 +8851,8 @@ class SupportMixin:
                 if st.get("goal_hint"):
                     say.append(sup_speakable(st["goal_hint"]))
                 elif n_:
-                    say.append(f"외국어 말 {n_}개에 한국어 뜻을 붙였어요.")
-                    say.append("무엇을 하려는지 고르거나, 찾을 말을 적어 주세요.")
+                    say.append(f"아는 외국어 말 {n_}개를 찾았어요.")
+                    say.append("마우스를 가져다 대면 뜻이 나와요. 찾고 싶은 말은 아래 칸에 적어 주세요.")
                 else:
                     say.append("사전에 있는 외국어 말은 없었어요.")
         for w_ in list(dict.fromkeys(warns))[:1 if brief else 3]:
@@ -8665,16 +8862,314 @@ class SupportMixin:
     def _sup_tts_sample(self):
         self._sup_speak(["안녕하세요, 화면 도우미예요.", "이 화면은 상품 화면 같아요.",
                          sup_ordinal(0) + ", 수량을 확인해요.", sup_ordinal(1) + ", 장바구니 담기를 눌러요.",
-                         "참고로, " + sup_speakable("홈") + "으로 가려면 왼쪽 위를 눌러요."])
+                         "참고로, " + sup_speakable("홈") + "으로 가려면 왼쪽 위를 눌러요.",
+                         "인증번호 6자리가 오면 적고, 문의는 02-123-4567로 해요."])
+
+    # ---------- 자연스러운 목소리 ----------
+    def _nat_dir(self):
+        return os.path.join(CONF_DIR, "voice", SUP_NAT["dir"])
+
+    def _nat_ready(self):
+        d = self._nat_dir()
+        try:
+            return all(os.path.getsize(os.path.join(d, f)) == n for f, n in SUP_NAT["files"].items())
+        except Exception:
+            return False
+
+    def _nat_engine(self):
+        """음성 엔진 (처음 부를 때 불러옴 · 몇 분 안 쓰면 내려놓음). 실패하면 None"""
+        eng = getattr(self, "_nat_eng", None)
+        if eng is not None:
+            return eng
+        if getattr(self, "_nat_broken", False) or not self._nat_ready():
+            return None
+        try:
+            import sherpa_onnx
+            d = self._nat_dir() + os.sep
+            cfg = sherpa_onnx.OfflineTtsConfig(model=sherpa_onnx.OfflineTtsModelConfig(
+                supertonic=sherpa_onnx.OfflineTtsSupertonicModelConfig(
+                    duration_predictor=d + "duration_predictor.int8.onnx", text_encoder=d + "text_encoder.int8.onnx",
+                    vector_estimator=d + "vector_estimator.int8.onnx", vocoder=d + "vocoder.int8.onnx",
+                    tts_json=d + "tts.json", unicode_indexer=d + "unicode_indexer.bin", voice_style=d + "voice.bin"),
+                num_threads=max(1, min(4, (os.cpu_count() or 2) - 1)), provider="cpu"))
+            self._nat_eng = sherpa_onnx.OfflineTts(cfg)
+            self._nat_sherpa = sherpa_onnx
+            return self._nat_eng
+        except Exception as e:
+            self._nat_broken = True                          # 이번 실행 동안은 Windows 목소리로
+            self._log_error(e)
+            return None
+
+    def _nat_release_later(self):
+        self._nat_touch = time.time()
+
+        def chk():
+            if time.time() - getattr(self, "_nat_touch", 0) >= 290 and getattr(self, "_nat_eng", None) is not None:
+                self._nat_eng = None                         # 메모리 돌려주기
+        try:
+            self.root.after(300000, chk)
+        except Exception:
+            pass
+
+    @staticmethod
+    def _nat_trim(s, sr, keep=0.03, th=0.012):
+        i, j = 0, len(s)
+        while i < j and abs(s[i]) < th:
+            i += 1
+        while j > i and abs(s[j - 1]) < th:
+            j -= 1
+        k = int(sr * keep)
+        return s[max(0, i - k):min(len(s), j + k)]
+
+    def _nat_render(self, sentences, rate="slow"):
+        """문장들 → (소리 [float], 표본수). 번호는 또박또박 따로, 짧은 조각은 조금 늦게 (혼자 만들면 빨라져서)"""
+        eng = self._nat_engine()
+        if eng is None:
+            return None, 0
+        sh = self._nat_sherpa
+        base = SUP_NAT_BASE.get(rate, 0.85)
+
+        def gen(t, sp):
+            g = sh.GenerationConfig()
+            g.sid, g.speed, g.extra = 0, sp, {"lang": "ko"}
+            a = eng.generate(t, g)
+            return list(a.samples), a.sample_rate
+
+        def short(t):
+            n = len(t.replace(" ", ""))
+            return base * (0.85 if n <= 8 else (0.92 if n <= 14 else 1.0))
+        out, sr = [], 44100
+        for k, sent in enumerate(sentences):
+            for p in re.split(r"(⟦[^⟧]*⟧)", sent):
+                if not p.strip():
+                    continue
+                if p.startswith("⟦"):
+                    groups = [g_ for g_ in p[1:-1].split("|") if g_.strip()]
+                    out += [0.0] * int(sr * SUP_NAT_GAP["pre"])
+                    for j, g_ in enumerate(groups):
+                        smp, sr = gen(g_, SUP_NAT_DIGIT)
+                        out += self._nat_trim(smp, sr, keep=0.05)
+                        if j < len(groups) - 1:
+                            out += [0.0] * int(sr * SUP_NAT_GAP["group"])
+                    out += [0.0] * int(sr * SUP_NAT_GAP["post"])
+                else:
+                    smp, sr = gen(p.strip(), short(p))
+                    out += self._nat_trim(smp, sr, keep=0.08)
+            if k < len(sentences) - 1:
+                out += [0.0] * int(sr * SUP_NAT_GAP["sent"])
+        return out, sr
+
+    def _nat_say(self, sentences):
+        """자연스러운 목소리로 읽기 (뒤에서 만들고 다 되면 재생 · 새로 읽으면 이전 것은 멈춤)"""
+        self._nat_seq = getattr(self, "_nat_seq", 0) + 1
+        seq = self._nat_seq
+        self._tts_stop()
+        rate = self.conf.get("support_tts_rate", "slow")
+        lines = [sup_ko_read(x) for x in sentences]
+
+        def work():
+            try:
+                with self.__dict__.setdefault("_nat_lock", threading.Lock()):
+                    if seq != self._nat_seq:
+                        return
+                    out, sr = self._nat_render(lines, rate)
+                if out is None:                              # 엔진이 안 되면 Windows 목소리로
+                    self.q.put(lambda: self._win_say([sup_ko_plain(x) for x in lines]))
+                    return
+                if seq != self._nat_seq:
+                    return
+                import wave
+                import array
+                d = os.path.join(CONF_DIR, "support_tmp")
+                os.makedirs(d, exist_ok=True)
+                path = os.path.join(d, f"tts_{seq % 2}.wav")
+                pcm = array.array("h", (max(-32768, min(32767, int(x * 32767))) for x in out))
+                with wave.open(path, "wb") as w:
+                    w.setnchannels(1)
+                    w.setsampwidth(2)
+                    w.setframerate(sr)
+                    w.writeframes(pcm.tobytes())
+                if seq == self._nat_seq and os.name == "nt":
+                    import winsound
+                    winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+                self._nat_last_wav = path
+            except Exception as e:
+                self._log_error(e)
+            finally:
+                self.q.put(self._nat_release_later)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _tts_stop(self):
+        old = getattr(self, "_sup_tts_proc", None)
+        if old and old.poll() is None:
+            try:
+                old.kill()
+            except Exception:
+                pass
+        if os.name == "nt":
+            try:
+                import winsound
+                winsound.PlaySound(None, 0)
+            except Exception:
+                pass
+
+    def _tts_voice(self):
+        """'natural'(자연스러운 목소리 · 기본) 또는 'windows'"""
+        return self.conf.get("tts_voice", "natural")
+
+    def download_nat_voice(self, then_sample=True):
+        """자연스러운 목소리 받기 (약 129MB · 공식 배포 주소 · 받은 뒤 원본과 같은지 검사)"""
+        if getattr(self, "_nat_dl", None):
+            return
+        F = self._sup_font
+        win = CardWin(self.root, self)
+        win.title("자연스러운 목소리 받기")
+        fr = tk.Frame(win, bg="#ffffff", padx=10, pady=8)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text="🔈 자연스러운 목소리 받기", font=F(12, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        tk.Label(fr, text="한국 회사 Supertone이 만든 음성 모델이에요. 처음 한 번만 받고(약 129MB), 그다음부터는 인터넷 없이 "
+                          "PC 안에서만 읽어요. 받는 동안에는 지금 목소리(Windows)로 읽어요.",
+                 font=F(9), fg="#3c4043", bg="#ffffff", anchor="w", justify="left", wraplength=420).pack(fill="x", pady=(4, 6))
+        lab = tk.Label(fr, text="준비 중...", font=F(10), fg="#1a73e8", bg="#ffffff", anchor="w")
+        lab.pack(fill="x")
+        bar = tk.Canvas(fr, width=420, height=10, bg="#e8eaed", highlightthickness=0)
+        bar.pack(fill="x", pady=(4, 6))
+        st = {"cancel": False}
+        row = tk.Frame(fr, bg="#ffffff")
+        row.pack(fill="x")
+        b_cancel = tk.Button(row, text="그만 받기", font=F(9), relief="flat", bg="#f1f3f4",
+                             command=lambda: st.__setitem__("cancel", True))
+        b_cancel.pack(side="left")
+        tk.Label(fr, text="모델 라이선스: OpenRAIL-M (Supertone) · 받은 폴더의 LICENSE·README 참고",
+                 font=F(7), fg="#80868b", bg="#ffffff", anchor="w").pack(fill="x", pady=(6, 0))
+        self._nat_dl = st
+
+        def ui(text, frac=None, done=None):
+            try:
+                if not win.winfo_exists():
+                    return
+                lab.configure(text=text)
+                if frac is not None:
+                    bar.delete("all")
+                    bar.create_rectangle(0, 0, int(420 * frac), 10, fill="#1a73e8", width=0)
+                if done is not None:
+                    b_cancel.configure(text="닫기", command=win._close)
+            except Exception:
+                pass
+
+        def work():
+            import hashlib
+            import tarfile
+            import urllib.request
+            vdir = os.path.join(CONF_DIR, "voice")
+            part = os.path.join(vdir, "download.part")
+            ok, msg = False, ""
+            try:
+                os.makedirs(vdir, exist_ok=True)
+                h = hashlib.sha256()
+                got = 0
+                req = urllib.request.Request(SUP_NAT["url"], headers={"User-Agent": "SnoopyPET"})
+                with urllib.request.urlopen(req, timeout=30) as r, open(part, "wb") as f:
+                    last = 0
+                    while True:
+                        if st["cancel"]:
+                            raise RuntimeError("그만 받았어요.")
+                        b = r.read(1 << 16)
+                        if not b:
+                            break
+                        f.write(b)
+                        h.update(b)
+                        got += len(b)
+                        if time.time() - last > 0.25:
+                            last = time.time()
+                            self.q.put(lambda g=got: ui(f"받는 중... {g / 1e6:.0f} / {SUP_NAT['size'] / 1e6:.0f}MB",
+                                                        g / SUP_NAT["size"]))
+                if got != SUP_NAT["size"] or h.hexdigest() != SUP_NAT["sha256"]:
+                    raise RuntimeError("받은 파일이 원본과 달라요 (중간에 끊겼거나 바뀐 파일). 다시 받아 주세요.")
+                self.q.put(lambda: ui("푸는 중...", 1.0))
+                root_ = os.path.realpath(vdir)
+                with tarfile.open(part, "r:bz2") as tf:
+                    for m in tf.getmembers():
+                        dest = os.path.realpath(os.path.join(vdir, m.name))
+                        if not (dest == root_ or dest.startswith(root_ + os.sep)) or not (m.isfile() or m.isdir()):
+                            raise RuntimeError("압축 파일 안에 이상한 경로가 있어요.")
+                        if not m.name.startswith(SUP_NAT["dir"]):
+                            raise RuntimeError("압축 파일 구성이 예상과 달라요.")
+                    tf.extractall(vdir)
+                ok = self._nat_ready()
+                msg = "다 받았어요! 이제 자연스러운 목소리로 읽어요." if ok else "푼 파일이 모자라요. 다시 받아 주세요."
+            except Exception as e:
+                msg = f"받지 못했어요: {str(e)[:120]}"
+                if not st["cancel"]:
+                    self._log_error(e)
+            finally:
+                try:
+                    os.remove(part)
+                except Exception:
+                    pass
+
+            def fin():
+                self._nat_dl = None
+                self._nat_broken = False
+                ui(msg, 1.0 if ok else 0.0, done=True)
+                if ok:
+                    self.conf["tts_voice"] = "natural"
+                    save_conf(self.conf)
+                    self.build_menu()
+                    if then_sample:
+                        self._sup_tts_sample()
+            self.q.put(fin)
+        threading.Thread(target=work, daemon=True).start()
+
+    def delete_nat_voice(self):
+        import shutil
+        self._nat_eng = None
+        shutil.rmtree(self._nat_dir(), ignore_errors=True)
+        self.conf["tts_voice"] = "windows"
+        save_conf(self.conf)
+        self.build_menu()
+        self.say_text("자연스러운 목소리를 지웠어요. Windows 목소리로 읽어요.")
+
+    def _nat_offer(self):
+        """자연스러운 목소리가 기본인데 아직 안 받았으면 한 번만 물어봄"""
+        if self.conf.get("nat_offered") or getattr(self, "_nat_dl", None):
+            return
+        self.conf["nat_offered"] = True
+        save_conf(self.conf)
+        F = self._sup_font
+        win = CardWin(self.root, self)
+        win.title("목소리")
+        fr = tk.Frame(win, bg="#ffffff", padx=10, pady=8)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text="🔈 더 자연스러운 목소리로 읽어 드릴까요?", font=F(11, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        tk.Label(fr, text="처음 한 번 약 129MB를 받으면, 인터넷 없이 PC 안에서 자연스러운 목소리로 읽어요. "
+                          "안 받으면 지금처럼 Windows 목소리로 읽어요. (나중에 서포트 모드 → 목소리에서도 받을 수 있어요)",
+                 font=F(9), fg="#3c4043", bg="#ffffff", anchor="w", justify="left", wraplength=400).pack(fill="x", pady=(4, 8))
+        row = tk.Frame(fr, bg="#ffffff")
+        row.pack(fill="x")
+        tk.Button(row, text="받기", font=F(9), relief="flat", bg="#1a73e8", fg="white", padx=10,
+                  command=lambda: (win._close(), self.download_nat_voice())).pack(side="left")
+        tk.Button(row, text="지금은 괜찮아요", font=F(9), relief="flat", bg="#f1f3f4", padx=10,
+                  command=win._close).pack(side="left", padx=6)
 
     def _sup_speak(self, text):
-        if os.name != "nt" or not text:
+        if not text:
             return
-        sentences = text if isinstance(text, list) else [text]
+        sentences = [re.sub(r"\s+", " ", x).strip()[:400] for x in (text if isinstance(text, list) else [text])
+                     if x and x.strip()][:24]
+        if self._tts_voice() == "natural":
+            if self._nat_ready() and not getattr(self, "_nat_broken", False):
+                self._nat_say(sentences)
+                return
+            self.q.put(self._nat_offer)                      # 아직 안 받았으면 한 번만 물어봄
+        self._win_say([sup_ko_plain(sup_ko_read(x)) for x in sentences])
+
+    def _win_say(self, sentences):
+        """Windows 목소리(Heami 등)로 읽기"""
+        if os.name != "nt" or not sentences:
+            return
         try:
-            old = getattr(self, "_sup_tts_proc", None)
-            if old and old.poll() is None:
-                old.kill()
+            self._tts_stop()
             d = os.path.join(CONF_DIR, "support_tmp")
             os.makedirs(d, exist_ok=True)
             txt = os.path.join(d, "tts.txt")
@@ -8791,7 +9286,12 @@ class SupportMixin:
                 self.support_help_now("", query=q)
         e.bind("<Return>", go)
         tk.Button(fr, text="찾기", command=go).pack(anchor="e")
-        win.geometry(f"+{int(max(self.L, min(self.x, self.R - 360)))}+{int(max(self.T, self.y - 160))}")
+        win.pos_key = "support_find"
+        saved = self.card_pos_get("support_find", 360, 160)
+        if saved:
+            win.geometry(f"+{saved[0]}+{saved[1]}")
+        else:
+            win.geometry(f"+{int(max(self.L, min(self.x, self.R - 360)))}+{int(max(self.T, self.y - 160))}")
         win.after(50, e.focus_force)
 
     def _sup_install_ocr(self, lang):
@@ -9867,6 +10367,7 @@ class SupportMixin:
         lim = self._sup_limit()
         sub.add_command(label=f"💰 유료 AI 월 한도: {'제한 없음' if lim == 0 else f'{lim:,}원'} "
                               f"(이번 달 약 {round(self._sup_month_spent()):,}원) ▸ 바꾸기...", command=self.set_support_limit)
+        sub.add_command(label="안내 카드 자리 처음처럼 (마지막 닫은 자리 잊기)", command=self.reset_card_pos)
         sub.add_command(label="📋 번역 저장하기 (원문 복사 → 번역 복사)", command=self.start_trans_learn)
         sub.add_command(label=f"📝 저장한 번역 보기·지우기 ({len(self._sup_trans_db())}개)", command=self.open_trans_list)
         sub.add_command(label="번역 저장(학습)하는 법", command=self.show_trans_learn_help)
@@ -9888,6 +10389,29 @@ class SupportMixin:
         sp_m.add_separator()
         sp_m.add_command(label="🔊 지금 빠르기로 들어 보기", command=self._sup_tts_sample)
         sub.add_cascade(label="읽어 주는 빠르기", menu=sp_m)
+        vo_m = tk.Menu(sub, tearoff=0)
+        ready = self._nat_ready()
+        self._voice_var = tk.StringVar(value=self._tts_voice())
+
+        def pick(v):
+            self.conf["tts_voice"] = v
+            save_conf(self.conf)
+            if v == "natural" and not self._nat_ready():
+                self.download_nat_voice()
+            else:
+                self._sup_tts_sample()
+        vo_m.add_radiobutton(label="자연스러운 목소리 (추천 · PC 안에서)" + ("" if ready else " — 받아야 해요"),
+                             value="natural", variable=self._voice_var, command=lambda: pick("natural"))
+        vo_m.add_radiobutton(label="Windows 목소리 (Heami)", value="windows", variable=self._voice_var,
+                             command=lambda: pick("windows"))
+        vo_m.add_separator()
+        if ready:
+            vo_m.add_command(label="자연스러운 목소리 지우기 (약 145MB 비우기)", command=self.delete_nat_voice)
+        else:
+            vo_m.add_command(label="⬇ 자연스러운 목소리 받기 (약 129MB)...", command=self.download_nat_voice)
+        vo_m.add_command(label="🔊 들어 보기", command=self._sup_tts_sample)
+        sub.add_cascade(label="🔈 목소리 (지금: " + ("자연스러운 목소리" if self._tts_voice() == "natural" and ready
+                                                 else "Windows") + ")", menu=vo_m)
         m.add_cascade(label="🙋 서포트 모드 (화면 도우미)" + (" · 켜짐" if on else ""), menu=sub)
         m.add_separator()
 
