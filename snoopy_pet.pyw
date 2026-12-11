@@ -7682,7 +7682,9 @@ PageUp/PageDown 쪽 넘기기 · Ctrl+휠 확대 · Ctrl+F 찾기 · B 책갈피
 · [🖥 바탕화면에 바로가기]를 누르면 바탕화면에 '스누피 폴더' 바로가기가 생겨요."""),
 
     ("record", "🎙 녹음·받아쓰기", """【녹음하기】
-· 우클릭 → 🎙 녹음·받아쓰기 → 녹음 시작, 또는 트레이 아이콘·서포트 메뉴 → 녹음 시작.
+· 우클릭 → 🎙 녹음·받아쓰기, 또는 트레이 아이콘·서포트 메뉴에서:
+  - 녹음기…: 창이 먼저 떠요. 마이크·파일 이름·저장 곳을 확인하고 [● 녹음 시작]을 눌러요.
+  - 녹음 바로 시작: 지난번 마이크와 저장 곳으로 곧장 녹음해요.
 · 녹음 중에는 스누피 머리 위에 빨간 점과 시간이 보여요. 끝낼 때는 녹음기 창·우클릭·트레이·서포트 메뉴 어디서든 '녹음 끝내고 저장'.
 · 잠깐 멈춤: 쉬는 시간·사적인 이야기는 빼고 녹음해요. 📌 여기 표시: 중요한 순간을 표시해 두면 받아쓸 때 그 자리에 들어가요.
 · 소리가 10초 넘게 안 들어오거나 너무 크면 알려 줘요. 1분마다 나눠 저장해서 갑자기 꺼져도 그때까지는 남아요.
@@ -18812,12 +18814,11 @@ class RecorderMixin:
                 m.add_command(label="이어서 녹음" if r["paused"] else "잠깐 멈춤", command=self.rec_pause)
                 m.add_command(label="📌 여기 표시", command=self.rec_mark)
                 m.add_command(label="녹음기 창 보기", command=self.rec_window)
-        else:
-            m.add_command(label="🎙 녹음 시작" if not short else "녹음 시작", command=lambda: self.rec_window(start=True))
+        else:                                              # 녹음기…: 마이크·이름·저장 곳을 고른 뒤 시작 / 바로 시작: 지난 설정으로 곧장
+            m.add_command(label="녹음기…" if short else "🎙 녹음기…", command=self.rec_window)
+            m.add_command(label="녹음 바로 시작" if short else "● 녹음 바로 시작", command=lambda: self.rec_window(start=True))
         m.add_command(label="녹음 파일을 글로…" if short else "📝 녹음 파일을 글로…", command=self.stt_dialog)
         if not short:
-            if not r:
-                m.add_command(label="녹음기 열기 (마이크 고르기)", command=self.rec_window)
             m.add_command(label="📂 녹음 폴더 열기", command=lambda: self._bk_open_near(self._rec_dir()))
 
     def _rec_dir(self):
@@ -28710,8 +28711,10 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             M(lambda item: f"{self.name} 보이기" if self.hidden else f"{self.name} 숨기기",
               post(self.toggle_hidden), default=True),
             M(f"{self.name}에게 물어보기", post(self.ask_ai)),
-            M(lambda item: (f"⏹ 녹음 끝내고 저장 ({stt_hms(self._rec_sec())})" if getattr(self, "_rec", None) else "🎙 녹음 시작"),
-              post(lambda: self.rec_stop() if getattr(self, "_rec", None) else self.rec_window(start=True))),
+            M(lambda item: (f"⏹ 녹음 끝내고 저장 ({stt_hms(self._rec_sec())})" if getattr(self, "_rec", None) else "🎙 녹음기…"),
+              post(lambda: self.rec_stop() if getattr(self, "_rec", None) else self.rec_window())),
+            M("● 녹음 바로 시작", post(lambda: self.rec_window(start=True)),
+              visible=lambda item: not getattr(self, "_rec", None)),
             M("📝 녹음 파일을 글로…", post(self.stt_dialog)),
             M("화면 가운데로 데려오기", post(self.bring_back)),
             M("❔ 사용 설명서", post(self.show_user_guide)),
