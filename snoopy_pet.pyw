@@ -969,7 +969,8 @@ BANMAL_IMP = {"하세요":"해","드세요":"먹어","주세요":"줘","보세�
        "올려봐보세요":"올려다봐","말씀해":"말해","하시길":"하길"}
 BANMAL_PRON = [(r"(?<![가-힣])저는", "나는"), (r"(?<![가-힣])제가", "내가"), (r"(?<![가-힣])저도", "나도"), (r"(?<![가-힣])저랑", "나랑"),
         (r"(?<![가-힣])저를", "나를"), (r"(?<![가-힣])저한테", "나한테"), (r"(?<![가-힣])저요\?", "나?"), (r"(?<![가-힣])제\s", "내 "),
-        (r"(?<![가-힣])저\s", "나 "), (r"당신이에요", "너야"), (r"당신이요", "너"), (r"당신은요", "너는"), (r"당신\s*편", "네 편"), (r"당신을", "너를"), (r"당신도", "너도"), (r"당신은", "너는"), (r"당신이", "네가"),
+        (r"(?<![가-힣])저\s", "나 "), (r"당신이에요", "너야"), (r"당신이요", "너"), (r"당신은요", "너는"), (r"당신\s*편", "네 편"), (r"당신을", "너를"), (r"당신도", "너도"), (r"당신은", "너는"),
+        (r"당신이랑", "너랑"), (r"당신이라서", "너라서"), (r"당신이니까", "너니까"), (r"당신이", "네가"),
         (r"당신께", "너한테"), (r"당신의", "너의"), (r"당신", "너")]
 BANMAL_END = [  # (패턴, 바꿀 말) — 문장 끝(뒤에 공백·문장부호·이모지·끝)
     (r"아니에요", "아니야"), (r"아니예요", "아니야"), (r"이에요", "이야"), (r"예요", "야"), (r"거에요", "거야"), (r"에요", "야"), (r"이세요", "이야"),
@@ -1005,6 +1006,7 @@ def to_banmal(t):
     stop = r"(?=[\s.!?~…,]|$|[^\w가-힣])"
     for a, b in BANMAL_END:
         t = re.sub(a + stop, b, t)
+    t = re.sub(r"([가-힣])이요" + stop, lambda m: m.group(1) + ("이" if m.group(1) in "같많높깊빨듯히" else "이야"), t)   # '일이요'→'일이야' · '같이요'→'같이'
     t = re.sub(r"([가-힣])요" + stop, r"\1", t)                         # 남은 '~요' 떼기 (좋아요→좋아)
     def _ub(m):                                 # 지나갑니다 → 지나가, 높아집니다 → 높아져
         code = ord(m.group(1)) - 0xAC00
@@ -7546,6 +7548,8 @@ USER_GUIDE = (
 · 작업표시줄 오른쪽 트레이 아이콘 → 숨기기·보이기, 성격(시크·보통·활발), 모습(이름·그림), 클릭하면 할 말, PC 켤 때 자동 실행, 종료.
 · ⚡ 더블클릭: 스누피를 두 번 빠르게 누르면 고른 기능 하나가 바로 실행돼요 (처음엔 ⏰ 타이머·알람).
   바꾸기: 우클릭 → ⚙ 설정 → 스누피 더블클릭 기능.
+· 💬 이어 말하기: 스누피가 한 말에 '왜?', '진짜?', '그래서?', '일?'처럼 짧게 되물으면 AI 없이도 이어서 대답해요.
+  더 길게 자연스럽게 수다 떨고 싶다면 '나만의 AI'(내 PC · 무료)를 연결해 보세요.
 · 🌫 반투명: 스누피와 말풍선을 흐리게 해서 뒤 화면이 비쳐 보이게 (85% · 70% · 55% · 40%).
   마우스를 올리면 잠깐 진하게 돌아와서 누르기 쉬워요. 우클릭 → ⚙ 설정 → 반투명, 또는 트레이 → 모습.
 · 캐릭터 바꾸기: 트레이 아이콘 → 모습 → 캐릭터 고르기. 걷는 모습과 트레이·서포트 말풍선 얼굴이 함께 바뀌어요.
@@ -22240,6 +22244,173 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
     CHAT_FALLBACK = ("그렇군요! 더 얘기해 줘요 😊", "음음, 듣고 있어요!", "그랬구나~ 이야기해 줘서 고마워요 🐾",
                      "오호, 그래서요? 🐶", "스누피는 늘 당신 편이에요!")
 
+    # ---------- 💬 이어 말하기: 방금 스누피가 한 말에 '왜?', '진짜?', '일?' 하고 되물으면 이어서 대답 (AI 없이 · 무료) ----------
+    TALK_TOPICS = (                                  # 스누피가 한 말 속 낱말 → 주제 (앞에 있을수록 먼저)
+        ("work", r"일하는|일하|업무|감독"), ("patrol", r"순찰|지키|경비"), ("snack", r"간식|사료|뼈다귀|🦴"),
+        ("walk", r"산책|걸어|뛰어다"), ("nap", r"낮잠|자는|쉬는\s*중|쉬어|졸"), ("song", r"노래|🎵"),
+        ("think", r"고민|생각\s*중"), ("tail", r"꼬리"), ("dream", r"꿈"), ("bird", r"새\s*감시|새가|🐦"),
+    )
+    WORD_TOPIC = {"일": "work", "업무": "work", "순찰": "patrol", "경비": "patrol", "간식": "snack", "사료": "snack",
+                  "뼈다귀": "snack", "밥": "snack", "산책": "walk", "낮잠": "nap", "잠": "nap", "노래": "song",
+                  "고민": "think", "꼬리": "tail", "꿈": "dream", "새": "bird", "참새": "bird"}
+    FOLLOW_KINDS = (
+        ("why", r"왜|어째서|웨\?|why"), ("real", r"진짜|정말|레알|참말|사실|확실|거짓말|뻥"),
+        ("how", r"어떻게|어케|어떡"), ("where", r"어디"), ("when", r"언제|몇\s*시"), ("who", r"누구|누가"),
+        ("then", r"그래서|그리고|그\s*다음|다음은|그럼|그\s*담|또\s*[?？]?$"),
+        ("what", r"뭔데|뭐\s*하는데|무슨|어떤|뭐야|뭐\s*[?？]|뭐임|머임|뭐지|뭐가"),
+    )
+    FOLLOW = {                                       # 주제 → 되물음 종류 → (대답들, 다음 주제)
+        "work": {"what": (("응, 아주 중요한 일이에요. 창밖 새 감시하기! 🐦", "화면 구석구석 먼지 없나 냄새 맡는 일이요 🐾",
+                           "당신이 일 잘하나 지켜보는 일이요. 말하자면 감독관이에요 😎"), "bird"),
+                 "why": (("새가 저보다 먼저 간식 찾으면 안 되잖아요!", "누군가는 해야 하는 일이니까요. 그게 저예요 🐶"), "bird"),
+                 "real": (("진짜예요! 아… 사실 간식 생각도 반쯤 했어요 😅", "그럼요, 근무 중이에요. 꼬리가 바빠요 🐾"), "snack"),
+                 "how": (("코로 킁킁, 귀는 쫑긋! 프로의 방식이에요 🐾",), None),
+                 "then": (("일 끝나면 간식 받는 거예요. 그게 계약 조건이에요 🦴",), "snack"),
+                 "when": (("당신이 화면 켜 놓은 동안 계속이요! 야근 수당은 간식으로 받아요 🦴",), "snack"),
+                 "who": (("혼자 하는 일인데… 당신이 같이 해 주면 더 빨라요! 🐾",), None)},
+        "bird": {"what": (("창밖에 참새가 자꾸 기웃거려요. 제 간식을 노리는 것 같아요 🐦",), "snack"),
+                 "why": (("새가 저보다 먼저 간식 찾으면 큰일이거든요. 이건 자존심 문제예요 😤",), "snack"),
+                 "real": (("진짜예요! 방금도 한 마리 지나갔어요. 못 봤어요? 👀",), None),
+                 "how": (("유리창에 코 붙이고 꼼짝 않고 보는 거예요. 콧자국은… 비밀이에요 🐽",), None),
+                 "then": (("새가 가면 저는 승리의 낮잠을 자요 😴",), "nap")},
+        "patrol": {"what": (("화면에 이상한 창 없나 살피는 거요! 수상하면 멍! 하고 짖을게요 🐶",), None),
+                   "why": (("당신 화면은 제가 지켜야죠. 경비견이니까요 💂",), None),
+                   "real": (("진짜예요. 방금도 수상한 마우스 커서를 봤어요 👀",), None),
+                   "how": (("왼쪽 끝에서 오른쪽 끝까지 꼼꼼히 걸어요 🐾",), "walk"),
+                   "then": (("순찰 끝나면 낮잠이에요. 근무 교대 시간이에요 😴",), "nap")},
+        "snack": {"what": (("뼈다귀 모양 간식이요! 생각만 해도 꼬리가 흔들려요 🦴",), None),
+                  "why": (("간식은 이유가 필요 없어요. 그냥 행복이에요 😋",), None),
+                  "real": (("진짜예요… 지금도 간식 생각 중이에요 🤤",), None),
+                  "how": (("한입에 꿀꺽! 씹는 건 사치예요 😆",), None),
+                  "when": (("언제든 환영이에요! 특히 지금이요 🦴",), None),
+                  "who": (("간식 주는 사람이 제일 좋아요. 혹시… 당신이에요? 👀",), None),
+                  "then": (("간식 먹고 나면 산책이죠!",), "walk")},
+        "walk": {"what": (("화면 끝에서 끝까지 걷는 산책이요! 오늘만 서른 바퀴는 돌았어요 🐾",), None),
+                 "where": (("작업 표시줄 위가 제일 좋아요. 길이 평평하거든요 🐶",), None),
+                 "why": (("산책해야 건강하죠. 당신도 잠깐 일어나서 걸어요!",), None),
+                 "real": (("진짜예요. 다리가 짧아서 남들보다 두 배로 걸어요 🐾",), None),
+                 "who": (("당신이랑 같이 가면 제일 좋아요 🐾",), None),
+                 "then": (("산책 다음은 물 한 모금, 그리고 낮잠이요!",), "nap")},
+        "nap": {"what": (("화면 구석에서 꼬리 말고 자는 거요 😴",), None),
+                "why": (("강아지는 하루 열두 시간은 자야 해요. 과학이에요 🧪",), None),
+                "where": (("모니터 아래쪽이 따뜻해서 좋아요 🛏️",), None),
+                "when": (("배부르면 바로요! 지금도 살짝 졸려요 😪",), None),
+                "real": (("진짜예요. 자는 척하면서 다 듣고 있지만요 👂",), None),
+                "then": (("일어나면 간식이죠! 순서가 중요해요 🦴",), "snack")},
+        "song": {"what": (("멍멍송이요! '노래 불러줘'라고 하면 들려줄게요 🎵",), None),
+                 "why": (("노래하면 꼬리가 박자를 맞춰요 🎶",), None),
+                 "real": (("진짜예요! 음정은… 마음으로 들어 줘요 😅",), None),
+                 "how": (("목청 가다듬고 멍~ 하면 돼요. 쉬워요! 🎤",), None)},
+        "think": {"what": (("다음엔 어디로 산책 갈지요! 왼쪽? 오른쪽? 🤔",), "walk"),
+                  "why": (("고민해야 더 좋은 산책길을 찾죠. 강아지도 계획이 있어요 🗺️",), "walk"),
+                  "then": (("결국 간식 있는 쪽으로 갈 것 같아요 🦴",), "snack")},
+        "tail": {"what": (("꼬리는 제 기분 표시등이에요. 지금은 최고 속도예요 🌀",), None),
+                 "why": (("당신이 말 걸어 주니까 저절로 흔들려요 🐾",), None),
+                 "real": (("진짜예요. 보여 주고 싶은데 화면이라 아쉬워요 🐶",), None)},
+        "dream": {"what": (("뼈다귀가 비처럼 내리는 꿈이요! 🦴🌧️",), None),
+                  "real": (("진짜예요. 깨 보니 베개를 물고 있었어요 😅",), None)},
+    }
+    FOLLOW_ANY = {                                   # 주제에 맞는 대답이 없을 때 (되물어서 대화를 이어 감)
+        "why": ("음… 그건 강아지만의 비밀이에요 🤫 당신은 오늘 어땠어요?", "왜냐면… 그게 제 일이니까요! 헤헤 🐶",
+                "이유는 간단해요. 당신 옆에 있고 싶어서요 🐾"),
+        "real": ("그럼요, 진짜예요! 강아지는 거짓말을 못 해요 🐶", "반은 진짜, 반은 꼬리 흔들기예요 헤헤 🐾"),
+        "how": ("코랑 꼬리로요! 강아지는 그게 다예요 🐾", "그건… 해 보면 알아요! 당신은 어떻게 했을 것 같아요?"),
+        "where": ("이 화면 위 어딘가요! 🐾", "당신 바로 옆이요 🐶"),
+        "when": ("지금! 바로 지금이요 🐶", "당신이 부를 때면 언제든지요 🐾"),
+        "who": ("저 혼자요. 아니, 당신이랑 같이요! 🐾", "그건 비밀이에요 🤫 당신은 누구랑 있었어요?"),
+        "then": ("그래서… 지금 당신이랑 얘기하는 중이죠! 🐶", "그다음은 낮잠이에요. 순서가 중요해요 😴",
+                 "그게 끝이에요! 이번엔 당신 이야기 해 줘요 🐾"),
+        "what": ("별거 아니에요. 그냥 강아지 일이요! 당신은 지금 뭐 해요?", "음… 말하자면 길어요. 간식 하나면 다 말해 줄게요 🦴"),
+        "unknown": ("{w}? 음… 강아지 사전에는 없는 말이에요 🐶 무슨 뜻이에요?", "{w}요? 냄새로는 잘 모르겠어요. 알려 줄래요? 🐾",
+                    "{w}… 그건 잘 모르지만 당신이 말하니까 궁금해요! 🐶"),
+        "echo": ("{w}! 듣고 보니 신기하죠? 🐶", "맞아요, {w}! 강아지한테는 아주 중요한 거예요 🐾",
+                 "{w}… 더 궁금해요? 그건 다음에 간식이랑 같이 알려 줄게요 🦴"),
+    }
+    FOLLOW_SKIP = re.compile(r"\d|알람|타이머|메모|열어|켜|꺼|실행|찾아|검색|날씨|메일|일정|번역|계산|노래\s*불러|춤")
+
+    def _talk_topic(self, line):
+        for tid, pat in self.TALK_TOPICS:
+            if re.search(pat, line or ""):
+                return tid
+        return None
+
+    def _talk_follow(self, prompt):
+        """방금 스누피가 한 말(5분 안)에 짧게 되물으면 이어서 대답. 대답했으면 True"""
+        ctx = getattr(self, "_talk_ctx", None)
+        t = (prompt or "").strip()
+        if not ctx or time.time() - ctx["t"] > 300 or not t or len(t) > 15:
+            return False
+        last = getattr(self, "_last_said", None)             # 스누피가 마지막으로 한 말이 그 대화일 때만
+        if not last or last[0] != ctx.get("said"):
+            return False
+        if self.FOLLOW_SKIP.search(t) or re.search(r"줘|주세요|해\s*봐|할래|해\s*줄래", t) or CRISIS_TALK.search(t):
+            return False
+        kind = next((k for k, pat in self.FOLLOW_KINDS if re.search(pat, t, re.IGNORECASE)), None)
+        word = re.sub(r"[?？!~.…\s]+$", "", t)
+        word = re.sub(r"(이요|이에요|예요|요|이|가|은|는|을|를|도|만|이라고|라고|라니|이라니)$", "", word).strip()
+        one = bool(word) and len(word) <= 8 and not kind and " " not in word and bool(re.search(r"[?？]$", t))
+        wtopic = self.WORD_TOPIC.get(word) if one else None
+        echo = one and (word in (ctx.get("raw") or "") or bool(wtopic))
+        unknown = one and not echo                   # '양자역학?'처럼 모르는 낱말 하나만 되물음
+        if not kind and not echo and not unknown:
+            return False
+        topic = ctx.get("topic")
+        if echo:                                     # '일?' → 그 낱말로 주제 다시 잡기
+            topic = wtopic or self._talk_topic(word) or topic
+            kind = "what"
+        if unknown:
+            if len(word) > 4 or self._talk_topic(word) is None and re.search(r"[A-Za-z0-9]", word):
+                return False                         # 긴 낱말·영어는 정말 궁금한 것일 수 있음 → 원래대로 (위키·AI)
+            kind = "unknown"
+        ent = (self.FOLLOW.get(topic) or {}).get(kind)
+        if ent:
+            lines, nxt = ent
+            line = self._pick_line(f"f_{topic}_{kind}", lines)
+            ctx["generic"] = 0
+        else:
+            pk = "echo" if echo else kind
+            pool = self.FOLLOW_ANY.get(pk, self.FOLLOW_ANY["what"])
+            line = self._pick_line(f"f_any_{pk}", pool).replace("{w}", word)
+            nxt = topic
+            ctx["generic"] = ctx.get("generic", 0) + 1
+        self._log_route(f"이어 말하기({topic or '-'}·{kind})")
+        gen = ctx.get("generic", 0)
+        self._say_local(prompt, line)
+        self._talk_ctx.update({"topic": nxt or topic, "generic": gen, "depth": ctx.get("depth", 0) + 1})
+        if gen >= 2:
+            self.root.after(1800, self._ai_chat_hint)
+        return True
+
+    def _ai_chat_hint(self):
+        """이어 말하기가 막힐 때 하루 한 번: 나만의 AI를 연결하면 더 자연스럽게 수다 (끌 수 있음)"""
+        if self.conf.get("ai_chat_hint_off") or (self._ai_on() and self._ai_connected()):
+            return
+        today = datetime.date.today().isoformat()
+        if self.conf.get("ai_chat_hint_day") == today:
+            return
+        self.conf["ai_chat_hint_day"] = today
+        save_conf(self.conf)
+        win = CardWin(self.root, self)
+        self._only_one("ai_chat_hint", win)
+        win.title(f"{self.name}: 더 길게 수다 떨고 싶다면")
+        win.attributes("-topmost", True)
+        f = tk.Frame(win, padx=16, pady=12)
+        f.pack(fill="both", expand=True)
+        tk.Label(f, text="💡 더 자연스럽게 이어서 대화하고 싶다면", font=("맑은 고딕", 10, "bold"), anchor="w").pack(fill="x")
+        tk.Label(f, text=f"지금 {self.name}는 AI 없이 정해 둔 말로 대답해서, 몇 번 넘게 이어 가기는 어려워요.\n"
+                         "'나만의 AI'(내 PC 안 · 무료 · 인터넷 없이)를 연결하면 앞 대화를 기억하며 길게 수다 떨 수 있어요.\n"
+                         "대화 내용은 PC 밖으로 나가지 않아요.",
+                 font=("맑은 고딕", 9), fg="#3c4043", justify="left", anchor="w").pack(fill="x", pady=(4, 10))
+        row = tk.Frame(f)
+        row.pack(fill="x")
+        tk.Button(row, text="닫기", padx=10, command=win.destroy).pack(side="right")
+        tk.Button(row, text="다시 보지 않기", padx=8,
+                  command=lambda: (self.conf.__setitem__("ai_chat_hint_off", True), save_conf(self.conf),
+                                   win.destroy())).pack(side="right", padx=6)
+        tk.Button(row, text="나만의 AI 연결하기…", padx=10, bg="#7b1fa2", fg="white",
+                  command=lambda: (win.destroy(), self.open_ollama_setup())).pack(side="right")
+        self._place_clear_of_pet(win)
+
     def _pick_line(self, key, lines):
         """같은 말 반복 막기: 한 묶음의 말을 섞어서 다 한 번씩 쓴 뒤에야 다시 섞음 + 바로 전에 한 말은 피함"""
         bags = self.__dict__.setdefault("_chat_bags", {})
@@ -22306,6 +22477,9 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             return
         if re.search(self.CHAT_REPORT[0], t):
             self._say_local(text, self._pick_line("report", self.CHAT_REPORT[1]))
+            return
+        if isq and not getattr(self, "_chat_forced", False) and not (self._ai_on() and self._ai_connected()) \
+                and self._talk_follow(t):
             return
         if isq and not getattr(self, "_chat_forced", False):
             if self._ai_on() and self._ai_connected():
@@ -22528,6 +22702,9 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
 
     def _say_local(self, text, line, borrowed=False):
         self._log_route("스누피 대화" + (" (대화 데이터)" if borrowed else ""))
+        old = getattr(self, "_talk_ctx", None) or {}
+        self._talk_ctx = {"t": time.time(), "raw": line, "topic": self._talk_topic(line) or old.get("topic"),
+                          "generic": 0, "depth": 0}
         """스누피가 직접 한 대답: 말풍선 + 기록 (외부 AI에 넘길 때 참고, 같은 말 반복 시 '다르게 해 줄까요?')"""
         h = datetime.datetime.now().hour
         if 0 <= h < 4 and time.time() - getattr(self, "_late_said", 0) > 1800 and not re.search(r"자|밤|🌙", line):
@@ -22540,6 +22717,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         if cur is not None and not cur.get("reply"):
             cur["reply"] = line
         self.say_text(line)
+        self._talk_ctx["said"] = getattr(self, "_last_said", (line, 0))[0]   # 그 뒤 다른 말을 했으면 이어 말하기 안 함
         now = time.time()
         rec = [r for r in getattr(self, "_chat_recent", []) if now - r[2] < 600][-2:]
         rec.append((text.strip()[:80], line[:80], now))
@@ -24197,6 +24375,11 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                 and not CRISIS_TALK.search(prompt)):
             self._last_local = None
             self.open_redo_card(prompt)
+            return
+        # 💬 스누피 혼자 한 말에 이어진 되물음 ('일?' '왜?' '진짜?') — AI가 없을 때. '뭐라고?'는 아래에서 다시 말해 줌
+        if not force and not (self._ai_on() and self._ai_connected()) \
+                and not re.fullmatch(r"(뭐라고|뭐라구|뭐라고요|다시요|응)\s*[?？]*", prompt.strip()) \
+                and self._talk_follow(prompt):
             return
         # 앞말 이어받기: '뭐라고?', '왜?', '더 알려줘'
         if not force:
