@@ -26895,6 +26895,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
 
     # ---------- 메일 정리 (스팸 등 → 휴지통, 사용자 확인 후, 한 번에 최대 500개) ----------
     MAIL_MAX = 500
+    MAIL_FIRST = 100          # '광고 메일 지워 줘': 처음 확인 창에 보여 줄 개수
+    MAIL_ROUNDS = 60          # 반복은 최대 60번(500개씩 → 3만 개)까지만
 
     def _gmail_batch(self, gmail, requests, callback, size=50):
         """Gmail 요청 여러 개를 50개씩 묶어서 보냄 (속도·한도 보호). requests: [(id, 요청), ...]"""
@@ -26911,33 +26913,59 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         query 예: 스팸함 'in:spam', 받은편지함 광고 'in:inbox category:promotions', 특정 발신자 'from:abc@example.com'
         max_results: 찾을 최대 개수 (1~500). '전부'를 원하면 500."""
         self._untrusted_turn = True     # 이번 질문은 메일 내용을 읽음 → PC 조작 잠금
+        return self._find_emails_core(query, None, max_results)
+
+    def _find_emails_core(self, query, labels, max_results, exclude=(), no_star=False):
+        """query(Gmail 검색어) 또는 labels(라벨 목록)로 메일을 찾음.
+        라벨로 찾으면 Gmail 검색 색인이 늦게 바뀌는 문제(방금 지운 메일이 또 나옴)가 없음.
+        어느 쪽이든 이미 휴지통에 있는 메일은 빼고 셈."""
         creds = self.get_google_creds(interactive=False)
         if not creds:
             return "Google 계정이 연결되어 있지 않아요. 메뉴에서 Google 계정 로그인을 먼저 해 주세요."
+        query = query or ""
         try:
             n = min(max(int(max_results), 1), self.MAIL_MAX)
             gmail = build("gmail", "v1", credentials=creds)
             ids, token = [], None
-            while len(ids) < n:
-                r = gmail.users().messages().list(userId="me", q=query, maxResults=min(500, n - len(ids)),
-                                                  pageToken=token).execute()
-                ids += [m["id"] for m in r.get("messages", [])]
+            want = n + 50                                    # 휴지통이라 빠질 몫을 조금 더 찾아 둠
+            while len(ids) < want:
+                kw = dict(userId="me", maxResults=min(500, want - len(ids)), pageToken=token)
+                if labels:
+                    kw["labelIds"] = list(labels)
+                    if "SPAM" in labels:
+                        kw["includeSpamTrash"] = True
+                if query:
+                    kw["q"] = query
+                r = gmail.users().messages().list(**kw).execute()
+                ids += [m["id"] for m in r.get("messages", []) if m["id"] not in exclude]
                 token = r.get("nextPageToken")
                 if not token:
                     break
             if not ids:
                 self._last_found_ids = []
-                return f"'{query}'에 해당하는 메일이 없어요."
-            info = {}
+                return f"'{query or ','.join(labels or [])}'에 해당하는 메일이 없어요."
+            info, in_trash = {}, set()
 
             def cb(rid, resp, exc):
                 if exc is None and resp:
+                    lab_ids = resp.get("labelIds") or []
+                    if "TRASH" in lab_ids or (no_star and "STARRED" in lab_ids):
+                        in_trash.add(rid)
+                        return
                     h = {x["name"]: x["value"] for x in resp.get("payload", {}).get("headers", [])}
                     info[rid] = (h.get("From", "")[:60], h.get("Subject", "(제목 없음)")[:80])
 
             reqs = [(i, gmail.users().messages().get(userId="me", id=i, format="metadata",
                                                      metadataHeaders=["From", "Subject"])) for i in ids]
             self._gmail_batch(gmail, reqs, cb, size=25)
+            fresh = [i for i in ids if i not in in_trash]
+            if len(fresh) > n:
+                fresh, token = fresh[:n], token or "more"
+            ids = fresh
+            if not ids:
+                self._last_found_ids = []
+                return f"'{query or ','.join(labels or [])}'에 해당하는 메일이 없어요. (이미 휴지통에 있는 것만 남았어요)"
+            self._last_found_more = bool(token)
             self._last_found_ids = list(ids)
             for i in ids:
                 self._found_emails[i] = info.get(i, ("", "(제목을 불러오지 못함)"))
@@ -26951,10 +26979,10 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
 
     MAIL_CLEAN = re.compile(r"(메일|이메일|편지|메일함|스팸함|받은\s*편지함)\S{0,3}\s*(?:.{0,6}?)"
                             r"(지워|지우|삭제|정리|비워|비우|치워|버려|청소)")
-    MAIL_KINDS = ((r"스팸", "in:spam", "스팸함 메일"),
-                  (r"광고|프로모션|홍보|쇼핑|마케팅|할인|이벤트", "category:promotions -in:trash", "광고(프로모션) 메일"),
-                  (r"소셜|sns|SNS|페이스북|인스타", "category:social -in:trash", "소셜 메일"),
-                  (r"업데이트|알림\s*메일|공지", "category:updates -in:trash", "알림(업데이트) 메일"))
+    MAIL_KINDS = ((r"스팸", "SPAM", "스팸함 메일"),          # Gmail 라벨로 찾음 (검색 색인보다 바로바로 맞음)
+                  (r"광고|프로모션|홍보|쇼핑|마케팅|할인|이벤트", "CATEGORY_PROMOTIONS", "광고(프로모션) 메일"),
+                  (r"소셜|sns|SNS|페이스북|인스타", "CATEGORY_SOCIAL", "소셜 메일"),
+                  (r"업데이트|알림\s*메일|공지", "CATEGORY_UPDATES", "알림(업데이트) 메일"))
 
     def _google_can_trash(self):
         """저장된 Google 로그인에 '메일 휴지통으로 옮기기' 권한이 있는지: True · False · None(모름)"""
@@ -26996,22 +27024,47 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                 "우클릭 → 🔌 AI 연결하기 → Google 계정 (메일·캘린더) → 계정 바꾸기…에서 같은 계정으로 한 번 다시 "
                 "로그인하고, 'Gmail 메일 보기·수정' 권한을 체크해 주세요. 그다음 다시 말해 주시면 돼요.")
             return True
-        q, lab = kind
-        n = self.MAIL_MAX if re.search(r"전부|다\s|모두|싹|몽땅|비워|비우", t + " ") else 100
+        self._mail_clean_run(*kind)
+        return True
+
+    def _mail_clean_run(self, label, lab):
+        """라벨(label)의 메일을 최신 순으로 100개 찾아 확인 창. (지우는 건 확인 창에서 누른 뒤에만)
+        확인 창의 '끝까지 반복'을 켜 두면 같은 종류가 없어질 때까지 이어서 휴지통으로 (별표·선택 해제한 메일은 빼고)"""
+        n = self.MAIL_FIRST
         self.say_text(f"{lab}을 찾고 있어요… 지우기 전에 목록을 보여 드릴게요.")
 
         def work():
-            r = self.find_emails(q, n)
+            self._untrusted_turn = True
+            r = self._find_emails_core(None, [label], n)
             found = list(getattr(self, "_last_found_ids", []) or [])
             if not found:
                 msg = (f"{lab}이 없어요. 깨끗해요! ✨" if "없어요" in r else r[:120])
                 self.q.put(lambda: self.say_text(msg))
                 return
+            self._mail_clean_ctx = {"ids": set(found), "label": label, "lab": lab}
             self.request_trash_emails(all_found=True)
-            more = f" (한 번에 {n}개까지 · 더 있으면 다시 말해 주세요)" if len(found) >= n else ""
+            more = " (더 있어요 · 확인 창의 '끝까지 반복'이 켜져 있으면 없어질 때까지 정리해요)" if getattr(self, "_last_found_more", False) else ""
             self.q.put(lambda: self.say_text(f"{lab} {len(found)}개를 찾았어요{more}. 확인 창에서 고른 것만 휴지통으로 옮겨요."))
         threading.Thread(target=work, daemon=True).start()
-        return True
+
+    def _mail_clean_more_card(self, label, lab, left_more):
+        """정리하고도 같은 종류 메일이 남았을 때: [이어서 찾기] (다시 확인 창이 뜸)"""
+        win = CardWin(self.root, self)
+        win.title(f"{self.name} - 메일 정리")
+        win.attributes("-topmost", True)
+        f = tk.Frame(win, padx=16, pady=14)
+        f.pack(fill="both", expand=True)
+        tk.Label(f, text=f"아직 {lab}이 남아 있어요" + (" (500개 넘게)" if left_more else ""),
+                 font=("맑은 고딕", 10, "bold"), anchor="w").pack(fill="x")
+        tk.Label(f, text="[이어서 찾기]를 누르면 남은 메일을 다시 찾아서 확인 창을 보여 드려요.\n"
+                         "(Gmail 화면의 개수는 몇 분 늦게 바뀔 수 있어요. 새로고침해 보세요)",
+                 font=("맑은 고딕", 9), fg="#5f6368", justify="left", anchor="w").pack(fill="x", pady=(4, 10))
+        row = tk.Frame(f)
+        row.pack(fill="x")
+        tk.Button(row, text="닫기", command=win.destroy, padx=10).pack(side="right")
+        tk.Button(row, text="이어서 찾기", padx=10,
+                  command=lambda: (win.destroy(), self._mail_clean_run(label, lab))).pack(side="right", padx=6)
+        self._place_clear_of_pet(win)
 
     def request_trash_emails(self, message_ids: list[str] = [], all_found: bool = False) -> str:
         """지울 메일에 대해 사용자 확인 창을 띄웁니다(직접 지우지 않음). 사용자가 확인하면 휴지통으로 이동(30일 안에 복구 가능).
@@ -27058,10 +27111,24 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         tk.Button(sel_row, text="전체 선택", command=lambda: (lb.select_set(0, "end"), refresh()), padx=6).pack(side="left")
         tk.Button(sel_row, text="전체 해제", command=lambda: (lb.select_clear(0, "end"), refresh()), padx=6).pack(side="left", padx=4)
 
+        ctx = getattr(self, "_mail_clean_ctx", None)
+        if not (ctx and {i for i, _, _ in items} <= ctx["ids"]):
+            ctx = None                                   # AI가 연 창 등: 반복 없음
+        rep_var = tk.BooleanVar(value=True)
+        if ctx:
+            tk.Checkbutton(frame, variable=rep_var, anchor="w", font=("맑은 고딕", 9), justify="left",
+                           text=f"남은 {ctx['lab']}도 없어질 때까지 계속 휴지통으로 (반복)\n"
+                                "· 위에서 선택 해제한 메일과 별표(⭐) 메일은 건드리지 않아요 · 중간에 [멈추기] 가능"
+                           ).pack(fill="x", pady=(8, 0))
+
         def do_trash():
             ids = [items[i][0] for i in lb.curselection()]
+            if ctx:
+                ctx["repeat"] = bool(rep_var.get())
+                ctx["skip"] = {it[0] for it in items} - set(ids)
             win.destroy()
             if not ids:
+                self._mail_clean_ctx = None
                 self.say_text("하나도 안 지웠어요!")
                 return
             self.say_text(f"메일 {len(ids)}개를 휴지통으로 옮기는 중...")
@@ -27069,7 +27136,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
 
         row = tk.Frame(frame)
         row.pack(fill="x", pady=(10, 0))
-        tk.Button(row, text="취소", command=win.destroy, padx=10).pack(side="right")
+        tk.Button(row, text="취소", command=lambda: (setattr(self, "_mail_clean_ctx", None), win.destroy()),
+                  padx=10).pack(side="right")
         tk.Button(row, text="휴지통으로 이동", command=do_trash, bg="#d93025", fg="white",
                   padx=10).pack(side="right", padx=6)
         self._place_clear_of_pet(win)
@@ -27090,6 +27158,106 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             self.q.put(lambda: self.say_text("Google 계정 연결이 끊겼어요. 다시 로그인해 주세요."))
             return
         gmail = build("gmail", "v1", credentials=creds)
+        ctx = getattr(self, "_mail_clean_ctx", None)
+        if ctx and not set(ids) <= ctx["ids"]:
+            ctx = None
+        done, perm = self._trash_batch(gmail, ids)
+        total, fail = len(done), len(ids) - len(done)
+        stopped = False
+        if ctx and ctx.get("repeat") and not perm:
+            # 같은 종류가 없어질 때까지 반복 (선택 해제한 것·별표·못 옮긴 것은 다시 잡지 않음)
+            self._mail_stop = False
+            self.q.put(lambda c=ctx, t=total: (self._mail_progress_card(c["lab"]),
+                                               self._mail_progress_set(f"지금까지 {t}개 옮겼어요…")))
+            skip = set(ctx.get("skip") or ()) | (set(ids) - set(done))
+            for _ in range(self.MAIL_ROUNDS):
+                if self._mail_stop:
+                    break
+                self._find_emails_core(None, [ctx["label"]], self.MAIL_MAX, exclude=skip, no_star=True)
+                nxt = [i for i in (getattr(self, "_last_found_ids", []) or []) if i not in skip]
+                if not nxt or self._mail_stop:
+                    break
+                d2, perm = self._trash_batch(gmail, nxt)
+                skip |= set(nxt) - set(d2)
+                total += len(d2)
+                fail += len(nxt) - len(d2)
+                self.q.put(lambda t=total: self._mail_progress_set(f"지금까지 {t}개 옮겼어요…"))
+                if perm or not d2:
+                    break
+            stopped = self._mail_stop
+            self.q.put(self._mail_progress_close)
+        if perm:
+            self.q.put(lambda: self.show_notice_card(
+                "메일 정리 권한이 필요해요",
+                "Google 로그인은 되어 있지만, 메일을 휴지통으로 옮기는 권한이 없는 로그인이에요.\n"
+                "(예전 버전에서 '읽기 전용'으로 로그인한 경우예요)\n\n"
+                "우클릭 → AI 연결하기 → Google 계정 로그인에서 한 번 다시 로그인하고,\n"
+                "'Gmail 메일 보기·수정' 권한을 체크해 주세요."))
+        if ctx and ctx.get("repeat"):
+            head = "정리를 멈췄어요." if stopped else "더 없어요, 정리 끝! ✨"
+            msg = (f"{ctx['lab']} {head} 모두 {total}개를 휴지통으로 옮겼어요 "
+                   f"(30일 안에 되살릴 수 있어요 · Gmail 화면엔 조금 늦게 보일 수 있어요)")
+        else:
+            msg = (f"메일 {total}개를 휴지통으로 옮겼어요! (30일 안에 되살릴 수 있어요 · "
+                   f"Gmail 화면엔 조금 늦게 보일 수 있어요)")
+        if fail:
+            msg += f" {fail}개는 옮기지 못했어요. 잠시 뒤 다시 부탁해 주세요."
+        self.q.put(lambda m=msg: self.say_text(m))
+        self._mail_clean_ctx = None
+        if ctx and not ctx.get("repeat") and done and not perm:    # 반복을 끈 경우: 남았으면 [이어서 찾기]
+            try:
+                kw = dict(userId="me", labelIds=[ctx["label"]], maxResults=10)
+                if ctx["label"] == "SPAM":
+                    kw["includeSpamTrash"] = True
+                left = gmail.users().messages().list(**kw).execute()
+                left_ids = [m["id"] for m in left.get("messages", []) if m["id"] not in set(done)]
+                left_ids = [i for i in left_ids          # 스팸함은 휴지통 것도 같이 나와서 한 번 더 거름
+                            if "TRASH" not in (gmail.users().messages().get(userId="me", id=i, format="minimal")
+                                               .execute().get("labelIds") or [])]
+                if left_ids:
+                    self.q.put(lambda c=ctx: self._mail_clean_more_card(c["label"], c["lab"], False))
+            except Exception:
+                pass
+
+    def _mail_progress_card(self, lab):
+        self._mail_progress_close()
+        win = CardWin(self.root, self)
+        win.title(f"{self.name} - 메일 정리 중")
+        win.attributes("-topmost", True)
+        f = tk.Frame(win, padx=16, pady=12)
+        f.pack(fill="both", expand=True)
+        tk.Label(f, text=f"🧹 {lab}을 없어질 때까지 정리하는 중", font=("맑은 고딕", 10, "bold"),
+                 anchor="w").pack(fill="x")
+        lbl = tk.Label(f, text="찾는 중…", font=("맑은 고딕", 9), fg="#5f6368", anchor="w")
+        lbl.pack(fill="x", pady=(4, 8))
+        btn = tk.Button(f, text="멈추기", padx=10)
+
+        def stop():
+            self._mail_stop = True
+            lbl.config(text="멈추는 중… (지금 묶음까지만 하고 멈춰요)")
+            btn.config(state="disabled")
+        btn.configure(command=stop)
+        btn.pack(anchor="e")
+        win.protocol("WM_DELETE_WINDOW", stop)
+        self._mail_prog = (win, lbl, btn)
+        self._place_clear_of_pet(win)
+
+    def _mail_progress_set(self, text):
+        try:
+            if not self._mail_stop:
+                self._mail_prog[1].config(text=text)
+        except Exception:
+            pass
+
+    def _mail_progress_close(self):
+        try:
+            self._mail_prog[0].destroy()
+        except Exception:
+            pass
+        self._mail_prog = None
+
+    def _trash_batch(self, gmail, ids):
+        """메일 묶음을 휴지통으로 (속도 제한이면 쉬었다 다시). → (옮긴 id 목록, 권한 없음 id 목록)"""
         done, perm, other = [], [], []
         last_err = {"text": ""}
         pending = list(ids)
@@ -27126,18 +27294,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             self._found_emails.pop(i, None)
         if last_err["text"]:
             self._save_last_error(last_err["text"])
-        if perm:
-            self.q.put(lambda: self.show_notice_card(
-                "메일 정리 권한이 필요해요",
-                "Google 로그인은 되어 있지만, 메일을 휴지통으로 옮기는 권한이 없는 로그인이에요.\n"
-                "(예전 버전에서 '읽기 전용'으로 로그인한 경우예요)\n\n"
-                "우클릭 → AI 연결하기 → Google 계정 로그인에서 한 번 다시 로그인하고,\n"
-                "'Gmail 메일 보기·수정' 권한을 체크해 주세요."))
-        fail = len(ids) - len(done)
-        msg = f"메일 {len(done)}개를 휴지통으로 옮겼어요! (30일 안에 되살릴 수 있어요)"
-        if fail:
-            msg += f" {fail}개는 옮기지 못했어요. 잠시 뒤 다시 부탁해 주세요."
-        self.q.put(lambda m=msg: self.say_text(m))
+        return done, perm
 
     # ---------- Gemini 붐빔(503) 대비: 재시도 → 예비 모델 ----------
     @staticmethod
