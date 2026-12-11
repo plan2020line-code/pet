@@ -7543,6 +7543,8 @@ USER_GUIDE = (
 · 길게 누르거나(0.4초) 누른 채 끌기 → 들어서 옮겨요. 창 윗변에 놓으면 그 창 위를 걸어 다녀요.
 · 우클릭 → 메뉴. 자주 쓰는 일이 위에, 설정은 아래 ⚙ 설정에 있어요.
 · 작업표시줄 오른쪽 트레이 아이콘 → 숨기기·보이기, 성격(시크·보통·활발), 모습(이름·그림), 클릭하면 할 말, PC 켤 때 자동 실행, 종료.
+· ⚡ 더블클릭: 스누피를 두 번 빠르게 누르면 고른 기능 하나가 바로 실행돼요 (처음엔 ⏰ 타이머·알람).
+  바꾸기: 우클릭 → ⚙ 설정 → 스누피 더블클릭 기능.
 · 캐릭터 바꾸기: 트레이 아이콘 → 모습 → 캐릭터 고르기. 걷는 모습과 트레이·서포트 말풍선 얼굴이 함께 바뀌어요.
   보름·코코(고양이)는 클릭할 때 하는 말과 가벼운 대화도 고양이 말로 해요 (비글 → 터앙, 뼈다귀 → 츄르…).
   내가 넣은 그림을 쓰던 중이어도 캐릭터를 고르면 바로 바뀌어요. 넣은 그림은 지우지 않고, '내가 넣은 그림 쓰기'로 다시 켤 수 있어요.
@@ -24567,8 +24569,33 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             if self.dismiss_alarm(getattr(e, "x", None), getattr(e, "y", None)):   # 알람·메모 말풍선: 클릭으로 확인
                 self._press = None
                 return
-            self.say(self.conf.get("click_talk", "cheer"))   # 짧게 클릭: 말하기
+            self._tap()                                       # 짧게 클릭: 말하기 · 두 번 빠르게: ⚡ 고른 기능 하나
         self._press = None
+
+    QUICK_GAP = 0.32                                          # 이 안에 두 번 누르면 더블클릭
+
+    def _tap(self):
+        now = time.time()
+        quick_on = self.conf.get("quick_on", True)
+        if now < getattr(self, "_tap_quiet", 0):              # 더블클릭 바로 뒤에 한 번 더 눌린 것(세 번 클릭)은 무시
+            return
+        if quick_on and now - getattr(self, "_last_tap", 0) < self.QUICK_GAP:
+            job = getattr(self, "_tap_job", None)
+            if job:
+                try:
+                    self.root.after_cancel(job)
+                except Exception:
+                    pass
+            self._tap_job, self._last_tap = None, 0
+            self._tap_quiet = now + 0.45
+            self.quick_run()
+            return
+        self._last_tap = now
+        talk = lambda: (setattr(self, "_tap_job", None), self.say(self.conf.get("click_talk", "cheer")))
+        if quick_on:
+            self._tap_job = self.root.after(int(self.QUICK_GAP * 1000), talk)   # 두 번째 클릭이 오는지 잠깐 기다림
+        else:
+            talk()
 
     def _start_drag(self):
         self._press_job = None
@@ -24834,6 +24861,103 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             self._quote_cache = ((path, st.st_mtime), out)
             return out
         return []
+
+    # ---------- ⚡ 스누피 더블클릭 → 내가 고른 스누피 기능 하나 ----------
+
+    def _quick_actions(self):
+        """키 → (메뉴 이름, 할 일). 녹음·책은 지금 상태에 맞는 이름으로"""
+        rec = getattr(self, "_rec", None)
+        b = getattr(self, "_book", None)
+        last = None if b else self.book_last()
+        book_lab = ("📖 읽던 책 보기" if b else (f"📖 이어 읽기 ({last['page'] + 1}쪽)" if last else "📖 책 읽기…"))
+        book_fn = (self._book_view if b else (lambda: self.book_open(last["path"])) if last else self.book_open)
+        return {
+            "ask": ("💬 스누피에게 물어보기", self.ask_ai),
+            "memo": ("📝 메모 추가", self.add_memo_dialog),
+            "alarm": ("⏰ 타이머·알람", self.add_alarm_dialog),
+            "weather": ("☀ 날씨 보기", lambda: self._do_intent("weather", "")),
+            "rec": (f"⏹ 녹음 끝내고 저장 ({stt_hms(self._rec_sec())[3:]})" if rec else "● 녹음 바로 시작",
+                    self.rec_stop if rec else (lambda: self.rec_window(start=True))),
+            "recwin": ("🎙 녹음기…", self.rec_window),
+            "stt": ("📝 녹음 파일을 글로…", self.stt_dialog),
+            "book": (book_lab, book_fn),
+            "library": ("📚 내 서재", self.book_library),
+            "ttsfile": ("🔈 글을 소리 파일로…", self.tts_file_dialog),
+            "rules": ("🔔 매일·매주 알림 규칙", self.open_rules_dialog),
+            "help": ("🙋 지금 화면 도와줘", lambda: self.support_help_now("")),
+            "safety": ("🛡 지금 안전 검사", self.pc_safety_check_now),
+            "talk": ("🐾 한마디 해 줘", lambda: self.say(self.conf.get("click_talk", "cheer"))),
+            "guide": ("❔ 사용 설명서", self.show_user_guide),
+            "folder": ("📂 스누피 폴더 열기", self.open_conf_folder),
+        }
+
+    QUICK_DEFAULT_ONE = "alarm"                               # 처음엔 더블클릭 = ⏰ 타이머·알람
+
+    def _quick_key(self):
+        k = self.conf.get("quick_one", self.QUICK_DEFAULT_ONE)
+        return k if k in self._quick_actions() else self.QUICK_DEFAULT_ONE
+
+    def quick_run(self):
+        """스누피 더블클릭: 내가 고른 기능 하나를 바로 실행"""
+        lab, fn = self._quick_actions()[self._quick_key()]
+        try:
+            fn()
+        except Exception as e:
+            self._log_error(e)
+            self.say_text(f"{lab}을(를) 열지 못했어요.")
+
+    def quick_settings(self):
+        """⚡ 더블클릭 기능 고르기: 스누피 기능 중 하나"""
+        if self.hidden:
+            self.show()
+        old = getattr(self, "_quick_win", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.lift()
+                return
+        except Exception:
+            pass
+        F = self._sup_font
+        win = CardWin(self.root, self)
+        self._quick_win = win
+        win.title("더블클릭 기능 고르기")
+        win.pos_key = "quick"
+        fr = tk.Frame(win, bg="#ffffff", padx=8, pady=6)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text="⚡ 스누피 더블클릭 기능", font=F(12, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        tk.Label(fr, text="스누피를 두 번 빠르게 누르면 여기서 고른 기능 하나가 바로 실행돼요.",
+                 font=F(9), fg="#5f6368", bg="#ffffff", anchor="w", justify="left", wraplength=420).pack(fill="x", pady=(2, 8))
+        acts = self._quick_actions()
+        names = {"rec": "● 녹음 바로 시작 (녹음 중이면 끝내고 저장)", "book": "📖 책 읽기 (읽던 책·이어 읽기)"}
+        v = tk.StringVar(value=self._quick_key())
+        grid = tk.Frame(fr, bg="#ffffff")
+        grid.pack(fill="x")
+
+        def pick():
+            self.conf["quick_one"] = v.get()
+            save_conf(self.conf)
+        for i, k in enumerate(acts):
+            tk.Radiobutton(grid, text=names.get(k, acts[k][0]) + ("  (기본)" if k == self.QUICK_DEFAULT_ONE else ""),
+                           value=k, variable=v, font=F(10), bg="#ffffff", anchor="w", command=pick
+                           ).grid(row=i // 2, column=i % 2, sticky="w", padx=(0, 12), pady=1)
+        on = tk.BooleanVar(value=bool(self.conf.get("quick_on", True)))
+        tk.Checkbutton(fr, text="더블클릭 기능 쓰기 (끄면 한 번 클릭할 때 바로 말해요)", variable=on, font=F(9),
+                       bg="#ffffff", command=lambda: (self.conf.__setitem__("quick_on", bool(on.get())),
+                                                      save_conf(self.conf))).pack(anchor="w", pady=(8, 0))
+        row = tk.Frame(fr, bg="#ffffff")
+        row.pack(fill="x", pady=(6, 0))
+        tk.Button(row, text="처음대로 (타이머·알람)", font=F(9), relief="flat", bg="#f1f3f4", padx=8,
+                  command=lambda: (v.set(self.QUICK_DEFAULT_ONE), pick())).pack(side="left")
+        tk.Button(row, text="해 보기", font=F(9), relief="flat", bg="#e8f0fe", fg="#1a73e8", padx=8,
+                  command=self.quick_run).pack(side="left", padx=6)
+        tk.Button(row, text="닫기", font=F(9), relief="flat", bg="#f1f3f4", padx=8, command=win._close).pack(side="right")
+        win.bind("<Escape>", lambda e: win._close())
+        win.update_idletasks()
+        saved = self.card_pos_get("quick", 480, 400)
+        if saved:
+            win.geometry(f"+{saved[0]}+{saved[1]}")
+        else:
+            win.geometry(f"+{int(max(self.L + 8, (self.L + self.R - win.winfo_reqwidth()) / 2))}+{int(self.T + 60)}")
 
     def _is_cat(self):
         """지금 캐릭터가 고양이(보름·코코)인지 — 내가 넣은 그림을 쓰는 중이면 강아지 말 그대로"""
@@ -28341,6 +28465,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         self._sup_menu(set_m)                     # 서포트 모드 설정
         self._voice_menu(set_m)                   # 목소리·읽기
         self._pc_menu(set_m)                      # PC가 서툰 분 · 안전 지킴이
+        set_m.add_command(label=f"⚡ 스누피 더블클릭 기능: {self._quick_actions()[self._quick_key()][0]} (바꾸기)…",
+                          command=self.quick_settings)
         set_m.add_command(label="안내 카드 자리 처음처럼 (마지막 닫은 자리 잊기)", command=self.reset_card_pos)
         ai_m = tk.Menu(m, tearoff=0)
         brain_m = tk.Menu(m, tearoff=0)
