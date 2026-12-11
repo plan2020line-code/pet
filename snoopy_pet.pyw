@@ -462,6 +462,60 @@ CHECKINS = {
 }
 
 
+# ----- 고양이 캐릭터(보름·코코)일 때 하는 말: 강아지 말을 고양이 말로 (멍이는 그대로) -----
+CAT_SAY = {
+    "행복이란 따뜻한 강아지를 안는 거야.": "행복이란 햇볕 드는 창가에서 골골송을 부르는 거야.",
+    "진정한 친구는 네가 짖을 때도 네 마음을 다 이해해 주는 존재야.": "진정한 친구는 네가 야옹거릴 때도 네 마음을 다 이해해 주는 존재야.",
+    "행복은 따뜻한 강아지다.": "행복은 따뜻한 고양이다.",
+    "진정한 성숙함이란 고양이를 물고 싶은 충동을 참아내는 거야.": "진정한 성숙함이란 강아지에게 냥펀치를 날리고 싶은 충동을 참아내는 거야.",
+    "비글의 심기를 건드리는 건 절대 금물이야!": "터앙의 심기를 건드리는 건 절대 금물이야!",
+    "할 말이 없을 때는 괜히 짖지 않는 법이야.": "할 말이 없을 때는 괜히 야옹하지 않는 법이야.",
+    "개집 밖으로 나가는 건 위험해. 세상은 온통 이해할 수 없는 일투성이거든.":
+        "숨숨집 밖으로 나가는 건 위험해. 세상은 온통 이해할 수 없는 일투성이거든.",
+    "고양이는 개가 얼마나 우월한 동물인지 보여주기 위해 존재해.": "강아지는 고양이가 얼마나 우월한 동물인지 보여주기 위해 존재해.",
+    "저녁 밥그릇이 다가오는 소리만큼 아름다운 음악은 세상에 없어.": "츄르 봉지 뜯는 소리만큼 아름다운 음악은 세상에 없어.",
+    "오늘 기분이 어때? 꼬리를 흔들 기분인지, 아니면 구석에 웅크리고 싶은 날인지 알려줘.":
+        "오늘 기분이 어때? 골골송을 부를 기분인지, 아니면 상자 속에 웅크리고 싶은 날인지 알려줘.",
+    "거창한 게 아니어도 돼. 오늘 산책길에 맡은 풀냄새 하나로도 충분해.":
+        "거창한 게 아니어도 돼. 오늘 창가에서 쬔 햇볕 한 줌으로도 충분해.",
+    "현관문 소리가 들릴 때가 하루 중 가장 행복한 순간이야. 얼른 와!":
+        "현관문 소리가 들리면… 마중은 안 나가도 귀는 쫑긋해. 얼른 와!",
+    # 대화
+    "그럼요, 멍! 화면에 사는 강아지예요 🐶": "아니요, 저는 고양이예요! 냥 🐱",
+    "멍멍! 보면 몰라요? 헤헤 🐾": "냐옹! 강아지랑 헷갈리면 섭섭해요 🐱",
+    "당연히 강아지죠! 멍! 🐶": "당연히 고양이죠! 강아지는… 고양이의 위대함을 알리러 온 친구예요 🐱",
+    "음… 고양이도 귀엽지만, 저는 강아지 편이에요 🐾": "강아지도 귀엽지만, 우아함은 고양이 몫이에요 🐾",
+    "나이는 비밀이에요. 강아지 나이는 계산이 복잡하거든요 😉": "나이는 비밀이에요. 고양이 나이는 계산이 복잡하거든요 😉",
+    "저는 사료 한 그릇 뚝딱했어요! 당신은요? 🦴": "츄르 하나 먹었어요! 당신은요? 🐟",
+    "꿈에서 뼈다귀를 잔뜩 봤어요! 당신은 잘 잤어요? 🦴": "꿈에서 츄르를 잔뜩 봤어요! 당신은 잘 잤어요? 🐟",
+    "강아지가 제일 좋아하는 숫자는? 멍(10)… 아니 백(100)? 헤헤 🐶": "고양이가 제일 좋아하는 숫자는? 냥(1)… 아니 츄르 열 개? 헤헤 🐱",
+    "칭찬은 강아지도 춤추게 해요! 둠칫 🕺": "칭찬은 고양이도 골골송 부르게 해요! 골골 🎵",
+}
+CAT_EXTRA_JOKES = [   # 고양이일 때만 '웃긴 말'에 더해지는 고양이 자랑
+    "강아지는 주인을 기다리고, 고양이는 주인이 오게 만들지.",
+    "강아지는 '이리 와' 하면 오지만, 고양이는 메모해 뒀다가 나중에 생각해 봐.",
+    "집사는 내가 고른 거야. 강아지들은 그걸 '입양'이라고 부르더라.",
+    "강아지가 공을 물어 오는 동안 나는 그 공이 왜 필요한지 고민했어.",
+    "세상에서 제일 바쁜 존재는 고양이야. 하루 16시간 자기 바쁘거든.",
+]
+CAT_SWAP = (("강아지", "\0CAT\0"), ("고양이", "강아지"), ("\0CAT\0", "고양이"), ("비글", "터앙"), ("멍멍", "냐옹"),
+            ("멍!", "냥!"), ("멍?", "냥?"), ("뼈다귀", "츄르"), ("개집", "숨숨집"), ("꼬리 흔들며", "골골송 부르며"),
+            ("꼬리가 절로 흔들려요", "골골송이 절로 나와요"), ("🐶", "🐱"), ("🐕", "🐈"), ("🦴", "🐟"))
+
+
+def pet_catify(text):
+    """고양이 캐릭터용 말: 정해 둔 고양이 문장이 있으면 그것, 없으면 강아지↔고양이 같은 말만 바꿈"""
+    if not text:
+        return text
+    if text in CAT_SAY:
+        return CAT_SAY[text]
+    if text in CAT_EXTRA_JOKES:                       # 이미 고양이 말
+        return text
+    for a, b in CAT_SWAP:
+        text = text.replace(a, b)
+    return text
+
+
 def checkin_line():
     h = time.localtime().tm_hour
     slot = ("dawn" if h < 5 or h >= 23 else "morning" if h < 11 else
@@ -7490,6 +7544,7 @@ USER_GUIDE = (
 · 우클릭 → 메뉴. 자주 쓰는 일이 위에, 설정은 아래 ⚙ 설정에 있어요.
 · 작업표시줄 오른쪽 트레이 아이콘 → 숨기기·보이기, 성격(시크·보통·활발), 모습(이름·그림), 클릭하면 할 말, PC 켤 때 자동 실행, 종료.
 · 캐릭터 바꾸기: 트레이 아이콘 → 모습 → 캐릭터 고르기. 걷는 모습과 트레이·서포트 말풍선 얼굴이 함께 바뀌어요.
+  보름·코코(고양이)는 클릭할 때 하는 말과 가벼운 대화도 고양이 말로 해요 (비글 → 터앙, 뼈다귀 → 츄르…).
   내가 넣은 그림을 쓰던 중이어도 캐릭터를 고르면 바로 바뀌어요. 넣은 그림은 지우지 않고, '내가 넣은 그림 쓰기'로 다시 켤 수 있어요.
 
 【화면 오른쪽의 '서포트' 말풍선】
@@ -20028,6 +20083,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         root.geometry(f"{self.W}x{self.H}+{int(self.x)}+{int(self.y)}")
         root.after(30, self.loop)
         root.after(800, self.check_first_ai_setup)
+        root.after(1200, self._launch_hello)                 # 켤 때 인사 + 만든 사람
 
     # ---------- AI 비서 (Gemini + Google OAuth + 규칙) ----------
     def _current_email(self):
@@ -22372,6 +22428,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         if 0 <= h < 4 and time.time() - getattr(self, "_late_said", 0) > 1800 and not re.search(r"자|밤|🌙", line):
             self._late_said = time.time()
             line = line.rstrip() + " 근데 늦었어요, 얼른 자요 🌙"
+        if self._is_cat():
+            line = pet_catify(line)
         line = self._persona(line, borrowed, text)
         cur = getattr(self, "_log_cur", None)
         if cur is not None and not cur.get("reply"):
@@ -24770,6 +24828,56 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             self._quote_cache = ((path, st.st_mtime), out)
             return out
         return []
+
+    def _is_cat(self):
+        """지금 캐릭터가 고양이(보름·코코)인지 — 내가 넣은 그림을 쓰는 중이면 강아지 말 그대로"""
+        try:
+            if self._has_user_images():
+                return False
+            return char_def(self.conf.get("character", DEFAULT_CHARACTER)).get("kind") == "cat"
+        except Exception:
+            return False
+
+    APP_MAKER = "잉여life"
+
+    def show_about(self):
+        """트레이 → ℹ 스누피펫 정보: 만든 사람·버전·라이선스"""
+        if self.hidden:
+            self.show()
+        F = self._sup_font
+        win = CardWin(self.root, self)
+        win.title("스누피펫 정보")
+        win.pos_key = "about"
+        fr = tk.Frame(win, bg="#ffffff", padx=10, pady=8)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text="🐾 SnoopyPET", font=F(14, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        tk.Label(fr, text=f"만든 사람: {self.APP_MAKER}", font=F(11, "bold"), fg="#1a73e8", bg="#ffffff",
+                 anchor="w").pack(fill="x", pady=(6, 0))
+        try:
+            when = datetime.datetime.fromtimestamp(os.path.getmtime(sys.executable if getattr(sys, "frozen", False)
+                                                                    else os.path.abspath(__file__))).strftime("%Y-%m-%d")
+        except Exception:
+            when = ""
+        tk.Label(fr, text=(f"만든 날: {when}\n" if when else "") +
+                 f"캐릭터: {char_def(self.conf.get('character', DEFAULT_CHARACTER))['label']}\n"
+                 "설정·기록은 이 PC에만 저장돼요.\n"
+                 "함께 쓰는 부품과 목소리 모델의 라이선스는 사용 설명서 → 📜 라이선스·사용 조건에 있어요.",
+                 font=F(9), fg="#3c4043", bg="#ffffff", anchor="w", justify="left", wraplength=360).pack(fill="x", pady=(6, 0))
+        row = tk.Frame(fr, bg="#ffffff")
+        row.pack(fill="x", pady=(10, 0))
+        tk.Button(row, text="📜 라이선스·사용 조건", font=F(9), relief="flat", bg="#e8f0fe", fg="#1a73e8", padx=8,
+                  command=lambda: (win._close(), self.show_user_guide("license"))).pack(side="left")
+        tk.Button(row, text="닫기", font=F(9), relief="flat", bg="#f1f3f4", padx=8, command=win._close).pack(side="right")
+        win.update_idletasks()
+        win.geometry(f"+{int(max(self.L + 8, (self.L + self.R - win.winfo_reqwidth()) / 2))}+{int(self.T + 80)}")
+
+    def _launch_hello(self):
+        """켤 때 한 번: 인사 + 만든 사람 (몇 초 뒤 사라짐)"""
+        if self.hidden or (self.msg and self.msg_t > 0):
+            return
+        hi = f"{self.name} 왔어요! " + ("냥 🐱" if self._is_cat() else "🐾")
+        self.msg = hi + f"\n만든 사람: {self.APP_MAKER}"
+        self.msg_t = 160
 
     def set_click_talk(self, key):
         self.conf["click_talk"] = key
@@ -28412,10 +28520,12 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             else:
                 text = f"명언 파일이 아직 없어요. 그림 폴더에 {self.QUOTE_FILE}를 넣어 주세요!"
         else:
-            pool = CHEERS if kind == "cheer" else JOKES
+            pool = CHEERS if kind == "cheer" else (JOKES + CAT_EXTRA_JOKES if self._is_cat() else JOKES)
             choices = [m for m in pool if m != self.last.get(kind)] or pool
             text = random.choice(choices)
         self.last[kind] = text
+        if self._is_cat():                                 # 보름·코코: 강아지 말 → 고양이 말
+            text = pet_catify(text)
         self.msg = text
         self.msg_t = 90 + len(text) * 3
         if self._is_chic() and self._resting():
@@ -28718,6 +28828,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             M("📝 녹음 파일을 글로…", post(self.stt_dialog)),
             M("화면 가운데로 데려오기", post(self.bring_back)),
             M("❔ 사용 설명서", post(self.show_user_guide)),
+            M(f"ℹ 스누피펫 정보 (만든 사람: {self.APP_MAKER})", post(self.show_about)),
             M("📂 스누피 폴더 열기 (설정·오류 기록)", post(self.open_conf_folder)),
             pystray.Menu.SEPARATOR,
             M(lambda item: f"성격 (지금: {self.ACTIVITY[act()]['label'].split()[0]})", personality),
