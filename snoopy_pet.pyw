@@ -7718,6 +7718,9 @@ USER_GUIDE = (
   AI 키·로그인 같은 열쇠는 넣지 않아요. 새로 깔고 처음 켜면 '예전 기억을 찾았어요'라고 물어봐요. 우클릭 → ⚙ 설정 → 💾 기억 백업.
 · 🗨 스누피와 수다 (채팅창): 우클릭·서포트·트레이 메뉴, 더블클릭 기능으로 열어요. 물어보기와 똑같이 명령도 돼요.
   대화는 이 PC에만 txt로 남고(%APPDATA%\\SnoopyPET\\chat), 보관 기간은 ⋯ 메뉴에서 1년·2년·계속 중 골라요(처음엔 1년).
+· 📚 스스로 배우기: '다음 주 화요일에 면접 있어'처럼 말하면 일정을 기억해서 전날 밤 응원하고 그날 저녁 '어땠어요?' 물어봐요.
+  하는 일·일하는 곳·꾸준히 하는 운동도 기억하고, 밤마다 하루 대화를 정리해 확실한 건 기억·애매한 건 다음 날 물어봐요.
+  자주 하는 부탁은 채팅창 '자주' 바로가기로. 배운 것 보기·지우기: 우클릭 → 스누피 학습·기억 → 📚 스누피가 배운 것.
 · 🧠 내 말 기억하기: '팀장님한테 혼났어', '라면 먹었어', '부산에 다녀왔어'처럼 말하면 그 말을 받아서 되묻고, 대답을 이어 받아요.
   먹은 것·좋아하는 것은 기억해서 '지난번에도 라면이었잖아요'처럼 꺼내요. 점심·저녁·밤에 하루 두 번까지 먼저 물어보기도 해요(끄기 가능).
 · 💬 이어 말하기: 스누피가 한 말에 '왜?', '진짜?', '그래서?', '일?'처럼 짧게 되물으면 AI 없이도 이어서 대답해요.
@@ -21139,7 +21142,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                            "· 메일 정리 (Google 연결 시, 예: 광고 메일 지워줘 · 스팸함 비워줘)\n"
                            "· 환율·날짜·단위 (예: 100달러 얼마, 크리스마스까지 며칠, 10km는 몇 마일)\n\n"
                            "AI를 연결하면 설명·글쓰기·검색까지 할 수 있어요.\n"
-                           "Gemini는 무료로 시작할 수 있어요. 연결은 원할 때만 하면 돼요."),
+                           "Gemini·나만의 AI는 무료, GPT·Claude는 쓴 만큼 유료예요. 연결은 원할 때만 하면 돼요."),
                  font=("맑은 고딕", 9), bg="#ffffff", justify="left", anchor="w").pack(fill="x")
         btns = tk.Frame(fr, bg="#ffffff")
         btns.pack(fill="x", pady=(14, 0))
@@ -21158,14 +21161,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                     self.say_text("AI 기능을 켰어요! 다시 물어볼게요.")
                     self._rerun_ask(prompt, "fast", force_ai=True, force_search=need_search)
                     return
-            prov = self._provider()
-            if prov == "gemini":
-                if not HAS_GENAI:
-                    self.open_package_install_dialog(GENAI_ERR)
-                else:
-                    self.open_api_setup_dialog()
-            else:
-                self.open_provider_setup(prov)
+            self.open_ai_chooser(prompt, need_search)          # 🤖 먼저 4가지 AI 중에 고르기
         tk.Button(btns, text="닫기", command=win.destroy, padx=12).pack(side="right")
         tk.Button(btns, text="💬 그냥 대화한 거예요", command=as_chat, padx=8, relief="flat",
                   bg="#f1f3f4").pack(side="left")
@@ -21188,19 +21184,86 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         y = max(0, self.root.winfo_y() - win.winfo_height() - 10)
         win.geometry(f"+{x}+{y}")
 
+    # ---------- 🤖 AI 연결하기: 먼저 4가지 중에 고르고 → 고른 것만 연결 ----------
+    AI_CHOICES = (
+        ("gemini", "Gemini", "구글 · 무료로 시작 · 인터넷 필요", "Google 계정으로 API 키를 받아 붙여 넣어요"),
+        ("openai", "GPT", "OpenAI · 쓴 만큼 유료 · 인터넷 필요", "OpenAI API 키가 필요해요"),
+        ("anthropic", "Claude", "Anthropic · 쓴 만큼 유료 · 인터넷 필요", "Anthropic API 키가 필요해요"),
+        ("ollama", "나만의 AI", "내 PC 안 · 무료 · 인터넷 없이 · 대화가 밖으로 안 나감", "처음 한 번 프로그램과 모델(3~5GB)을 받아요"),
+    )
+
+    def open_ai_chooser(self, prompt=None, need_search=False, first=False):
+        """AI 연결하기를 누르면: 4가지 AI를 먼저 보여 주고, 고른 것의 연결 화면으로"""
+        win = CardWin(self.root, self)
+        self._only_one("ai_chooser", win)
+        win.title(f"{self.name}: 어떤 AI를 연결할까요?")
+        win.attributes("-topmost", True)
+        f = tk.Frame(win, padx=16, pady=12)
+        f.pack(fill="both", expand=True)
+        tk.Label(f, text="🤖 어떤 AI를 연결할까요?", font=("맑은 고딕", 11, "bold"), anchor="w").pack(fill="x")
+        tk.Label(f, text="고른 AI만 연결해요. 나중에 우클릭 → AI 연결하기에서 언제든 바꿀 수 있어요.",
+                 font=("맑은 고딕", 8), fg="#5f6368", anchor="w").pack(fill="x", pady=(0, 8))
+        cur = self._provider()
+
+        def pick(prov):
+            win.destroy()
+            self.conf["ai_on"] = True
+            self.conf.pop("ai_setup_skipped", None)
+            self.conf["ai_provider"] = prov
+            save_conf(self.conf)
+            self._oa_prev, self._cl_hist = None, []
+            if self._prov_ready(prov):
+                self.build_menu()
+                self.say_text(f"이제 {PROVIDER_SHORT[prov]}로 대답할게요!")
+                if prompt:
+                    self._rerun_ask(prompt, "fast", force_ai=True, force_search=need_search)
+                return
+            self.build_menu()
+            if prov == "gemini":
+                if not HAS_GENAI:
+                    self.open_package_install_dialog(GENAI_ERR)
+                else:
+                    self.open_api_setup_dialog()
+            elif prov == "ollama":
+                self.open_ollama_setup()
+            else:
+                self.open_provider_setup(prov)
+            if prompt:
+                self.say_text(f"{PROVIDER_SHORT[prov]} 연결이 끝나면 방금 질문을 다시 물어봐 주세요 🐾")
+
+        for prov, name, sub, how in self.AI_CHOICES:
+            ready = self._prov_ready(prov)
+            box = tk.Frame(f, bd=1, relief="solid", padx=10, pady=6, bg="#ffffff")
+            box.pack(fill="x", pady=3)
+            left = tk.Frame(box, bg="#ffffff")
+            left.pack(side="left", fill="x", expand=True)
+            tk.Label(left, text=f"{'★ ' if prov == cur and ready else ''}{name}" + ("   ✅ 연결됨" if ready else ""),
+                     font=("맑은 고딕", 10, "bold"), bg="#ffffff", fg="#202124", anchor="w").pack(fill="x")
+            tk.Label(left, text=sub, font=("맑은 고딕", 8), bg="#ffffff", fg="#5f6368", anchor="w").pack(fill="x")
+            if not ready:
+                tk.Label(left, text=how, font=("맑은 고딕", 8), bg="#ffffff", fg="#9aa0a6", anchor="w").pack(fill="x")
+            tk.Button(box, text=("이걸로 쓰기" if ready else "연결하기…"), padx=10,
+                      bg=("#1a73e8" if not ready else "#e8f0fe"), fg=("#ffffff" if not ready else "#1a73e8"),
+                      relief="flat", command=lambda p=prov: pick(p)).pack(side="right")
+        row = tk.Frame(f)
+        row.pack(fill="x", pady=(10, 0))
+
+        def later():
+            if first:
+                self.conf["ai_setup_skipped"] = True
+                save_conf(self.conf)
+            win.destroy()
+        tk.Button(row, text="나중에", padx=10, command=later).pack(side="right")
+        win.bind("<Escape>", lambda e: later())
+        self._place_clear_of_pet(win)
+
     def check_first_ai_setup(self):
         """AI 연결은 원하는 사람만: 처음 켤 때 연결 창을 자동으로 띄우지 않음 (우클릭 → AI 연결하기)"""
         return
-        if not self._ai_on():
+        if not self._ai_on() or self._ai_connected():         # 이미 고른 AI가 연결돼 있으면 묻지 않음 (나만의 AI 등)
             return
-        if not HAS_GENAI:
-            if not self.conf.get("ai_setup_skipped", False):
-                self.open_package_install_dialog(GENAI_ERR)
-            return
-        has_key = bool(self._get_active_api_key())
-        skipped = self.conf.get("ai_setup_skipped", False)
-        if not has_key and not skipped:
-            self.open_api_setup_dialog()
+        if not self.conf.get("ai_setup_skipped", False):
+            self.open_ai_chooser(first=True)                  # Gemini부터 띄우지 않고 4가지 중에 고르기
 
     def open_package_install_dialog(self, err_detail=""):
         if self._pkg_win and self._pkg_win.winfo_exists():
@@ -22412,7 +22475,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         (r"더워|덥다|더운", ("시원한 물 한 잔 마셔요! 🧊", "더울 땐 그늘에서 잠깐 쉬어 가요 🌳")),
         (r"비\s*맞|비\s*와서|비\s*오네", ("얼른 닦고 따뜻하게 해요! 감기 조심해요 ☔", "우산 챙기는 거 잊지 마요! ☂️")),
         (r"운동|산책|헬스", ("오, 멋져요! 몸이 고마워할 거예요 💪", "꾸준히 하는 게 제일 대단한 거예요 👏")),
-        (r"퇴근했|퇴근\s*했|퇴근이다|퇴근함", ("퇴근 축하해요! 🎉 오늘도 정말 고생 많았어요.", "드디어 퇴근! 이제 푹 쉬어요 🛋️",
+        (r"퇴근했|퇴근\s*했|퇴근이다|퇴근함|칼퇴", ("퇴근 축하해요! 🎉 오늘도 정말 고생 많았어요.", "드디어 퇴근! 이제 푹 쉬어요 🛋️",
                                               "오늘 하루 끝! 저녁은 맛있는 걸로 먹어요 🍽️")),
         (r"회의", ("회의 끝나면 기지개 한 번 켜요! 조금만 버텨요 💪", "긴 회의엔 물 한 모금이 최고예요. 조금만 더!")),
         (r"야근", ("야근이라니… 끝나면 꼭 맛있는 거 먹어요 🍜", "너무 늦게까지 하지 말아요. 몸이 먼저예요!")),
@@ -22559,7 +22622,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         return None
 
     ASK_AFTER = (                                   # ③ 스누피 대답 뒤에 가끔 되묻기 (대답은 기억해서 이어 감)
-        (r"퇴근", "오늘 하루는 어땠어요?", {"slot": "day"}),
+        (r"퇴근|칼퇴", "오늘 하루는 어땠어요?", {"slot": "day"}),
         (r"배고|밥\s*(먹|뭐)", "뭐 먹을 거예요?", {"slot": "food"}),
         (r"피곤|힘들|지쳤|지친", "오늘 뭐가 제일 힘들었어요?", {"slot": "reason", "topic": "tired"}),
         (r"심심", "요즘 재밌게 본 거 있어요?", {"slot": "what"}),
@@ -22635,6 +22698,14 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             elif self._NO.match(t):
                 reply = {"exam": "괜찮아요. 최선을 다했잖아요. 다음엔 더 잘할 거예요! 🐾",
                          "watch": "아쉽다… 그래도 경험이죠! 🐾"}.get(topic, "아쉽다… 그래도 경험이죠! 🐾")
+        elif slot == "event":
+            w = pd.get("what", "")
+            if self._YES.match(t) or self._HAPPY.search(t) or re.search(r"잘\s*(봤|했|됐|끝|다녀)|좋았|재밌|합격|붙었|괜찮", t):
+                reply = ("잘됐다! 정말 축하해요 🎉 고생 많았어요!" if self.EVENT_CHEER.search(w) else "좋았다니 다행이다! 🐶 또 얘기해 줘요.")
+            elif self._NO.match(t) or self._SAD.search(t) or re.search(r"못\s*(봤|했)|망|떨어|별로|아쉬", t):
+                reply = "그랬구나… 그래도 끝까지 해낸 거 정말 대단해요. 오늘은 푹 쉬어요 🐾"
+            else:
+                reply = f"{a}… 그랬구나. {w} 하느라 고생 많았어요 🐾"
         elif slot == "day":
             r = self._reflect(t)
             if r:
@@ -22669,7 +22740,17 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             asked = self.conf.get("talk_asked") or {}
             if asked.get("d") != today:
                 asked = {"d": today, "n": 0, "k": []}
-            if asked["n"] >= 2 or getattr(self, "_pend", None):
+            if getattr(self, "_pend", None):
+                return
+            ev = self._event_check()                   # 📚 일정: 전날 밤 응원 · 당일 저녁 '어땠어요?' (하루 두 번 한도와 따로)
+            if ev:
+                line = self._persona(pet_catify(ev[0]) if self._is_cat() else ev[0])
+                self.say_text(line + ("  (대답은 물어보기·채팅창에)" if ev[1] else ""))
+                self._chat_log("snoopy", line)
+                self._set_pend(ev[1], secs=3600)
+                return
+            if asked["n"] >= 2:
+                self._learn_ask()
                 return
             now = datetime.datetime.now()
             hm = now.hour * 60 + now.minute
@@ -22682,6 +22763,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             elif 21 * 60 <= hm <= 23 * 60 and "day" not in asked["k"]:
                 kind = "day"
             if not kind:
+                self._learn_ask()                       # 📚 애매하게 배운 것은 하루 한 번 물어봄
                 return
             if kind == "day":
                 q, pend = "오늘 하루는 어땠어요? 🌙", {"slot": "day"}
@@ -23756,45 +23838,392 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             opts.append(f"요즘도 {me['hobby'][0]} 해요?")
         return random.choice(opts) if opts and random.random() < 0.35 else ""
 
-    def open_me_card(self):
-        """스누피가 기억하는 나 보기·지우기"""
+    # ---------- 📚 대화에서 스스로 배우기: ① 바로 기억(일정·하는 일·운동) ② 밤에 하루 정리 ③ 자주 쓰는 말 ----------
+    EVENT_WORDS = (r"(면접|시험|발표|여행|출장|약속|데이트|결혼식|이사|면담|미팅|공연|콘서트|경기|대회|마감|소개팅|모임|회식|워크숍|"
+                   r"세미나|휴가|캠핑|등산|라운딩|레슨|오디션|입학식|졸업식|개강|종강|생일\s*파티|집들이)")
+    EVENT_CHEER = re.compile(r"면접|시험|발표|오디션|대회|경기|마감|미팅|면담")
+    EVENT_FUN = re.compile(r"여행|캠핑|휴가|콘서트|공연|데이트|소개팅|라운딩|등산|생일|집들이|모임|회식|결혼식")
+    JOB_WORDS = (r"(개발자|프로그래머|디자이너|선생님|교사|강사|간호사|의사|약사|회사원|직장인|학생|대학생|대학원생|고등학생|공무원|자영업자|"
+                 r"사장님|사장|주부|기획자|마케터|프리랜서|엔지니어|연구원|요리사|작가|유튜버|영업사원|은행원|군인|경찰|소방관|운전기사|트레이너)")
+    ACT_WORDS = (r"(등산|헬스|수영|요가|필라테스|러닝|달리기|조깅|자전거|게임|독서|낚시|캠핑|골프|테니스|배드민턴|축구|농구|야구|볼링|"
+                 r"그림|피아노|기타|노래방|영화|드라마|요리|베이킹|사진|여행|산책|명상|뜨개질)")
+    REQ_ACT = re.compile(r"지워|정리|알려|날씨|메모|타이머|알람|열어|켜\s*줘|읽어|녹음|번역|찾아|검색|보여|틀어|불러|골라|추천|계산|몇\s*시|일정")
+    LEARN_SKIP = re.compile(r"병원|아파|아프|약\s*먹|수술|진단|우울|불안|공황|상담|월급|연봉|빚|대출|만\s*원|돈\b|비밀번호|카드|계좌|"
+                            r"주민|죽고|자살|자해|이혼|헤어졌|싸웠|혼났|울었|힘들|외로")
+    _WD = "월화수목금토일"
+
+    def _parse_when(self, t):
+        """'내일', '다음 주 화요일', '12월 20일', '3일 뒤' → 날짜"""
+        today = datetime.date.today()
+        if re.search(r"글피", t):
+            return today + datetime.timedelta(days=3)
+        if re.search(r"모레", t):
+            return today + datetime.timedelta(days=2)
+        if re.search(r"내일", t):
+            return today + datetime.timedelta(days=1)
+        if re.search(r"오늘", t):
+            return today
+        m = re.search(r"(\d{1,2})\s*월\s*(\d{1,2})\s*일", t)
+        if m:
+            try:
+                d = datetime.date(today.year, int(m.group(1)), int(m.group(2)))
+                return d if d >= today else datetime.date(today.year + 1, d.month, d.day)
+            except ValueError:
+                return None
+        m = re.search(r"(\d{1,3})\s*일\s*(?:뒤|후)", t)
+        if m:
+            return today + datetime.timedelta(days=int(m.group(1)))
+        m = re.search(r"(다음\s*주|담\s*주|이번\s*주)?\s*([월화수목금토일])요일", t)
+        if m:
+            wd = self._WD.index(m.group(2))
+            if m.group(1) and re.match(r"다음|담", m.group(1)):
+                return today + datetime.timedelta(days=7 - today.weekday() + wd)
+            if m.group(1):                               # 이번 주
+                d = today + datetime.timedelta(days=wd - today.weekday())
+                return d if d >= today else None
+            ahead = (wd - today.weekday()) % 7 or 7
+            return today + datetime.timedelta(days=ahead)
+        return None
+
+    def _day_word(self, d):
+        diff = (d - datetime.date.today()).days
+        return {0: "오늘", 1: "내일", 2: "모레"}.get(diff, f"{d.month}월 {d.day}일({self._WD[d.weekday()]})")
+
+    NOUN_I = {"떡볶이", "고양이", "놀이", "닭꼬치", "어묵꼬치", "오이", "참외", "누룽지"}
+
+    def _noun_part(self, w):
+        """'마라탕이' → '마라탕', '떡볶이' → '떡볶이' (끝의 이·가·은·는·을·를 조사만 뗌)"""
+        w = (w or "").strip()
+        if w in self.NOUN_I:
+            return self._t_clean(w, 10)
+        m = re.match(r"^(.+?)(은|는|을|를|도|가)$", w)
+        if m and len(m.group(1)) >= 2:
+            w = m.group(1)
+        elif w.endswith("이") and len(w) >= 3 and has_batchim(w[:-1]):
+            w = w[:-1]
+        return self._t_clean(w, 10)
+
+    def _learn_on(self):
+        return self.conf.get("remember_me", True) and self.conf.get("auto_learn", True)
+
+    def _event_learn(self, text):
+        """① '다음 주 화요일에 면접 있어' → 일정 기억 (그날 저녁 '어땠어요?')"""
+        t = text.strip()
+        if not self._learn_on() or len(t) > 50 or re.search(r"[?？]|알람|알려\s*줘|타이머|일정\s*(추가|등록|잡아)|캘린더", t):
+            return None
+        if self.LEARN_SKIP.search(t):
+            return None
+        m = re.search(self.EVENT_WORDS + r"\s*(?:이|가|을|를|은|는)?\s*(?:있|이야|야|이에요|예요|가|간다|갈|가요|해|봐|잡혔|예정|하러|보러|시작)", t)
+        if not m:
+            return None
+        d = self._parse_when(t)
+        if not d or d < datetime.date.today():
+            return None
+        ev = re.sub(r"\s+", " ", m.group(1))
         me = self._me()
-        lines = []
-        n = me.get("name")
-        if n:
-            lines.append(f"· 이름: {n}" + (f" (부르는 이름: {me['call']})" if me.get("call") else ""))
-        elif me.get("call"):
-            lines.append(f"· 부르는 이름: {me['call']}")
+        evs = [e for e in me.get("events", []) if isinstance(e, dict)
+               and e.get("d", "") >= (datetime.date.today() - datetime.timedelta(days=7)).isoformat()]
+        evs = [e for e in evs if not (e.get("d") == d.isoformat() and e.get("what") == ev)]
+        evs.append({"d": d.isoformat(), "what": ev, "asked": False})
+        me["events"] = evs[-20:]
+        self._me_save()
+        dw = self._day_word(d)
+        if self.EVENT_CHEER.search(ev):
+            tail = "떨리겠다… 잘할 거예요! 제가 응원할게요 📣"
+        elif self.EVENT_FUN.search(ev):
+            tail = "와, 좋겠다! 재밌게 다녀와요 🎉"
+        else:
+            tail = "기억해 둘게요! 🐾"
+        return f"{dw}{'' if dw in ('오늘', '내일', '모레') else '에'} {josa(ev, '이가')} 있구나! {tail}"
+
+    def _job_learn(self, text):
+        """① 하는 일·일하는 곳·꾸준히 하는 운동 기억"""
+        t = text.strip()
+        if not self._learn_on() or len(t) > 40 or re.search(r"[?？]|싶어|싶다|하려고|할까|되고\s*싶", t):
+            return None
+        me = self._me()
+        m = re.search(r"(?:내|제)\s*직업은\s*([가-힣A-Za-z ]{2,12}?)\s*(?:이야|야|이에요|예요|입니다|임)", t) or \
+            re.search(r"^(?:나|난|나는|저|저는|전)\s*" + self.JOB_WORDS + r"\s*(?:이야|야|이에요|예요|입니다|임)?\s*[.!~]*$", t)
+        if m:
+            job = m.group(1).strip()
+            me["job"] = job
+            self._me_save()
+            return f"{job}{'이구나' if has_batchim(job) else '구나'}! 기억해 둘게요. 오늘도 고생 많았어요 🐾"
+        m = re.search(r"^(?:나|난|나는|저|저는|전)?\s*([가-힣A-Za-z0-9]{2,14})\s*(?:에서|에)\s*(?:일해|일하고\s*있어|근무해|다녀)\s*[.!~]*$", t)
+        if m:
+            w = self._t_clean(m.group(1), 14)
+            if w and not re.fullmatch(r"집|학교|학원|여기|거기|요즘|지금", w):
+                me["work"] = w
+                self._me_save()
+                return f"{w}에서 일하는구나! 기억해 둘게요 🐾"
+        m = re.search(r"(매일|매주|주말마다|아침마다|저녁마다|퇴근하고|[월화수목금토일]요일마다|일주일에\s*\S+\s*번)\s*(?:\S+\s*){0,2}?" + self.ACT_WORDS, t)
+        if m:
+            act = m.group(2)
+            hob = me.get("hobby", [])
+            if act not in hob:
+                me["hobby"] = (hob + [act])[-10:]
+                self._me_save()
+            return f"{m.group(1)} {josa(act, '을를')}? 꾸준하다! 멋져요 👏"
+        return None
+
+    # ② 밤에 하루 정리: 어제 내가 쓴 말만 훑어서, 확실한 건 기억 · 애매한 건 다음 날 물어봄
+    def _learn_scan(self):
+        if not self._learn_on():
+            return
+        today = datetime.date.today()
+        last = self.conf.get("learn_day")
+        if last == today.isoformat():
+            return
+        self.conf["learn_day"] = today.isoformat()
+        since = (today - datetime.timedelta(days=14)).isoformat()
+        lines = []                                       # (날짜, 내가 쓴 말) — 스누피 말·메일·책 내용은 안 봄
+        d = self._chat_dir()
+        for fn in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            if not self._CHAT_FILE.match(fn):
+                continue
+            day = None
+            try:
+                with open(os.path.join(d, fn), encoding="utf-8") as f:
+                    for ln in f.read().split("\n"):
+                        mm = re.match(r"^=== (\d{4}-\d{2}-\d{2})", ln)
+                        if mm:
+                            day = mm.group(1)
+                            continue
+                        mm = re.match(r"^\d{2}:\d{2} 나: (.*)$", ln)
+                        if mm and day and since <= day < today.isoformat():
+                            lines.append((day, mm.group(1)))
+            except OSError:
+                continue
+        me = self._me()
+        known = set(me.get("likes", [])) | set(me.get("dislikes", [])) | set(me.get("hobby", []))
+        no = set(self.conf.get("learn_no", []))
+        likes, acts = collections.defaultdict(set), collections.defaultdict(set)
+        likes_n = collections.Counter()
+        for day, t in lines:
+            if self.LEARN_SKIP.search(t) or re.search(r"[?？]", t) or len(t) > 60:
+                continue
+            for mm in re.finditer(r"([가-힣A-Za-z0-9]{2,10})\s+(?:너무\s*|진짜\s*|완전\s*|정말\s*)?(?:좋아|최고|맛있|재밌|짱)", t):
+                w = self._noun_part(mm.group(1))
+                if w and len(w) >= 2 and not re.fullmatch(r"오늘|날씨|기분|너|스누피|그거|이거|다|진짜|너무|완전|정말", w):
+                    likes[w].add(day)
+                    likes_n[w] += 1
+            for mm in re.finditer(self.ACT_WORDS, t):
+                acts[mm.group(1)].add(day)
+        queue = [q for q in self.conf.get("learn_queue", []) if isinstance(q, dict)]
+        qkeys = {(q["kind"], q["value"]) for q in queue}
+        auto = []
+        for w, days in likes.items():
+            if w in known or ("like", w) in no or ("like", w) in qkeys:
+                continue
+            if likes_n[w] >= 3 and len(days) >= 2:        # 확실: 여러 날 세 번 넘게 → 조용히 기억
+                me["likes"] = list(dict.fromkeys(me.get("likes", []) + [w]))[-12:]
+                auto.append(w)
+            elif likes_n[w] >= 2:
+                queue.append({"kind": "like", "value": w, "why": f"'{w} 좋아' 같은 말을 {likes_n[w]}번 했어요"})
+        for a, days in acts.items():
+            if a in known or ("hobby", a) in no or ("hobby", a) in qkeys:
+                continue
+            if len(days) >= 3:
+                me["hobby"] = list(dict.fromkeys(me.get("hobby", []) + [a]))[-10:]
+                auto.append(a)
+            elif len(days) >= 2:
+                queue.append({"kind": "hobby", "value": a, "why": f"{len(days)}일 동안 '{a}' 이야기를 했어요"})
+        if auto:
+            learned = me.setdefault("auto_learned", [])
+            for w in auto:
+                if w not in learned:
+                    learned.append(w)
+        self.conf["learn_queue"] = queue[-10:]
+        self._me_save()
+
+    def _learn_ask(self):
+        """② 애매한 것은 하루 한 번 물어봄: 체크한 것만 기억"""
+        queue = [q for q in self.conf.get("learn_queue", []) if isinstance(q, dict)][:5]
+        if not queue or not self._learn_on() or self.conf.get("learn_asked") == datetime.date.today().isoformat():
+            return
+        if self.hidden or time.time() - getattr(self, "_chat_turn_t", 0) > 4 * 3600:
+            return
+        self.conf["learn_asked"] = datetime.date.today().isoformat()
+        save_conf(self.conf)
+        win = CardWin(self.root, self)
+        self._only_one("learn_ask", win)
+        win.title(f"{self.name}: 이야기에서 배운 것")
+        win.attributes("-topmost", True)
+        f = tk.Frame(win, padx=16, pady=12)
+        f.pack(fill="both", expand=True)
+        tk.Label(f, text="📚 요즘 이야기에서 알게 된 것, 기억해 둘까요?", font=("맑은 고딕", 10, "bold"), anchor="w").pack(fill="x")
+        tk.Label(f, text="체크한 것만 기억해요. 이 PC에만 저장돼요.", font=("맑은 고딕", 8), fg="#5f6368", anchor="w").pack(fill="x", pady=(0, 6))
+        vars_ = []
+        for q in queue:
+            v = tk.BooleanVar(value=True)
+            lab = {"like": "좋아하는 것", "hobby": "즐겨 하는 것"}.get(q["kind"], q["kind"])
+            tk.Checkbutton(f, variable=v, anchor="w", justify="left", font=("맑은 고딕", 9),
+                           text=f"{lab}: {q['value']}   ({q.get('why', '')})").pack(fill="x")
+            vars_.append((q, v))
+
+        def done(save):
+            me = self._me()
+            no = [tuple(x) for x in self.conf.get("learn_no", [])]
+            for q, v in vars_:
+                if not save:
+                    continue
+                if v.get():
+                    key = "likes" if q["kind"] == "like" else "hobby"
+                    me[key] = list(dict.fromkeys(me.get(key, []) + [q["value"]]))[-12:]
+                else:
+                    no.append((q["kind"], q["value"]))
+            if save:
+                self.conf["learn_queue"] = [q for q in self.conf.get("learn_queue", []) if q not in [x for x, _ in vars_]]
+                self.conf["learn_no"] = [list(x) for x in no][-100:]
+                self._me_save()
+                self.say_text("기억해 둘게요! 🐾 '스누피가 배운 것'에서 언제든 고치거나 지울 수 있어요.")
+            win.destroy()
+
+        row = tk.Frame(f)
+        row.pack(fill="x", pady=(10, 0))
+        tk.Button(row, text="다음에", padx=10, command=lambda: done(False)).pack(side="right")
+        tk.Button(row, text="체크한 것 기억하기", padx=10, bg="#1a73e8", fg="white", command=lambda: done(True)).pack(side="right", padx=6)
+        self._place_clear_of_pet(win)
+
+    def _event_check(self):
+        """일정 전날 밤 응원 · 당일 저녁(또는 다음 날) '어땠어요?' → (말, 기다릴 대답) / None"""
+        me = self._me()
+        today = datetime.date.today()
+        h = datetime.datetime.now().hour
+        changed, out = False, None
+        for e in me.get("events", []):
+            try:
+                d = datetime.date.fromisoformat(e.get("d", ""))
+            except ValueError:
+                continue
+            if d == today + datetime.timedelta(days=1) and 20 <= h <= 23 and not e.get("eve"):
+                e["eve"] = True
+                changed = True
+                tail = "잘하고 와요! 오늘은 푹 자요 🌙" if self.EVENT_CHEER.search(e["what"]) else "재밌게 다녀와요! 🎉"
+                out = (f"내일 {e['what']}{'이죠' if has_batchim(e['what']) else '죠'}? {tail}", None)
+                break
+            if not e.get("asked") and ((d == today and h >= 18) or (d < today and (today - d).days <= 2)):
+                e["asked"] = True
+                changed = True
+                when = "오늘" if d == today else ("어제" if (today - d).days == 1 else "그때")
+                out = (f"{when} {e['what']} 어땠어요? 🐾", {"slot": "event", "what": e["what"]})
+                break
+        if changed:
+            self._me_save()
+        return out
+
+    def _frequent_asks(self, n=5):
+        """③ 자주 하는 부탁 (최근 30일 · 세 번 넘게) → 채팅창 바로가기"""
+        since = (datetime.date.today() - datetime.timedelta(days=30)).isoformat()
+        cnt = collections.Counter()
+        d = self._chat_dir()
+        hide = set(self.conf.get("chip_hide", []))
+        for fn in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            if not self._CHAT_FILE.match(fn) or fn[:7] < since[:7]:
+                continue
+            day = None
+            try:
+                with open(os.path.join(d, fn), encoding="utf-8") as f:
+                    for ln in f.read().split("\n"):
+                        mm = re.match(r"^=== (\d{4}-\d{2}-\d{2})", ln)
+                        if mm:
+                            day = mm.group(1)
+                            continue
+                        mm = re.match(r"^\d{2}:\d{2} 나: (.*)$", ln)
+                        if mm and day and day >= since:
+                            t = mm.group(1).strip()
+                            if 2 <= len(t) <= 24 and self.REQ_ACT.search(t) and not self.LEARN_SKIP.search(t):
+                                cnt[re.sub(r"\s+", " ", t)] += 1
+            except OSError:
+                continue
+        return [t for t, c in cnt.most_common(20) if c >= 3 and t not in hide][:n]
+
+    def open_me_card(self):
+        """📚 스누피가 배운 것: 하나씩 보고 지우기 · 스스로 배우기 켜고 끄기"""
+        old = getattr(self, "_me_win", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.destroy()
+        except tk.TclError:
+            pass
+        me = self._me()
+        win = CardWin(self.root, self)
+        self._me_win = win
+        win.title(f"{self.name}가 배운 것")
+        win.attributes("-topmost", True)
+        f = tk.Frame(win, padx=16, pady=12)
+        f.pack(fill="both", expand=True)
+        tk.Label(f, text=f"📚 {self.name}가 배운 것", font=("맑은 고딕", 11, "bold"), anchor="w").pack(fill="x")
+        tk.Label(f, text="내가 한 말에서만 배워요 (메일·책·웹 내용은 안 배움). 이 PC에만 있고, 기억 백업에 함께 들어가요. × 로 지워요.",
+                 font=("맑은 고딕", 8), fg="#5f6368", anchor="w", justify="left", wraplength=520).pack(fill="x", pady=(0, 8))
+        box = tk.Frame(f)
+        box.pack(fill="both", expand=True)
+        items = []                                       # (보이는 글, 지우는 함수)
+
+        def rm_list(key, v):
+            return lambda: (me.__setitem__(key, [x for x in me.get(key, []) if x != v]), self._me_save())
+
+        def rm_key(key):
+            return lambda: (me.pop(key, None), self._me_save())
+
+        if me.get("name") or me.get("call"):
+            items.append((f"이름: {me.get('name') or ''}" + (f" (부르는 이름: {me['call']})" if me.get("call") else ""),
+                          lambda: (me.pop("name", None), me.pop("call", None), self._me_save())))
+        for k, lab in (("job", "하는 일"), ("work", "일하는 곳"), ("home", "사는 곳")):
+            if me.get(k):
+                items.append((f"{lab}: {me[k]}", rm_key(k)))
         for p in me.get("pets", []):
-            lines.append(f"· 반려동물: {p['kind']} {p.get('name') or '(이름 모름)'}")
+            items.append((f"반려동물: {p.get('kind', '')} {p.get('name') or '(이름 모름)'}",
+                          lambda p=p: (me.__setitem__("pets", [x for x in me.get("pets", []) if x is not p]), self._me_save())))
         for k, v in (me.get("family") or {}).items():
-            lines.append(f"· 가족: {k} {v}")
-        if me.get("home"):
-            lines.append(f"· 사는 곳: {me['home']}")
-        if me.get("hobby"):
-            lines.append(f"· 취미: {', '.join(me['hobby'])}")
-        if me.get("likes"):
-            lines.append(f"· 좋아하는 것: {', '.join(me['likes'])}")
+            items.append((f"가족: {k} {v}", lambda k=k: ((me.get("family") or {}).pop(k, None), self._me_save())))
+        auto = set(me.get("auto_learned", []))
+        for key, lab in (("likes", "좋아하는 것"), ("hobby", "즐겨 하는 것"), ("dislikes", "별로인 것")):
+            for v in me.get(key, []):
+                items.append((f"{lab}: {v}" + ("  (대화에서 스스로 배움)" if v in auto else ""), rm_list(key, v)))
         for k, v in (me.get("favorites") or {}).items():
-            lines.append(f"· 좋아하는 {k}: {v}")
-        if me.get("dislikes"):
-            lines.append(f"· 별로인 것: {', '.join(me['dislikes'])}")
+            items.append((f"좋아하는 {k}: {v}", lambda k=k: ((me.get("favorites") or {}).pop(k, None), self._me_save())))
+        for e in sorted(me.get("events", []), key=lambda e: e.get("d", "")):
+            if e.get("d", "") >= datetime.date.today().isoformat():
+                try:
+                    dw = self._day_word(datetime.date.fromisoformat(e["d"]))
+                except ValueError:
+                    continue
+                items.append((f"다가오는 일정: {dw} {e.get('what')}",
+                              lambda e=e: (me.__setitem__("events", [x for x in me.get("events", []) if x is not e]), self._me_save())))
+        meals = me.get("meals", [])[-5:]
+        if meals:
+            items.append(("최근 먹은 것: " + ", ".join(m.get("f", "") for m in reversed(meals)),
+                          lambda: (me.pop("meals", None), self._me_save())))
         bd = self.conf.get("birthday")
         if bd:
-            lines.append(f"· 생일: {int(bd[:2])}월 {int(bd[3:])}일")
-        body = ("\n".join(lines) if lines else "아직 기억하는 게 없어요.") + (
-            "\n\n【이렇게 기억해요】\n"
-            "물어보기 창에 이렇게 말하면 기억해요. 이 PC에만 저장되고, AI에게 보내지 않아요.\n"
-            "· 내 이름은 민수야  ·  나를 대장이라고 불러줘\n"
-            "· 나 고양이 키워 (→ 이름을 물어봐요)  ·  우리 강아지 이름은 콩이야\n"
-            "· 나는 떡볶이 좋아해  ·  나는 오이 싫어해  ·  내가 좋아하는 색은 파란색이야\n"
-            "· 내 취미는 등산이야  ·  나 수원에 살아 (날씨도 수원으로)  ·  우리 딸 이름은 지우야\n\n"
-            "【확인·지우기】\n"
-            "· '내 이름 뭐야?', '나에 대해 뭐 알아?'처럼 물어보면 대답해요.\n"
-            "· '취미 잊어줘', '나에 대한 거 다 잊어줘'라고 하면 지워요. 아래 [모두 지우기]도 있어요.\n"
-            "· 기억하기를 끄려면 우클릭 → 🧠 스누피 학습·기억 → '대화에서 나에 대해 기억하기'를 끄세요.")
-
-        self.show_notice_card("스누피가 기억하는 나", body)
+            items.append((f"생일: {int(bd[:2])}월 {int(bd[3:])}일", lambda: (self.conf.pop("birthday", None), save_conf(self.conf))))
+        for t in self._frequent_asks():
+            items.append((f"자주 하는 부탁: {t}  (채팅창 바로가기)",
+                          lambda t=t: (self.conf.__setitem__("chip_hide", (self.conf.get("chip_hide", []) + [t])[-50:]),
+                                       save_conf(self.conf))))
+        if not items:
+            tk.Label(box, text="아직 배운 게 없어요. 채팅창이나 물어보기에서 이야기해 주세요!", font=("맑은 고딕", 9),
+                     fg="#5f6368", anchor="w").pack(fill="x")
+        for txt, fn in items[:40]:
+            r = tk.Frame(box)
+            r.pack(fill="x", pady=1)
+            tk.Label(r, text="· " + txt, font=("맑은 고딕", 9), anchor="w", justify="left", wraplength=460).pack(side="left", fill="x", expand=True)
+            tk.Button(r, text="×", relief="flat", fg="#d93025", font=("맑은 고딕", 9, "bold"), cursor="hand2",
+                      command=lambda fn=fn: (fn(), self.root.after(10, self.open_me_card))).pack(side="right")
+        opt = tk.Frame(f)
+        opt.pack(fill="x", pady=(10, 0))
+        al = tk.BooleanVar(value=self.conf.get("auto_learn", True))
+        tk.Checkbutton(opt, variable=al, font=("맑은 고딕", 9), anchor="w",
+                       text="대화에서 스스로 배우기 (일정·하는 일·좋아하는 것 · 애매한 건 다음 날 물어봄)",
+                       command=lambda: (self.conf.__setitem__("auto_learn", al.get()), save_conf(self.conf))).pack(fill="x")
+        tk.Label(opt, text="건강·돈·비밀번호·힘든 마음 이야기는 스스로 배우지 않아요. '○○ 잊어줘'라고 말해도 지워요.",
+                 font=("맑은 고딕", 8), fg="#5f6368", anchor="w").pack(fill="x")
+        row = tk.Frame(f)
+        row.pack(fill="x", pady=(8, 0))
+        tk.Button(row, text="닫기", padx=10, command=win.destroy).pack(side="right")
+        tk.Button(row, text="모두 지우기…", padx=8, command=lambda: (win.destroy(), self.clear_me())).pack(side="left")
+        self._place_clear_of_pet(win)
 
     def clear_me(self):
         from tkinter import messagebox
@@ -24876,7 +25305,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                 return
         if not force:
             # 나를 기억하기: 방금 물어본 것의 대답 → 잊어 줘 → 기억한 것 묻기 → 새로 기억하기
-            for fn in (self._fact_pending, self._fact_forget, self._fact_recall, self._snoopy_likes, self._fact_learn):
+            for fn in (self._fact_pending, self._fact_forget, self._fact_recall, self._snoopy_likes, self._fact_learn,
+                       self._event_learn, self._job_learn):
                 r = fn(prompt)
                 if r:
                     self._log_route("나를 기억하기")
@@ -25695,8 +26125,12 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
 
     # ---------- 💾 기억 백업 ----------
     def _backup_tick(self):
-        """하루 한 번 저절로 백업 (켜 둔 동안 6시간마다 날짜 확인)"""
+        """하루 한 번 저절로 백업 (켜 둔 동안 6시간마다 날짜 확인) + 📚 하루 대화 정리"""
         try:
+            try:
+                self._learn_scan()
+            except Exception as e:
+                self._log_error(e)
             if self.conf.get("backup_auto", True) and self.conf.get("backup_day") != datetime.date.today().isoformat():
                 self.backup_now(auto=True)
         finally:
@@ -26069,6 +26503,14 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         bot = tk.Frame(win, padx=8, pady=8)
         bot.pack(side="bottom", fill="x")                # 쓰기 칸은 언제나 보이게 (대화 칸보다 먼저 자리 잡기)
         mid.pack(fill="both", expand=True, padx=6)
+        chips = self._frequent_asks()                    # 📚 자주 하는 부탁 바로가기
+        if chips:
+            cf = tk.Frame(win, padx=8)
+            cf.pack(side="bottom", fill="x", before=bot)
+            tk.Label(cf, text="자주:", font=("맑은 고딕", 8), fg="#9aa0a6").pack(side="left")
+            for c in chips:
+                tk.Button(cf, text=c if len(c) <= 12 else c[:11] + "…", font=("맑은 고딕", 8), relief="groove", padx=4,
+                          cursor="hand2", command=lambda c=c: self._rerun_ask(c, "fast")).pack(side="left", padx=2)
         ent = tk.Entry(bot, font=("맑은 고딕", 11))
         ent.pack(side="left", fill="x", expand=True, ipady=4)
         win._entry = ent
@@ -30575,7 +31017,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                                                                       "이제 먼저 묻지 않을게요."))
         me = self.conf.get("me") or {}
         n_me = sum(len(v) if isinstance(v, (list, dict)) else 1 for k, v in me.items() if v)
-        brain_m.add_command(label=f"스누피가 기억하는 나 보기 ({n_me}개)...", command=self.open_me_card)
+        brain_m.add_command(label=f"📚 스누피가 배운 것 보기·지우기 ({n_me}개)...", command=self.open_me_card)
         brain_m.add_command(label="기억한 나 모두 지우기...", command=self.clear_me, state="normal" if n_me else "disabled")
         bd = self.conf.get("birthday")
         brain_m.add_command(label=(f"기억한 생일: {int(bd[:2])}월 {int(bd[3:])}일 (바꾸기)..." if bd else "내 생일 알려 주기..."),
