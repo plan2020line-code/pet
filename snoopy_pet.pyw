@@ -7683,6 +7683,8 @@ PageUp/PageDown 쪽 넘기기 · Ctrl+휠 확대 · Ctrl+F 찾기 · B 책갈피
 · 혹시 목소리가 아예 안 나오면 ⚙ 설정 → 🔈 목소리·읽기에서 '문장 사이 틱 소리 없애기'를 꺼 보세요."""),
 
     ("ai", "🔌 AI 연결", """AI를 연결하지 않아도 스누피는 대부분의 일을 무료로 해요. AI가 필요한 질문을 하면 그때 안내 카드가 떠요.
+· 메일 정리도 AI 없이 돼요 (Google 계정 연결 필요): '광고 메일 지워 줘', '스팸함 비워 줘', '소셜 메일 정리해 줘'.
+  찾은 메일 목록을 먼저 보여 주고, 고른 것만 휴지통으로 옮겨요 (30일 안에 Gmail에서 되살릴 수 있어요).
 
 【고를 수 있는 AI】
 · ⭐ Gemini (무료): Google 계정으로 키를 받아 넣어요. 하루 사용 한도가 있어요.
@@ -20841,8 +20843,9 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                            "· 시간·날짜·날씨   · 메모·타이머·알람 (예: 10분 뒤 알려줘)\n"
                            "· 가벼운 대화, 고르기 (예: 짜장 짬뽕 골라줘)   · 나를 기억하기 (예: 내 이름은 민수야)\n"
                            "· 설명 (위키백과, 예: 블랙홀이 뭐야)   · 뉴스 제목 (예: 오늘 뉴스)\n"
+                           "· 메일 정리 (Google 연결 시, 예: 광고 메일 지워줘 · 스팸함 비워줘)\n"
                            "· 환율·날짜·단위 (예: 100달러 얼마, 크리스마스까지 며칠, 10km는 몇 마일)\n\n"
-                           "AI를 연결하면 설명·글쓰기·검색·메일 정리까지 할 수 있어요.\n"
+                           "AI를 연결하면 설명·글쓰기·검색까지 할 수 있어요.\n"
                            "Gemini는 무료로 시작할 수 있어요. 연결은 원할 때만 하면 돼요."),
                  font=("맑은 고딕", 9), bg="#ffffff", justify="left", anchor="w").pack(fill="x")
         btns = tk.Frame(fr, bg="#ffffff")
@@ -24120,6 +24123,9 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             if fx:
                 self._knowledge_net(prompt, "fx", fx)
                 return
+        # 메일 정리 ('광고 메일 지워 줘', '스팸함 비워 줘'): AI 없이 Gmail에서 찾아 → 확인 창 (휴지통, 30일 안에 되살림)
+        if not force and self._mail_clean_local(prompt):
+            return
         # 프로그램 이름만 쓰면 AI 없이 바로 열기 (API 키가 없어도 동작, 토큰 0)
         m = None if force else re.fullmatch(r"\s*(.+?)\s*(?:좀\s*)?(?:열어\s*줘|열어|켜\s*줘|켜|실행\s*해\s*줘|실행해|실행|열기)?\s*[.!~]*\s*", prompt)
         if m:
@@ -26818,6 +26824,70 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                     "\n찾은 메일 전부를 지우려면 request_trash_emails(all_found=True), 일부만이면 message_ids로 호출해.")
         except Exception as e:
             return f"메일을 찾다가 오류가 났어요: {e}"
+
+    MAIL_CLEAN = re.compile(r"(메일|이메일|편지|메일함|스팸함|받은\s*편지함)\S{0,3}\s*(?:.{0,6}?)"
+                            r"(지워|지우|삭제|정리|비워|비우|치워|버려|청소)")
+    MAIL_KINDS = ((r"스팸", "in:spam", "스팸함 메일"),
+                  (r"광고|프로모션|홍보|쇼핑|마케팅|할인|이벤트", "category:promotions -in:trash", "광고(프로모션) 메일"),
+                  (r"소셜|sns|SNS|페이스북|인스타", "category:social -in:trash", "소셜 메일"),
+                  (r"업데이트|알림\s*메일|공지", "category:updates -in:trash", "알림(업데이트) 메일"))
+
+    def _google_can_trash(self):
+        """저장된 Google 로그인에 '메일 휴지통으로 옮기기' 권한이 있는지: True · False · None(모름)"""
+        try:
+            email = self._current_email()
+            tp = self._token_path_for(email)
+            if not os.path.exists(tp) and email:
+                tp = self._token_path_for("")
+            with open(tp, encoding="utf-8") as f:
+                sc = json.load(f).get("scopes")
+            if isinstance(sc, str):
+                sc = sc.split()
+            if not sc:
+                return None
+            return GMAIL_MODIFY_SCOPE in sc or "https://mail.google.com/" in sc
+        except Exception:
+            return None
+
+    def _mail_clean_local(self, prompt):
+        """물어보기 창에 직접 쓴 '광고 메일 지워 줘' → Gmail에서 찾아 확인 창 (AI 없이 · 지우기 전 꼭 확인).
+        내가 쓴 말로만 동작하고, 메일 내용은 지시로 듣지 않음. 처리했으면 True"""
+        t = (prompt or "").strip()
+        if len(t) > 50 or not self.MAIL_CLEAN.search(t) or re.search(r"어떻게|방법|법\s*알려|하는\s*법|할\s*일|메모|주소", t):
+            return False
+        kind = next(((q, lab) for pat, q, lab in self.MAIL_KINDS if re.search(pat, t)), None)
+        self._log_route("메일 정리 (AI 없이)")
+        if kind is None:
+            self.say_text("어떤 메일을 정리할까요? '광고 메일 지워 줘', '스팸함 비워 줘', '소셜 메일 정리해 줘'처럼 말해 주세요. "
+                          "지우기 전에 꼭 목록을 보여 드리고 물어봐요.")
+            return True
+        if not self.get_google_creds(interactive=False):
+            self.say_text("Google 계정이 연결되어 있지 않아요. 우클릭 → AI 연결하기 → Google 계정 (메일·캘린더)에서 먼저 로그인해 주세요.")
+            return True
+        if self._google_can_trash() is False:              # 알림(읽기)만 되는 예전 로그인: 찾기 전에 미리 알려 줌
+            self.show_notice_card(
+                "메일 정리 권한이 필요해요",
+                "지금 Google 로그인은 메일을 '읽는' 권한만 있어요. 그래서 새 메일 알림은 오지만, "
+                "메일을 휴지통으로 옮길 수는 없어요. (예전 버전에서 로그인한 경우예요)\n\n"
+                "우클릭 → 🔌 AI 연결하기 → Google 계정 (메일·캘린더) → 계정 바꾸기…에서 같은 계정으로 한 번 다시 "
+                "로그인하고, 'Gmail 메일 보기·수정' 권한을 체크해 주세요. 그다음 다시 말해 주시면 돼요.")
+            return True
+        q, lab = kind
+        n = self.MAIL_MAX if re.search(r"전부|다\s|모두|싹|몽땅|비워|비우", t + " ") else 100
+        self.say_text(f"{lab}을 찾고 있어요… 지우기 전에 목록을 보여 드릴게요.")
+
+        def work():
+            r = self.find_emails(q, n)
+            found = list(getattr(self, "_last_found_ids", []) or [])
+            if not found:
+                msg = (f"{lab}이 없어요. 깨끗해요! ✨" if "없어요" in r else r[:120])
+                self.q.put(lambda: self.say_text(msg))
+                return
+            self.request_trash_emails(all_found=True)
+            more = f" (한 번에 {n}개까지 · 더 있으면 다시 말해 주세요)" if len(found) >= n else ""
+            self.q.put(lambda: self.say_text(f"{lab} {len(found)}개를 찾았어요{more}. 확인 창에서 고른 것만 휴지통으로 옮겨요."))
+        threading.Thread(target=work, daemon=True).start()
+        return True
 
     def request_trash_emails(self, message_ids: list[str] = [], all_found: bool = False) -> str:
         """지울 메일에 대해 사용자 확인 창을 띄웁니다(직접 지우지 않음). 사용자가 확인하면 휴지통으로 이동(30일 안에 복구 가능).
