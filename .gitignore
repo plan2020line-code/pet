@@ -85,3 +85,7 @@ dist/
 
 # 자연스러운 목소리 데이터(받은 것)
 voice/
+
+# 메일 보낸 사람·제목 기억 (개인 정보)
+mail_senders.json
+mail_senders.json.tmp
