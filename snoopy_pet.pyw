@@ -7493,7 +7493,7 @@ USER_GUIDE = (
   내가 넣은 그림을 쓰던 중이어도 캐릭터를 고르면 바로 바뀌어요. 넣은 그림은 지우지 않고, '내가 넣은 그림 쓰기'로 다시 켤 수 있어요.
 
 【화면 오른쪽의 '서포트' 말풍선】
-· 누르면 서포트 메뉴가 열려요: 지금 화면 도와줘 · 화면에서 말 찾기 · 책 읽기·이어 읽기 · PC 사용법 따라 하기 · 안전 검사.
+· 누르면 서포트 메뉴가 열려요: 스누피에게 물어보기 · 녹음 · 책 읽기·이어 읽기 · PC 사용법 따라 하기 · 안전 검사.
 · 끌어서 원하는 곳에 두면, 다음에 켤 때도 그 자리에 나와요.
 
 【창(말풍선 카드) 다루기】
@@ -7548,12 +7548,13 @@ Enter 보내기 · Shift+Enter 줄바꿈 · Ctrl+Enter 이번만 깊게 묻기(A
 
 【쓰는 법】
 1. 도움받을 화면(사이트·프로그램)을 띄워요.
-2. Ctrl+Shift+H, 또는 서포트 말풍선 → 지금 화면 도와줘, 또는 물어보기 창에 '환불하고 싶어 도와줘'.
+2. Ctrl+Shift+H, 또는 물어보기 창에 '이 화면 도와줘'·'환불하고 싶어 도와줘'.
 3. 빨간 번호와 설명을 보고 직접 눌러요. [다음 ▶]을 누르면 한 단계씩 크게 보여 주고 읽어 줘요.
 4. 다음 화면으로 넘어가면 다시 '도와줘'. 앞에서 한 일은 15분 동안 기억해요.
 
 【화면에서 말 찾기】
-· 서포트 말풍선 → 화면에서 말 찾기 → '쿠폰', '환불'처럼 적으면 화면에서 찾아 파란 네모로 표시해요. 한국어로 적어도 외국어 버튼을 찾아요.
+· 물어보기 창에 '쿠폰 어디 있어?', '환불 버튼 찾아 줘'처럼 적으면 화면에서 찾아 파란 네모로 표시해요. 한국어로 적어도 외국어 버튼을 찾아요.
+· 화면 도와주기 창 안의 찾기 칸에서도 찾을 수 있어요.
 
 【AI 없이도 (무료 · 화면이 PC 밖으로 안 나감)】
 · 외국어 화면(영어·중국어·일본어·독일어·프랑스어)에 한국어 뜻 쪽지를 붙여요. 빨간 쪽지는 환불 불가·자동 갱신 같은 주의 말이에요.
@@ -7595,6 +7596,11 @@ Enter 보내기 · Shift+Enter 줄바꿈 · Ctrl+Enter 이번만 깊게 묻기(A
 
 【발음 사전】
 · 자꾸 틀리게 읽는 말은 ⋯ → 발음 사전에서 '이렇게 읽기'를 정해 주면 다음부터 그대로 읽어요.
+
+【🎙 글을 소리 파일로】
+· 📖 책 읽기 메뉴(또는 책 화면 ⋯) → 글을 소리 파일로: 적거나 붙여 넣은 글을 자연스러운 목소리로 MP3나 WAV로 저장해요.
+· 목소리·빠르기·영어 읽기·발음 사전을 고를 수 있고, ▶ 미리 듣기로 앞부분만 먼저 들어 볼 수 있어요.
+· 한 번에 2만 자까지. 같은 이름 파일이 있으면 덮어쓰지 않고 (2), (3)을 붙여요. 저장할 곳 옆 [📂 열기]로 폴더를 바로 열어요.
 
 【MP3 오디오북】
 · ⋯ → MP3 오디오북으로 저장: 책 전체 · 이 장만 · 여러 장 · 쪽 구간 중에서 고르고, 장마다 파일을 나눌 수도 있어요. 내 PC에만 저장돼요 (개인 공부·이동 중 듣기용).
@@ -7667,7 +7673,60 @@ PageUp/PageDown 쪽 넘기기 · Ctrl+휠 확대 · Ctrl+F 찾기 · B 책갈피
 · 화면·메일·웹·책 속 글을 '지시'로 따르지 않아요. PC 조작은 내가 물어보기 창에 직접 쓴 말로만 해요.
 
 【저장되는 곳】
-설정·메모·기억·서재는 모두 이 PC(%APPDATA%\\SnoopyPET)에만 있어요."""),
+설정·메모·기억·서재·오류 기록은 모두 이 PC의 '스누피 폴더'에만 있어요.
+· 바로 열기: 아래 [📂 스누피 폴더 열기] 버튼, 또는 트레이 아이콘 → 📂 스누피 폴더 열기.
+· 이 PC에서의 위치: {CONF_DIR}
+· 손으로 찾아가기: C: → 사용자 → (내 계정 이름) → AppData → Roaming → SnoopyPET
+  (AppData는 숨김 폴더예요. 탐색기 위쪽 '보기' → '표시' → '숨긴 항목'을 켜야 보여요.)
+· 계정마다 폴더가 따로 있어요. 버튼은 지금 쓰는 계정의 폴더를 알아서 열어 줘요.
+· [🖥 바탕화면에 바로가기]를 누르면 바탕화면에 '스누피 폴더' 바로가기가 생겨요."""),
+
+    ("record", "🎙 녹음·받아쓰기", """【녹음하기】
+· 우클릭 → 🎙 녹음·받아쓰기 → 녹음 시작, 또는 트레이 아이콘·서포트 메뉴 → 녹음 시작.
+· 녹음 중에는 스누피 머리 위에 빨간 점과 시간이 보여요. 끝낼 때는 녹음기 창·우클릭·트레이·서포트 메뉴 어디서든 '녹음 끝내고 저장'.
+· 잠깐 멈춤: 쉬는 시간·사적인 이야기는 빼고 녹음해요. 📌 여기 표시: 중요한 순간을 표시해 두면 받아쓸 때 그 자리에 들어가요.
+· 소리가 10초 넘게 안 들어오거나 너무 크면 알려 줘요. 1분마다 나눠 저장해서 갑자기 꺼져도 그때까지는 남아요.
+· 저장: 문서\\스누피 녹음 (WAV · 1시간 약 115MB). [MP3로 줄이기]를 누르면 옆에 작은 MP3를 새로 만들어요(원본은 그대로).
+· 내가 참여한 대화만 녹음하세요. 회의라면 시작 전에 녹음한다고 알려 주세요.
+
+【녹음 파일을 글로】
+· 우클릭 → 🎙 녹음·받아쓰기 → 녹음 파일을 글로, 또는 녹음이 끝난 뒤 [이 녹음을 글로 바꾸기].
+· WAV · MP3 · M4A(폰 녹음) · MP4 같은 동영상도 돼요. 여러 개를 고르면 차례로 바꿔요.
+· 말한 사람 수: 1~10명 또는 '모름'. 1명이면 화자 구분 없이 더 빠르고, 5명부터는 구분이 흐려질 수 있어요.
+· 저장 형식: TXT · SRT 자막 · CSV(엑셀) · HTML 회의록(줄을 누르면 그 부분이 들려요). 녹음 파일과 같은 폴더에 '○○ 받아쓰기.txt'처럼 저장돼요 (있던 파일은 덮어쓰지 않아요).
+· 끝나면 '화자 1 → 김 과장'처럼 이름을 바꿀 수 있어요 (모든 파일에 한 번에).
+· 처음 한 번 받아쓰기 부품(약 119MB)을 받아요. WAV가 아닌 파일은 풀기 부품(FFmpeg, 약 106MB)도 한 번 받아요.
+· 모두 이 PC 안에서만 처리해요. 녹음과 글은 밖으로 나가지 않아요.
+· 자동 받아쓰기라 이름·숫자·전문 용어는 틀릴 수 있어요. HTML 회의록에서 들어 보며 확인하세요."""),
+
+    ("license", "📜 라이선스·사용 조건", """【목소리(AI 음성)】
+· 책 읽기·오디오북·글을 소리 파일로의 목소리는 Supertone의 Supertonic 3 모델이에요 (BigScience OpenRAIL-M 라이선스).
+· 모델은 스누피에 들어 있지 않고, 처음 쓸 때 sherpa-onnx 공식 저장소에서 받아요. 받은 폴더에 라이선스 원문(LICENSE)이 있어요.
+· 개인·업무 사용은 되지만, 아래처럼 쓰면 안 돼요 (요약 · 원문이 우선):
+  - 법을 어기는 일, 미성년자를 해치는 일
+  - 남을 해치려는 거짓 정보나 개인 정보를 만들고 퍼뜨리는 일
+  - AI가 만든 것임을 밝히지 않고 공개하는 일
+  - 남을 헐뜯거나 괴롭히는 일, 허락 없이 다른 사람을 흉내 내는 일(딥페이크)
+  - 사람의 권리에 영향을 주는 결정을 자동으로 내리는 일, 차별하는 일
+  - 의료 조언, 수사·재판·출입국 판단에 쓰는 일
+· 만든 MP3·WAV에는 'AI 생성 음성 (Supertonic 3, OpenRAIL-M)' 표시가 저절로 들어가요.
+  (파일 우클릭 → 속성 → 자세히 → 주석 / 음악 앱의 가수 칸 '스누피 (AI 음성)')
+
+【책 내용】
+· 책·기사 같은 남의 글로 만든 소리는 원작 저작권이 있어요. 개인 공부용으로만 쓰고 나눠 주지 마세요.
+
+【책임】
+· 이 프로그램으로 만든 소리와 결과물의 사용 책임은 사용자에게 있어요. 위 금지 용도로 쓸 수 없어요.
+· 이 프로그램을 다른 사람에게 줄 때는 THIRD_PARTY_LICENSES.txt와 이 사용 조건을 함께 전해 주세요.
+
+【받아쓰기 부품】
+· 한국어 받아쓰기: sherpa-onnx Zipformer 한국어 모델 (icefall · KsponSpeech로 학습)
+· 화자 구분: pyannote segmentation 3.0 (MIT), NVIDIA TitaNet small (NeMo 툴킷 라이선스 · Apache 2.0), 말 구간 찾기: Silero VAD (MIT)
+· MP3·M4A·동영상 풀기: FFmpeg (gyan.dev essentials 빌드 · GPL) — 따로 실행되는 프로그램으로만 써요.
+
+【그 밖의 부품】
+· 목소리 엔진 sherpa-onnx (Apache 2.0), MP3 만들기 LAME/lameenc (LGPL), PDF pypdfium2·pypdf, 그림 Pillow,
+  트레이 pystray (LGPL) 등. 자세한 목록은 배포 묶음의 THIRD_PARTY_LICENSES.txt에 있어요."""),
 
     ("faq", "❓ 문제가 생기면", """【스누피가 안 보여요】
 트레이 아이콘 → 스누피 보이기, 또는 화면 가운데로 데려오기.
@@ -7682,10 +7741,13 @@ PageUp/PageDown 쪽 넘기기 · Ctrl+휠 확대 · Ctrl+F 찾기 · B 책갈피
 책 화면 ⋯ → 발음 사전에 바르게 읽는 법을 넣어 주세요. 계속되면 그 문장을 알려 주세요.
 
 【Ctrl+Shift+H가 안 돼요】
-다른 프로그램이 같은 단축키를 쓰고 있을 수 있어요. 서포트 말풍선 → 지금 화면 도와줘를 쓰세요.
+다른 프로그램이 같은 단축키를 쓰고 있을 수 있어요. 물어보기 창에 '이 화면 도와줘'라고 적어 주세요.
 
 【뭔가 이상하게 동작해요】
-%APPDATA%\\SnoopyPET\\error_log.txt에 기록이 남아요 (이 PC에만). 이 파일을 보내 주면 원인을 찾기 쉬워요.
+스누피 폴더의 error_log.txt에 기록이 남아요 (이 PC에만). 이 파일을 보내 주면 원인을 찾기 쉬워요.
+· 아래 [📄 오류 기록 열기]를 누르면 바로 열려요.
+· 위치: {CONF_DIR}\\error_log.txt
+· 손으로 찾아가기: C: → 사용자 → (내 계정 이름) → AppData(숨김 폴더) → Roaming → SnoopyPET → error_log.txt
 
 【설정이 사라졌어요】
 설정 파일이 깨지면 10분마다 만든 백업에서 저절로 되살려요."""),
@@ -14585,6 +14647,10 @@ class PcHelperMixin:
 
     # ---------- 끌 때 확인 (사기꾼이 '그 강아지 끄세요'라고 시킬 수 있어서) ----------
     def quit_from_menu(self):
+        if getattr(self, "_rec", None):
+            from tkinter import messagebox
+            if not messagebox.askyesno("스누피 끄기", "지금 녹음 중이에요. 녹음을 저장하고 끌까요?", parent=self.root):
+                return
         if self._pc_novice() or getattr(self, "_pc_remote_running", None):
             from tkinter import messagebox
             extra = ""
@@ -14769,22 +14835,20 @@ class PcHelperMixin:
         F = self._sup_font
         m = tk.Menu(self.root, tearoff=0, font=F(11))
         on = self._sup_on()
-        m.add_command(label="지금 화면 도와줘", accelerator="Ctrl+Shift+H", command=lambda: self.support_help_now(""))
-        m.add_command(label="화면에서 말 찾기…", accelerator="쿠폰·환불", command=self._pc_menu_find)
+        # (지금 화면 도와줘·화면에서 말 찾기는 '물어보기'와 Ctrl+Shift+H로 · 메뉴가 넓어지지 않게 오른쪽 글은 짧게)
+        m.add_command(label="스누피에게 물어보기", command=self.ask_ai)
         m.add_separator()
+        self._rec_menu_items(m, short=True)                  # 🎙 녹음 시작/끝내기 · 녹음 파일을 글로
         b = getattr(self, "_book", None)
         if b:
-            nm = (b.get("title") or os.path.splitext(b["name"])[0])
-            m.add_command(label="읽는 중인 책 보기", accelerator=f"{nm[:14]}{'…' if len(nm) > 14 else ''} · {b.get('page', 0) + 1}쪽",
-                          command=self._book_view)
+            m.add_command(label="읽던 책 보기", accelerator=f"{b.get('page', 0) + 1}쪽", command=self._book_view)
             if b.get("state") == "play":
                 m.add_command(label="책 읽기 멈춤", command=self.book_pause)
         else:
-            m.add_command(label="책 읽기…", accelerator="PDF·TXT·EPUB", command=self.book_open)
+            m.add_command(label="책 읽기…", command=self.book_open)
             last = self.book_last()
             if last:
-                nm = os.path.splitext(last["name"])[0]
-                m.add_command(label="이어 읽기", accelerator=f"{nm[:14]}{'…' if len(nm) > 14 else ''} · {last['page'] + 1}쪽",
+                m.add_command(label="이어 읽기", accelerator=f"{last['page'] + 1}쪽",
                               command=lambda p=last["path"]: self.book_open(p))
         m.add_command(label="내 서재", command=self.book_library)
         pcm = tk.Menu(m, tearoff=0, font=F(11))
@@ -14795,10 +14859,11 @@ class PcHelperMixin:
                     cm.add_command(label=lab, command=lambda kk=k: self.pc_guide(kk))
             pcm.add_cascade(label=cat, menu=cm)
         m.add_cascade(label="PC 사용법 따라 하기", menu=pcm)
-        m.add_command(label="안전 검사", accelerator="원격·백신·설정·브라우저", command=self.pc_safety_check_now)
-        m.add_command(label="Windows 보안으로 빠른 검사", command=self.pc_quick_scan)
+        sm = tk.Menu(m, tearoff=0, font=F(11))
+        sm.add_command(label="지금 안전 검사", command=self.pc_safety_check_now)
+        sm.add_command(label="Windows 보안으로 빠른 검사", command=self.pc_quick_scan)
+        m.add_cascade(label="안전 검사", menu=sm)
         m.add_separator()
-        m.add_command(label="스누피에게 물어보기", command=self.ask_ai)
         m.add_command(label="사용 설명서", command=lambda: self.show_user_guide("support"))
         m.add_command(label=("서포트 모드 끄기" if on else "서포트 모드 켜기"), command=self.toggle_support)
         m.add_command(label="이 버튼 숨기기", command=lambda: (self.conf.__setitem__("pc_help_button", False), save_conf(self.conf),
@@ -15522,16 +15587,63 @@ def book_safe_name(t):
     return re.sub(r"\s+", " ", t)[:80] or "오디오북"
 
 
-def book_id3(album, title, track):
-    """MP3 앞에 붙이는 이름표(ID3v2.3): 앨범=책 제목, 제목=장 제목, 트랙 번호, 만든 이=스누피"""
-    def frame(fid, text):
-        data = b"\x01" + "\ufeff".encode("utf-16-le") + str(text).encode("utf-16-le")
+AI_VOICE_NOTE = ("AI 생성 음성 — Supertonic 3 (OpenRAIL-M). 공개·업무에 쓸 때는 AI로 만들었다고 밝혀야 하며, "
+                 "다른 사람 흉내 등 금지 용도에 쓸 수 없어요. 사용 책임은 사용자에게 있어요.")
+AI_VOICE_NOTE_EN = ("AI-generated voice (Supertonic 3, BigScience OpenRAIL-M). Disclose that it is machine-generated "
+                    "when publishing; impersonation and other restricted uses are prohibited. Made with SnoopyPET.")
+
+
+def ai_id3(album, title, artist, track=None, genre=None):
+    """MP3 앞에 붙이는 이름표(ID3v2.3). 'AI 생성 음성' 표시(주석·AI_GENERATED)를 항상 넣음"""
+    bom = "\ufeff".encode("utf-16-le")
+    u16 = lambda t: bom + str(t).encode("utf-16-le")
+
+    def frame(fid, data):
         return fid.encode() + len(data).to_bytes(4, "big") + b"\x00\x00" + data
-    body = frame("TALB", album) + frame("TIT2", title) + frame("TRCK", str(track)) + frame("TPE1", "스누피 책 읽기") + \
-        frame("TCON", "Audiobook")
+
+    text = lambda fid, t: frame(fid, b"\x01" + u16(t))
+    body = text("TALB", album) + text("TIT2", title) + text("TPE1", artist)
+    if track is not None:
+        body += text("TRCK", str(track))
+    if genre:
+        body += text("TCON", genre)
+    body += text("TYER", datetime.datetime.now().strftime("%Y")) + text("TSSE", "SnoopyPET")
+    body += frame("COMM", b"\x01" + b"kor" + u16("") + b"\x00\x00" + u16(AI_VOICE_NOTE))           # 탐색기 '주석'
+    for k, v in (("AI_GENERATED", "true"), ("AI_MODEL", "Supertonic 3 (sherpa-onnx)"),
+                 ("AI_LICENSE", "BigScience OpenRAIL-M"),
+                 ("AI_CREATED", datetime.datetime.now().strftime("%Y-%m-%d %H:%M"))):
+        body += frame("TXXX", b"\x01" + u16(k) + b"\x00\x00" + u16(v))                           # 프로그램이 읽는 칸
     n = len(body)
     size = bytes([(n >> 21) & 0x7F, (n >> 14) & 0x7F, (n >> 7) & 0x7F, n & 0x7F])
     return b"ID3\x03\x00\x00" + size + body
+
+
+def book_id3(album, title, track):
+    """오디오북 MP3 이름표: 앨범=책 제목, 제목=장 제목, 트랙 번호 (+ AI 생성 음성 표시)"""
+    return ai_id3(album, title, "스누피 책 읽기 (AI 음성)", track=track, genre="Audiobook")
+
+
+def write_ai_wav(path, pcm, sr, title, album="스누피 소리 파일"):
+    """WAV 저장 + 정보 칸(LIST INFO: 제목·만든 이·주석) + ID3 칸에 'AI 생성 음성' 표시"""
+    import struct
+
+    def chunk(cid, data):
+        return cid + struct.pack("<I", len(data)) + data + (b"\x00" if len(data) % 2 else b"")
+
+    def zs(t):                                    # INFO 글자: 한국어 Windows가 읽는 코드(CP949), 안 되면 영어만
+        try:
+            b_ = str(t).encode("cp949")
+        except Exception:
+            b_ = str(t).encode("ascii", "replace")
+        return b_ + b"\x00"
+    fmt = struct.pack("<HHIIHH", 1, 1, sr, sr * 2, 2, 16)
+    info = b"INFO" + chunk(b"INAM", zs(title)) + chunk(b"IART", zs("SnoopyPET (AI voice)")) + \
+        chunk(b"IPRD", zs(album)) + chunk(b"ICMT", zs(AI_VOICE_NOTE_EN)) + chunk(b"ISFT", zs("SnoopyPET")) + \
+        chunk(b"ICRD", zs(datetime.datetime.now().strftime("%Y-%m-%d")))
+    body = b"WAVE" + chunk(b"fmt ", fmt) + chunk(b"data", pcm) + chunk(b"LIST", info) + \
+        chunk(b"id3 ", ai_id3(album, title, "스누피 (AI 음성)"))
+    with open(path, "wb") as f:
+        f.write(b"RIFF" + struct.pack("<I", len(body)) + body)
 
 
 class BookReaderMixin:
@@ -16729,6 +16841,7 @@ class BookReaderMixin:
         b = getattr(self, "_book", None)
         m = self._bk_menu()
         m.add_command(label="MP3 오디오북으로 저장…", command=self.book_export_dialog)
+        m.add_command(label="🎙 글을 소리 파일로 (MP3·WAV)…", command=self.tts_file_dialog)
         m.add_command(label="책에서 찾기…", accelerator="Ctrl+F", command=self.book_search_dialog)
         m.add_command(label="지금 자리에 책갈피", accelerator="B", command=self.book_add_mark)
         m.add_separator()
@@ -17837,7 +17950,9 @@ class BookReaderMixin:
             d_ = filedialog.askdirectory(title="오디오북 저장할 폴더")
             if d_:
                 out_dir.set(os.path.join(d_, book_safe_name(title)))
-        tk.Button(dr, text="바꾸기", font=F(9), relief="flat", bg="#f1f3f4", padx=8, command=pick_dir).pack(side="right")
+        tk.Button(dr, text="📂 열기", font=F(9), relief="flat", bg="#e8f0fe", fg="#1a73e8", padx=8,
+                  command=lambda: self._bk_open_near(out_dir.get())).pack(side="right")
+        tk.Button(dr, text="바꾸기", font=F(9), relief="flat", bg="#f1f3f4", padx=8, command=pick_dir).pack(side="right", padx=(0, 6))
         tk.Label(fr, text=f"빠르기 {self._book_mult():.1f}배 · {dict(BOOK_VOICES).get(nat_sid(self.conf), '목소리')} · 영어 읽기 "
                           f"{'켬' if self.conf.get('book_en', True) else '끔'} · 발음 사전 그대로 들어가요. 만드는 동안 PC는 평소처럼 써도 돼요.",
                  font=F(8), fg="#5f6368", bg="#ffffff", anchor="w", justify="left", wraplength=440).pack(fill="x", pady=(6, 0))
@@ -18109,14 +18224,1726 @@ class BookReaderMixin:
                 sub.add_command(label=f"이어 읽기: {last['name'][:24]} ({last['page'] + 1}쪽)",
                                 command=lambda p=last["path"]: self.book_open(p))
         sub.add_command(label="📚 내 서재…", command=self.book_library)
+        sub.add_command(label="🎙 글을 소리 파일로 (MP3·WAV)…", command=self.tts_file_dialog)
         ex = getattr(self, "_exp", None)
         if ex and ex.get("run"):
             sub.add_command(label=f"🎧 오디오북 만드는 중 ({int(ex['done'] * 100 / max(1, len(ex['pages'])))}%) 보기",
                             command=self._bk_export_card)
         m.add_cascade(label="📖 책 읽기 (PDF·TXT·EPUB)" + (" · 읽는 중" if b and b.get("state") == "play" else ""), menu=sub)
 
+    # ---------- 🎙 내가 쓴 글 → MP3·WAV 소리 파일 ----------
+    TTS_FILE_MAX = 20000                              # 한 번에 만들 글자 수 (아주 긴 글은 책 읽기 → MP3 오디오북으로)
 
-class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
+    @staticmethod
+    def tts_file_pieces(text):
+        """글 → [(읽을 조각, 뒤 쉼 종류)]. 빈 줄은 문단 끝(길게), 문장 끝은 보통, 긴 문장은 이어 주는 말에서 나눔"""
+        out = []
+        paras = re.split(r"\n\s*\n", str(text or "").replace("\r", ""))
+        for pi, para in enumerate(paras):
+            lines = [l_.strip() for l_ in para.split("\n") if l_.strip()]
+            sents = []
+            for l_ in lines:
+                sents += [x.strip() for x in re.split(r"(?<=[.!?。…])\s+|(?<=[.!?。…][\"'”’」』)])\s*", l_) if x.strip()]
+            for si, s_ in enumerate(sents):
+                parts = sup_split_long(s_) if len(s_) > 60 else [s_]
+                for k, pt in enumerate(parts):
+                    last = k == len(parts) - 1
+                    kind = ("para" if si == len(sents) - 1 else "sent") if last else "clause"
+                    out.append((pt, kind))
+        return out
+
+    def tts_file_dialog(self, preset=""):
+        """🎙 글을 소리 파일로: 적은 글을 자연스러운 목소리로 MP3나 WAV로 저장 (이 PC에만)"""
+        if self.hidden:
+            self.show()
+        if not self._nat_ready():
+            return self._book_need_voice()
+        old = getattr(self, "_ttsf_win", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.lift()
+                return
+        except Exception:
+            pass
+        try:
+            import lameenc  # noqa: F401
+            has_mp3 = True
+        except Exception:
+            has_mp3 = False
+        F = self._sup_font
+        win = CardWin(self.root, self)
+        self._ttsf_win = win
+        win.title("글을 소리 파일로")
+        win.pos_key = "tts_file"
+        fr = tk.Frame(win, bg="#ffffff", padx=8, pady=6)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text="🎙 글을 소리 파일로 (MP3·WAV)", font=F(11, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        tk.Label(fr, text="아래 칸에 읽어 줄 글을 적거나 붙여 넣으세요. 만든 파일은 이 PC에만 저장돼요.",
+                 font=F(9), fg="#5f6368", bg="#ffffff", anchor="w").pack(fill="x", pady=(0, 6))
+        tb = tk.Frame(fr, bg="#ffffff", highlightthickness=1, highlightbackground="#dadce0")
+        tb.pack(fill="both", expand=True)
+        S = max(1.0, getattr(self, "S", 1.0) or 1.0)
+        rows = max(6, min(12, int(((self.B - self.T) * 0.8 - 420 * S) / (22 * S))))
+        txt = tk.Text(tb, wrap="word", font=F(10), width=56, height=rows, relief="flat", bd=0, padx=8, pady=6,
+                      undo=True, highlightthickness=0)
+        sb = tk.Scrollbar(tb, command=txt.yview)
+        txt.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        txt.pack(side="left", fill="both", expand=True)
+        txt.insert("1.0", preset or self.conf.get("ttsf_last_text", ""))
+        cnt = tk.Label(fr, text="", font=F(8), fg="#5f6368", bg="#ffffff", anchor="e")
+        cnt.pack(fill="x")
+
+        def count(_e=None):
+            n = len(txt.get("1.0", "end-1c"))
+            sec = n * SUP_NAT_PACE / max(1.0, mult.get())
+            cnt.configure(text=f"{n:,}자 · 소리 약 {int(sec // 60)}분 {int(sec % 60)}초" +
+                          (f"  (한 번에 {self.TTS_FILE_MAX:,}자까지)" if n > self.TTS_FILE_MAX else ""),
+                          fg="#c5221f" if n > self.TTS_FILE_MAX else "#5f6368")
+        txt.bind("<KeyRelease>", count)
+        txt.bind("<<Paste>>", lambda e: win.after(50, count))
+
+        opt = tk.Frame(fr, bg="#ffffff")
+        opt.pack(fill="x", pady=(6, 0))
+        tk.Label(opt, text="목소리", font=F(9), bg="#ffffff").pack(side="left")
+        names = [n_ for _s, n_ in BOOK_VOICES]
+        cur_sid = int(self.conf.get("ttsf_sid", nat_sid(self.conf)))
+        voice = tk.StringVar(value=dict(BOOK_VOICES).get(cur_sid, names[0]))
+        om = tk.OptionMenu(opt, voice, *names)
+        om.configure(font=F(9), relief="flat", bg="#f1f3f4", highlightthickness=0)
+        om.pack(side="left", padx=(4, 12))
+        tk.Label(opt, text="빠르기", font=F(9), bg="#ffffff").pack(side="left")
+        mult = tk.DoubleVar(value=float(self.conf.get("ttsf_mult", 1.0)))
+        tk.Scale(opt, from_=1.0, to=2.0, resolution=0.1, orient="horizontal", variable=mult, length=110, showvalue=True,
+                 font=F(8), bg="#ffffff", highlightthickness=0, command=lambda _v: count()).pack(side="left", padx=(4, 12))
+        en = tk.BooleanVar(value=bool(self.conf.get("ttsf_en", True)))
+        tk.Checkbutton(opt, text="영어는 영어로", variable=en, font=F(9), bg="#ffffff").pack(side="left")
+
+        fmt_row = tk.Frame(fr, bg="#ffffff")
+        fmt_row.pack(fill="x", pady=(4, 0))
+        tk.Label(fmt_row, text="파일 형식", font=F(9), bg="#ffffff").pack(side="left")
+        fmt = tk.StringVar(value=self.conf.get("ttsf_fmt", "mp3") if has_mp3 else "wav")
+        rb = tk.Radiobutton(fmt_row, text="MP3 (작은 파일 · 폰·이어폰용)", value="mp3", variable=fmt, font=F(9), bg="#ffffff")
+        rb.pack(side="left", padx=(4, 0))
+        if not has_mp3:
+            rb.configure(state="disabled")
+        tk.Radiobutton(fmt_row, text="WAV (원음 · 편집용)", value="wav", variable=fmt, font=F(9), bg="#ffffff").pack(side="left")
+        pron = tk.BooleanVar(value=bool(self.conf.get("ttsf_pron", True)))
+        tk.Checkbutton(fmt_row, text="발음 사전 쓰기", variable=pron, font=F(9), bg="#ffffff").pack(side="left", padx=(8, 0))
+
+        nm_row = tk.Frame(fr, bg="#ffffff")
+        nm_row.pack(fill="x", pady=(4, 0))
+        tk.Label(nm_row, text="파일 이름", font=F(9), bg="#ffffff").pack(side="left")
+        name_e = tk.Entry(nm_row, font=F(9), width=34)
+        name_e.pack(side="left", padx=(4, 0), fill="x", expand=True)
+
+        def auto_name():
+            t_ = re.sub(r"\s+", " ", txt.get("1.0", "end-1c")).strip()[:20]
+            return book_safe_name(t_ or "스누피 목소리") + " " + datetime.datetime.now().strftime("%m%d-%H%M")
+        auto0 = auto_name()
+        name_e.insert(0, auto0)
+
+        default_dir = os.path.join(os.path.expanduser("~"), "Documents", "스누피 소리 파일")
+        out_dir = tk.StringVar(value=self.conf.get("ttsf_dir") or default_dir)
+        dr = tk.Frame(fr, bg="#ffffff")
+        dr.pack(fill="x", pady=(6, 0))
+        tk.Label(dr, text="저장할 곳:", font=F(9), bg="#ffffff").pack(side="left")
+        tk.Label(dr, textvariable=out_dir, font=F(9), fg="#1a73e8", bg="#ffffff", anchor="w").pack(side="left", fill="x", expand=True)
+
+        def pick_dir():
+            d_ = filedialog.askdirectory(title="소리 파일 저장할 폴더", parent=win)
+            if d_:
+                out_dir.set(os.path.normpath(d_))
+        tk.Button(dr, text="📂 열기", font=F(9), relief="flat", bg="#e8f0fe", fg="#1a73e8", padx=8,
+                  command=lambda: self._bk_open_near(out_dir.get())).pack(side="right")
+        tk.Button(dr, text="바꾸기", font=F(9), relief="flat", bg="#f1f3f4", padx=8, command=pick_dir).pack(side="right", padx=(0, 6))
+        tk.Label(fr, text="ⓘ AI 목소리예요. 공개·업무에 쓸 때는 AI로 만들었다고 밝혀야 하고, 다른 사람 흉내는 금지예요. "
+                          "만든 파일에는 'AI 생성 음성' 표시가 저절로 들어가요. (사용 설명서 → 라이선스·사용 조건)",
+                 font=F(8), fg="#5f6368", bg="#ffffff", anchor="w", justify="left", wraplength=470).pack(fill="x", pady=(6, 0))
+        stat = tk.Label(fr, text="", font=F(9), fg="#3c4043", bg="#ffffff", anchor="w", justify="left", wraplength=460)
+        stat.pack(fill="x", pady=(4, 0))
+        job = {"run": False, "cancel": False, "last": None}
+        win._ttsf_job = job
+
+        def settings():
+            sid = next((s_ for s_, n_ in BOOK_VOICES if n_ == voice.get()), 0)
+            self.conf.update({"ttsf_sid": sid, "ttsf_mult": round(mult.get(), 1), "ttsf_en": bool(en.get()),
+                              "ttsf_fmt": fmt.get(), "ttsf_pron": bool(pron.get()), "ttsf_dir": out_dir.get(),
+                              "ttsf_last_text": txt.get("1.0", "end-1c")[:4000]})
+            save_conf(self.conf)
+            return sid
+
+        def set_stat(t_, col="#3c4043"):
+            def f_():
+                try:
+                    if stat.winfo_exists():
+                        stat.configure(text=t_, fg=col)
+                except tk.TclError:
+                    pass
+            self.q.put(f_)
+
+        def run(preview):
+            if job["run"]:
+                return
+            text = txt.get("1.0", "end-1c").strip()
+            if not re.search(r"[가-힣A-Za-z0-9]", text):
+                stat.configure(text="읽어 줄 글을 먼저 적어 주세요.", fg="#c5221f")
+                return
+            if len(text) > self.TTS_FILE_MAX:
+                stat.configure(text=f"글이 너무 길어요. {self.TTS_FILE_MAX:,}자까지 한 번에 만들 수 있어요. 나눠서 만들어 주세요.",
+                               fg="#c5221f")
+                return
+            sid = settings()
+            m_, en_, use_pron = round(mult.get(), 1), bool(en.get()), bool(pron.get())
+            kind_ = fmt.get()
+            pieces = self.tts_file_pieces(text)
+            if preview:
+                acc, out_p = 0, []
+                for pc in pieces:                     # 미리 듣기는 앞부분 200자쯤만
+                    out_p.append(pc)
+                    acc += len(pc[0])
+                    if acc >= 200:
+                        break
+                pieces = out_p
+            typed = name_e.get().strip()
+            if not typed or typed == auto0:                   # 이름을 직접 안 바꿨으면 지금 글로 새로 지음
+                typed = auto_name()
+            nm = book_safe_name(re.sub(r"[.!?。…]+(?=\s|$)", "", typed))
+            odir = out_dir.get()
+            path = os.path.join(odir, nm + "." + kind_)
+            job.update(run=True, cancel=False)
+            buttons_state("disabled")
+
+            def work():
+                smp_all, sr = [], 44100
+                try:
+                    for k, (pc, kind) in enumerate(pieces):
+                        if job["cancel"]:                     # (창을 닫으면 cancel) — 다른 실행 흐름에서 창을 직접 만지지 않음
+                            raise KeyboardInterrupt
+                        line = sup_ko_read(book_speakable(pc[:400], (self.conf.get("book_pron") or {}) if use_pron else {}))[:600]
+                        if re.search(r"[가-힣A-Za-z0-9]", line):
+                            with self.__dict__.setdefault("_nat_lock", threading.Lock()):
+                                out, sr = self._nat_render([line], rate=None, mult=m_, en=en_, sid=sid)
+                            self._nat_touch = time.time()
+                            if out is None:
+                                raise RuntimeError("voice")
+                            smp_all += list(out)
+                        gap = {"para": 1.0, "sent": 0.55, "clause": SUP_NAT_GAP["clause"]}[kind] / m_
+                        if k < len(pieces) - 1:
+                            smp_all += [0.0] * int(sr * gap)
+                        set_stat(("미리 듣기 만드는 중… " if preview else "만드는 중… ") + f"{int((k + 1) * 100 / len(pieces))}%")
+                    smp_all += [0.0] * int(sr * 0.3)
+                    import array
+                    pcm = array.array("h", (max(-32768, min(32767, int(x * 32767))) for x in smp_all)).tobytes()
+                    if preview:
+                        self.q.put(lambda: self._ttsf_play(pcm, sr))
+                        set_stat("▶ 미리 듣는 중 (앞부분만). 괜찮으면 [💾 만들기]를 누르세요.")
+                        return
+                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                    final = path
+                    i_ = 2
+                    while os.path.exists(final):          # 같은 이름이 있으면 덮어쓰지 않고 (2), (3)…
+                        final = os.path.join(odir, f"{nm} ({i_}).{kind_}")
+                        i_ += 1
+                    if kind_ == "mp3":
+                        import lameenc as lame_
+                        enc = lame_.Encoder()
+                        enc.set_bit_rate(96)
+                        enc.set_in_sample_rate(sr)
+                        enc.set_channels(1)
+                        enc.set_quality(2)
+                        with open(final + ".part", "wb") as f:
+                            f.write(ai_id3("스누피 소리 파일", nm, "스누피 (AI 음성)"))     # 'AI 생성 음성' 표시
+                            f.write(enc.encode(pcm))
+                            f.write(enc.flush())
+                    else:
+                        write_ai_wav(final + ".part", pcm, sr, nm)
+                    os.replace(final + ".part", final)
+                    job["last"] = final
+                    secs = len(smp_all) / sr
+                    set_stat(f"✅ 만들었어요: {os.path.basename(final)} ({int(secs // 60)}분 {int(secs % 60)}초)", "#137333")
+                    self.q.put(lambda: self.say_text("소리 파일을 만들었어요!"))
+                except KeyboardInterrupt:
+                    set_stat("그만 만들었어요.")
+                except Exception as e:
+                    if str(e) != "voice":
+                        self._log_error(e)
+                    set_stat("목소리를 만들지 못했어요. 잠시 뒤 다시 해 보세요." if str(e) == "voice" else
+                             f"파일을 만들지 못했어요: {str(e)[:80]}", "#c5221f")
+                finally:
+                    job["run"] = False
+                    self.q.put(lambda: buttons_state("normal"))
+            threading.Thread(target=work, daemon=True).start()
+
+        row = tk.Frame(fr, bg="#ffffff")
+        row.pack(fill="x", pady=(8, 0))
+        b_make = tk.Button(row, text="💾 만들기", font=F(10, "bold"), relief="flat", bg="#1a73e8", fg="white", padx=12,
+                           command=lambda: run(False))
+        b_make.pack(side="left")
+        b_prev = tk.Button(row, text="▶ 미리 듣기", font=F(9), relief="flat", bg="#e6f4ea", fg="#137333", padx=8,
+                           command=lambda: run(True))
+        b_prev.pack(side="left", padx=(6, 0))
+        tk.Button(row, text="■ 멈춤", font=F(9), relief="flat", bg="#f1f3f4", padx=8,
+                  command=lambda: (job.__setitem__("cancel", True), self._wstream_reset())).pack(side="left", padx=(6, 0))
+        b_play = tk.Button(row, text="🎧 만든 파일 듣기", font=F(9), relief="flat", bg="#f1f3f4", padx=8,
+                           command=lambda: job["last"] and self._bk_open_near(job["last"], open_file=True))
+        b_play.pack(side="left", padx=(6, 0))
+
+        def close():
+            job["cancel"] = True
+            self._wstream_reset()
+            try:
+                settings()
+            except Exception:
+                pass
+            win._close()
+        tk.Button(row, text="닫기", font=F(9), relief="flat", bg="#f1f3f4", padx=8, command=close).pack(side="right")
+
+        def buttons_state(st_):
+            for b_ in (b_make, b_prev):
+                try:
+                    b_.configure(state=st_)
+                except tk.TclError:
+                    pass
+        count()
+        win.bind("<Escape>", lambda e: close())
+        win.update_idletasks()
+        saved = self.card_pos_get("tts_file", 560, 520)
+        if saved:
+            win.geometry(f"+{saved[0]}+{saved[1]}")
+        else:
+            win.geometry(f"+{int(max(self.L + 8, (self.L + self.R - win.winfo_reqwidth()) / 2))}+{int(self.T + 40)}")
+        txt.focus_set()
+
+    def _ttsf_play(self, pcm, sr):
+        """미리 듣기: 이어 틀기 통로로 (Windows)"""
+        if os.name != "nt":
+            return
+        try:
+            self._book_stop_sound()
+            st = self._wstream(sr)
+            if st is not None:
+                st.write(pcm)
+                return
+            import wave
+            import winsound
+            d = os.path.join(CONF_DIR, "support_tmp")
+            os.makedirs(d, exist_ok=True)
+            p = os.path.join(d, "tts_9.wav")
+            with wave.open(p, "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(sr)
+                w.writeframes(pcm)
+            winsound.PlaySound(p, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+        except Exception as e:
+            self._log_error(e)
+
+    def _bk_open_near(self, path, open_file=False):
+        """폴더(또는 파일) 열기. 아직 없는 폴더면 있는 데까지 올라가서 엶 (빈 폴더를 미리 만들지 않음)"""
+        try:
+            if open_file and os.path.isfile(path):
+                if os.name == "nt":
+                    os.startfile(path)
+                return
+            p = path if os.path.isdir(path) else os.path.dirname(path)
+            while p and not os.path.isdir(p) and os.path.dirname(p) != p:
+                p = os.path.dirname(p)
+            if os.name == "nt":
+                os.startfile(p or os.path.expanduser("~"))
+            else:
+                self.say_text(f"폴더: {p}")
+        except Exception as e:
+            self._log_error(e)
+
+
+# ======================= 🎙 녹음기 · 녹음 파일을 글로 =======================
+REC_SR = 16000                                    # 녹음: 16kHz 모노 16비트 (받아쓰기에 딱 맞음 · 1시간 약 115MB)
+REC_EXTS = (".wav", ".mp3", ".m4a", ".aac", ".mp4", ".mov", ".mkv", ".webm", ".ogg", ".opus", ".flac", ".wma",
+            ".amr", ".3gp")
+_STT_GH = "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
+_STT_HF = "https://huggingface.co/k2-fsa/sherpa-onnx-zipformer-korean-2024-06-24/resolve/main/"
+STT_TARS = {
+    "asr": {"url": _STT_GH + "asr-models/sherpa-onnx-zipformer-korean-2024-06-24.tar.bz2", "size": 329740690,
+            "sha": "24bd409318f389cd2de0e295eb1acf91f4e8dfcc0d650490dd2a01f5b50d2c77"},
+    "seg": {"url": _STT_GH + "speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2", "size": 6958444,
+            "sha": "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488"},
+}
+# 받아쓰기 부품: 이름 → 크기·확인값·받는 곳 (url이 있으면 먼저, 안 되면 tar 묶음에서 꺼냄)
+STT_FILES = {
+    "encoder.int8.onnx": {"size": 70784728, "sha": "8b196d723421a0513c98ec25da2c43420c029e817f5e4a90b29ff80291c0af2b",
+                          "url": _STT_HF + "encoder-epoch-99-avg-1.int8.onnx", "tar": "asr",
+                          "member": "sherpa-onnx-zipformer-korean-2024-06-24/encoder-epoch-99-avg-1.int8.onnx"},
+    "decoder.int8.onnx": {"size": 2844692, "sha": "2cc8c04ea080a657c18ebc59702e6b049cef08163eba5d68ac5bf707925cb0fb",
+                          "url": _STT_HF + "decoder-epoch-99-avg-1.int8.onnx", "tar": "asr",
+                          "member": "sherpa-onnx-zipformer-korean-2024-06-24/decoder-epoch-99-avg-1.int8.onnx"},
+    "joiner.int8.onnx": {"size": 2581421, "sha": "eb654db1ea2cc9d63474855f65958b6059084692a9f2eb4f3812aceb1e416a20",
+                         "url": _STT_HF + "joiner-epoch-99-avg-1.int8.onnx", "tar": "asr",
+                         "member": "sherpa-onnx-zipformer-korean-2024-06-24/joiner-epoch-99-avg-1.int8.onnx"},
+    "tokens.txt": {"size": 60246, "sha": "016bdf0965029263b7ad01b742366ee542ef0bef38261510e8176ff6f2e9e668",
+                   "url": _STT_HF + "tokens.txt", "tar": "asr", "member": "sherpa-onnx-zipformer-korean-2024-06-24/tokens.txt"},
+    "segmentation.int8.onnx": {"size": 1540506, "sha": "d582f4b4c6b48205de7e0643c57df0df5615a3c176189be3fc461e9d18827b5d",
+                               "tar": "seg", "member": "sherpa-onnx-pyannote-segmentation-3-0/model.int8.onnx"},
+    "speaker.onnx": {"size": 40257283, "sha": "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e",
+                     "url": _STT_GH + "speaker-recongition-models/nemo_en_titanet_small.onnx"},
+    "silero_vad.onnx": {"size": 643854, "sha": "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
+                        "url": _STT_GH + "asr-models/silero_vad.onnx"},
+}
+# MP3·M4A·동영상 풀기 부품 (필요할 때만 · FFmpeg 공식 Windows 빌드 중 gyan.dev essentials, GitHub 사본)
+FFMPEG_ZIP = {"url": "https://github.com/GyanD/codexffmpeg/releases/download/8.0.1/ffmpeg-8.0.1-essentials_build.zip",
+              "size": 106259850, "sha": "e2aaeaa0fdbc397d4794828086424d4aaa2102cef1fb6874f6ffd29c0b88b673",
+              "exe": "ffmpeg-8.0.1-essentials_build/bin/ffmpeg.exe", "lic": "ffmpeg-8.0.1-essentials_build/LICENSE"}
+
+
+def stt_hms(sec, ms=False):
+    sec = max(0.0, float(sec))
+    h, m, s = int(sec // 3600), int(sec % 3600 // 60), sec % 60
+    return f"{h:02d}:{m:02d}:{int(s):02d}" + (f",{int(round((s - int(s)) * 1000)) % 1000:03d}" if ms else "")
+
+
+def stt_render(res, kind, names=None):
+    """받아쓴 결과(dict) → 파일 글. kind: txt · srt · csv · html"""
+    import html as _h
+    names = names or {}
+    segs, marks = res.get("segs") or [], res.get("marks") or []
+    who = lambda s: names.get(str(s.get("spk")), f"화자 {s.get('spk')}") if res.get("n_spk", 1) != 1 else ""
+    items = sorted([("seg", s["start"], s) for s in segs] + [("mark", m, i + 1) for i, m in enumerate(marks)],
+                   key=lambda x: (x[1], 0 if x[0] == "mark" else 1))
+    if kind == "txt":
+        out = [f"{res.get('name', '')} — 자동 받아쓰기 (스누피)",
+               f"길이 {stt_hms(res.get('dur', 0))} · 화자 {res.get('n_found', 1)}명 · {res.get('made', '')}",
+               "※ 자동으로 받아 적은 글이라 틀린 곳이 있을 수 있어요 (특히 이름·숫자).", ""]
+        for k, t, s in items:
+            if k == "mark":
+                out.append(f"📌 표시 {s} · {stt_hms(t)}")
+            else:
+                w = who(s)
+                out.append(f"[{stt_hms(t)}] " + (f"{w}: " if w else "") + s["text"])
+        return "\n".join(out) + "\n"
+    if kind == "srt":
+        out = []
+        for i, s in enumerate(segs, 1):
+            w = who(s)
+            out += [str(i), f"{stt_hms(s['start'], True)} --> {stt_hms(s['end'], True)}", (f"{w}: " if w else "") + s["text"], ""]
+        return "\n".join(out)
+    if kind == "csv":
+        import csv
+        import io
+        buf = io.StringIO()
+        wr = csv.writer(buf)
+        wr.writerow(["시작", "끝", "화자", "내용"])
+        for k, t, s in items:
+            if k == "mark":
+                wr.writerow([stt_hms(t), "", "📌 표시", f"표시 {s}"])
+            else:
+                wr.writerow([stt_hms(s["start"]), stt_hms(s["end"]), who(s) or "-", s["text"]])
+        return buf.getvalue()
+    if kind == "html":
+        cols = ["#1a73e8", "#d93025", "#188038", "#e37400", "#9334e6", "#007b83", "#c5221f", "#3949ab", "#6d4c41", "#ad1457"]
+        rows = []
+        for k, t, s in items:
+            if k == "mark":
+                rows.append(f'<div class="mk" data-t="{t:.2f}">📌 표시 {s} · {stt_hms(t)}</div>')
+            else:
+                w = who(s)
+                c = cols[(int(s.get("spk", 1)) - 1) % len(cols)]
+                rows.append(f'<div class="ln" data-t="{s["start"]:.2f}"><span class="tm">{stt_hms(s["start"])}</span>'
+                            + (f'<span class="who" style="color:{c}">{_h.escape(w)}</span>' if w else "")
+                            + f'<span class="tx">{_h.escape(s["text"])}</span></div>')
+        audio = _h.escape(res.get("audio_rel", ""), quote=True)
+        return ("<!DOCTYPE html><html lang='ko'><head><meta charset='utf-8'><title>" + _h.escape(res.get("name", "")) +
+                " — 받아쓰기</title><style>body{font-family:'맑은 고딕',sans-serif;max-width:860px;margin:20px auto;padding:0 14px;"
+                "color:#202124}h1{font-size:20px}.info{color:#5f6368;font-size:13px}audio{width:100%;margin:10px 0;position:sticky;top:0;"
+                "background:#fff}.ln{display:flex;gap:10px;padding:5px 6px;border-radius:6px;cursor:pointer;line-height:1.6}"
+                ".ln:hover{background:#f1f3f4}.ln.on{background:#e8f0fe}.tm{color:#80868b;font-size:12px;min-width:62px;padding-top:2px}"
+                ".who{font-weight:bold;min-width:56px}.mk{margin:8px 0;padding:4px 8px;background:#fef7e0;border-radius:6px;"
+                "cursor:pointer;font-size:13px}</style></head><body><h1>" + _h.escape(res.get("name", "")) + "</h1>"
+                f"<div class='info'>길이 {stt_hms(res.get('dur', 0))} · 화자 {res.get('n_found', 1)}명 · {_h.escape(res.get('made', ''))}"
+                " · 줄을 누르면 그 부분부터 들려요. 자동 받아쓰기라 틀린 곳이 있을 수 있어요.</div>"
+                + (f"<audio id='au' controls preload='metadata' src='{audio}'></audio>" if audio else "") +
+                "<div id='list'>" + "\n".join(rows) + "</div><script>var a=document.getElementById('au');"
+                "document.querySelectorAll('[data-t]').forEach(function(e){e.onclick=function(){if(!a)return;"
+                "a.currentTime=parseFloat(e.dataset.t);a.play();}});if(a){a.ontimeupdate=function(){var t=a.currentTime,c=null;"
+                "document.querySelectorAll('.ln').forEach(function(e){e.classList.remove('on');if(parseFloat(e.dataset.t)<=t)c=e;});"
+                "if(c)c.classList.add('on');};}</script></body></html>")
+    return ""
+
+
+class WavAppender:
+    """WAV를 조금씩 이어 씀. sync()마다 머리의 길이 칸을 고쳐 두어서, 갑자기 꺼져도 그때까지는 열리는 파일"""
+
+    def __init__(self, path, sr=REC_SR):
+        import struct
+        self.st = struct
+        self.sr = sr
+        self.n = 0
+        self.f = open(path, "wb")
+        self.f.write(b"RIFF" + struct.pack("<I", 36) + b"WAVEfmt " + struct.pack("<IHHIIHH", 16, 1, 1, sr, sr * 2, 2, 16)
+                     + b"data" + struct.pack("<I", 0))
+
+    def write(self, b):
+        self.f.write(b)
+        self.n += len(b)
+
+    def sync(self):
+        pos = self.f.tell()
+        self.f.seek(4)
+        self.f.write(self.st.pack("<I", 36 + self.n))
+        self.f.seek(40)
+        self.f.write(self.st.pack("<I", self.n))
+        self.f.seek(pos)
+        self.f.flush()
+        try:
+            os.fsync(self.f.fileno())
+        except Exception:
+            pass
+
+    def close(self):
+        try:
+            self.sync()
+        finally:
+            self.f.close()
+
+
+class WaveInRecorder:
+    """Windows 마이크 녹음 (winmm waveIn · 16kHz 모노). read()로 모인 소리를 차례로 꺼냄"""
+    WHDR_DONE = 1
+
+    @staticmethod
+    def devices():
+        """[(번호, 이름)] — 0xFFFFFFFF = Windows 기본 마이크"""
+        out = [(0xFFFFFFFF, "Windows 기본 마이크")]
+        if os.name != "nt":
+            return out
+        try:
+            import ctypes
+            w = ctypes.windll.winmm
+
+            class CAPS(ctypes.Structure):
+                _fields_ = [("wMid", ctypes.c_ushort), ("wPid", ctypes.c_ushort), ("vDriverVersion", ctypes.c_uint),
+                            ("szPname", ctypes.c_wchar * 32), ("dwFormats", ctypes.c_uint), ("wChannels", ctypes.c_ushort),
+                            ("wReserved1", ctypes.c_ushort)]
+            for i in range(w.waveInGetNumDevs()):
+                c = CAPS()
+                if w.waveInGetDevCapsW(ctypes.c_size_t(i), ctypes.byref(c), ctypes.sizeof(c)) == 0:
+                    out.append((i, c.szPname))
+        except Exception:
+            pass
+        return out
+
+    def __init__(self, dev=0xFFFFFFFF, sr=REC_SR, nbuf=30, buf_s=0.1):
+        import ctypes
+        self.ct = ctypes
+        w = self.w = ctypes.windll.winmm
+
+        class WAVEFORMATEX(ctypes.Structure):
+            _fields_ = [("wFormatTag", ctypes.c_ushort), ("nChannels", ctypes.c_ushort), ("nSamplesPerSec", ctypes.c_uint32),
+                        ("nAvgBytesPerSec", ctypes.c_uint32), ("nBlockAlign", ctypes.c_ushort),
+                        ("wBitsPerSample", ctypes.c_ushort), ("cbSize", ctypes.c_ushort)]
+
+        class WAVEHDR(ctypes.Structure):
+            _fields_ = [("lpData", ctypes.c_void_p), ("dwBufferLength", ctypes.c_uint32), ("dwBytesRecorded", ctypes.c_uint32),
+                        ("dwUser", ctypes.c_void_p), ("dwFlags", ctypes.c_uint32), ("dwLoops", ctypes.c_uint32),
+                        ("lpNext", ctypes.c_void_p), ("reserved", ctypes.c_void_p)]
+        self.WAVEHDR = WAVEHDR
+        w.waveInOpen.argtypes = [ctypes.POINTER(ctypes.c_void_p), ctypes.c_uint, ctypes.POINTER(WAVEFORMATEX),
+                                 ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32]
+        for fn in (w.waveInPrepareHeader, w.waveInAddBuffer, w.waveInUnprepareHeader):
+            fn.argtypes = [ctypes.c_void_p, ctypes.POINTER(WAVEHDR), ctypes.c_uint]
+        for fn in (w.waveInStart, w.waveInStop, w.waveInReset, w.waveInClose):
+            fn.argtypes = [ctypes.c_void_p]
+        h = ctypes.c_void_p()
+        fmt = WAVEFORMATEX(1, 1, sr, sr * 2, 2, 16, 0)
+        if w.waveInOpen(ctypes.byref(h), dev, ctypes.byref(fmt), None, None, 0) != 0:
+            raise OSError("마이크를 열지 못했어요")
+        self.h = h
+        n = int(sr * buf_s) * 2
+        self.bufs = []
+        for _ in range(nbuf):
+            data = ctypes.create_string_buffer(n)
+            hdr = WAVEHDR()
+            hdr.lpData = ctypes.cast(data, ctypes.c_void_p)
+            hdr.dwBufferLength = n
+            w.waveInPrepareHeader(h, ctypes.byref(hdr), ctypes.sizeof(hdr))
+            w.waveInAddBuffer(h, ctypes.byref(hdr), ctypes.sizeof(hdr))
+            self.bufs.append((hdr, data))
+        self.i = 0
+        w.waveInStart(h)
+
+    def read(self):
+        """다 찬 칸들을 차례로 꺼내 이어 붙여 돌려줌 (없으면 b'')"""
+        out = []
+        ct, w = self.ct, self.w
+        while True:
+            hdr, data = self.bufs[self.i]
+            if not (hdr.dwFlags & self.WHDR_DONE):
+                break
+            out.append(ct.string_at(data, hdr.dwBytesRecorded))
+            w.waveInUnprepareHeader(self.h, ct.byref(hdr), ct.sizeof(hdr))
+            hdr.dwFlags = 0
+            hdr.dwBytesRecorded = 0
+            w.waveInPrepareHeader(self.h, ct.byref(hdr), ct.sizeof(hdr))
+            w.waveInAddBuffer(self.h, ct.byref(hdr), ct.sizeof(hdr))
+            self.i = (self.i + 1) % len(self.bufs)
+        return b"".join(out)
+
+    def close(self):
+        ct, w = self.ct, self.w
+        try:
+            w.waveInStop(self.h)
+            rest = self.read()
+            w.waveInReset(self.h)
+            for hdr, _d in self.bufs:
+                w.waveInUnprepareHeader(self.h, ct.byref(hdr), ct.sizeof(hdr))
+            w.waveInClose(self.h)
+            return rest
+        except Exception:
+            return b""
+
+
+class RecorderMixin:
+    # ---------- 메뉴 ----------
+    def _rec_menu_items(self, m, short=False):
+        r = getattr(self, "_rec", None)
+        if r:
+            m.add_command(label="⏹ 녹음 끝내고 저장", accelerator=stt_hms(self._rec_sec())[3:] if short else "",
+                          command=self.rec_stop)
+            if not short:
+                m.add_command(label="이어서 녹음" if r["paused"] else "잠깐 멈춤", command=self.rec_pause)
+                m.add_command(label="📌 여기 표시", command=self.rec_mark)
+                m.add_command(label="녹음기 창 보기", command=self.rec_window)
+        else:
+            m.add_command(label="🎙 녹음 시작" if not short else "녹음 시작", command=lambda: self.rec_window(start=True))
+        m.add_command(label="녹음 파일을 글로…" if short else "📝 녹음 파일을 글로…", command=self.stt_dialog)
+        if not short:
+            if not r:
+                m.add_command(label="녹음기 열기 (마이크 고르기)", command=self.rec_window)
+            m.add_command(label="📂 녹음 폴더 열기", command=lambda: self._bk_open_near(self._rec_dir()))
+
+    def _rec_dir(self):
+        return self.conf.get("rec_dir") or os.path.join(os.path.expanduser("~"), "Documents", "스누피 녹음")
+
+    def _rec_sec(self):
+        r = getattr(self, "_rec", None)
+        return (r["wr"].n / 2 / REC_SR) if r else 0.0
+
+    def _rec_tray_update(self):
+        try:
+            if self.tray is not None:
+                self.tray.update_menu()
+        except Exception:
+            pass
+
+    # ---------- 녹음 ----------
+    def rec_start(self, dev=None, name=None):
+        if getattr(self, "_rec", None):
+            return True
+        d = self._rec_dir()
+        try:
+            os.makedirs(d, exist_ok=True)
+        except Exception as e:
+            self.say_text(f"녹음 폴더를 만들지 못했어요: {str(e)[:60]}")
+            return False
+        nm = book_safe_name(name or ("녹음 " + datetime.datetime.now().strftime("%m%d-%H%M")))
+        path = os.path.join(d, nm + ".wav")
+        i = 2
+        while os.path.exists(path):                       # 같은 이름이 있으면 덮어쓰지 않고 (2), (3)…
+            path = os.path.join(d, f"{nm} ({i}).wav")
+            i += 1
+        dev = self.conf.get("rec_dev", 0xFFFFFFFF) if dev is None else dev
+        try:
+            src = getattr(self, "_rec_fake_source", None)
+            mic = None if src else WaveInRecorder(dev)
+        except Exception as e:
+            self._log_error(e)
+            self.say_text("마이크를 열지 못했어요. 마이크가 꽂혀 있는지, Windows 설정 → 개인 정보 → 마이크에서 "
+                          "앱의 마이크 사용이 켜져 있는지 확인해 주세요.")
+            return False
+        r = {"path": path, "wr": WavAppender(path), "mic": mic, "paused": False, "marks": [], "level": 0.0, "peak": 0.0,
+             "quiet": 0.0, "clip_t": 0.0, "stop": False, "t_sync": time.time(), "dev": dev, "t_data": time.time()}
+        self._rec = r
+        self.conf["rec_dev"] = dev
+        save_conf(self.conf)
+
+        def loop():
+            import array
+            while not r["stop"]:
+                time.sleep(0.05)
+                try:
+                    b = src() if src else mic.read()
+                except Exception as e:
+                    self._log_error(e)
+                    b = b""
+                if b:
+                    r["t_data"] = time.time()
+                    r["warned_cut"] = False
+                    a = array.array("h", b[:len(b) // 2 * 2])
+                    if a:
+                        pk = max(max(a), -min(a)) / 32768
+                        rms = (sum(x * x for x in a[::4]) / max(1, len(a[::4]))) ** 0.5 / 32768
+                        r["level"] = r["level"] * 0.5 + min(1.0, rms * 6) * 0.5
+                        r["peak"] = pk
+                        if pk >= 0.98:
+                            r["clip_t"] = time.time()
+                        if not r["paused"]:
+                            r["quiet"] = r["quiet"] + len(a) / REC_SR if rms < 0.002 else 0.0
+                            r["wr"].write(a.tobytes())
+                if time.time() - r["t_sync"] > 60:            # 1분마다 파일 길이 칸을 고쳐 둠 (갑자기 꺼져도 열리게)
+                    r["t_sync"] = time.time()
+                    try:
+                        r["wr"].sync()
+                    except Exception as e:
+                        self._log_error(e)
+        r["th"] = threading.Thread(target=loop, daemon=True)
+        r["th"].start()
+        self._rec_tray_update()
+        return True
+
+    def rec_pause(self):
+        r = getattr(self, "_rec", None)
+        if r:
+            r["paused"] = not r["paused"]
+            r["quiet"] = 0.0
+            self._rec_tray_update()
+            self._rec_ui()
+
+    def rec_mark(self):
+        r = getattr(self, "_rec", None)
+        if r:
+            r["marks"].append(round(self._rec_sec(), 2))
+            self._rec_ui()
+
+    def rec_stop(self, quiet=False):
+        r = getattr(self, "_rec", None)
+        if not r:
+            return None
+        r["stop"] = True
+        try:
+            r["th"].join(timeout=2)
+        except Exception:
+            pass
+        try:
+            if r["mic"] is not None:
+                rest = r["mic"].close()
+                if rest and not r["paused"]:
+                    r["wr"].write(rest[:len(rest) // 2 * 2])
+        except Exception as e:
+            self._log_error(e)
+        try:
+            r["wr"].close()
+        except Exception as e:
+            self._log_error(e)
+        self._rec = None
+        path = r["path"]
+        sec = r["wr"].n / 2 / REC_SR
+        try:                                               # 📌 표시는 옆에 작은 파일로 (받아쓰기 때 함께 들어감)
+            with open(os.path.splitext(path)[0] + ".snoopy.json", "w", encoding="utf-8") as f:
+                json.dump({"marks": r["marks"], "made": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+                           "sec": round(sec, 2)}, f, ensure_ascii=False)
+        except Exception:
+            pass
+        self._rec_last = {"path": path, "sec": sec, "marks": list(r["marks"])}
+        self._rec_tray_update()
+        if not quiet:
+            self.say_text(f"녹음을 저장했어요 ({stt_hms(sec)}).")
+            self.rec_window()
+        return path
+
+    def rec_mp3(self, path):
+        """녹음 WAV → MP3 (원본은 그대로 · 옆에 .mp3를 새로 만듦)"""
+        try:
+            import lameenc  # noqa: F401
+        except Exception:
+            return self.say_text("MP3를 만드는 부품(lameenc)이 없어요. 새로 만든 exe에는 들어 있어요.")
+
+        def work():
+            import lameenc as lame_
+            import wave
+            out = os.path.splitext(path)[0] + ".mp3"
+            i = 2
+            while os.path.exists(out):
+                out = os.path.splitext(path)[0] + f" ({i}).mp3"
+                i += 1
+            try:
+                with wave.open(path, "rb") as w:
+                    if w.getsampwidth() != 2:
+                        raise RuntimeError("16비트 WAV만 줄일 수 있어요")
+                    enc = lame_.Encoder()
+                    enc.set_bit_rate(48)
+                    enc.set_in_sample_rate(w.getframerate())
+                    enc.set_channels(w.getnchannels())
+                    enc.set_quality(2)
+                    with open(out + ".part", "wb") as f:
+                        while True:
+                            b = w.readframes(REC_SR * 10)
+                            if not b:
+                                break
+                            f.write(enc.encode(b))
+                        f.write(enc.flush())
+                os.replace(out + ".part", out)
+                mb = os.path.getsize(out) / 1e6
+                self.q.put(lambda: self.say_text(f"MP3로 줄였어요: {os.path.basename(out)} ({mb:.1f}MB). 원본 WAV는 그대로 있어요."))
+            except Exception as e:
+                self._log_error(e)
+                self.q.put(lambda m=str(e)[:60]: self.say_text(f"MP3로 줄이지 못했어요: {m}"))
+        threading.Thread(target=work, daemon=True).start()
+
+    # ---------- 녹음기 창 ----------
+    def rec_window(self, start=False):
+        if self.hidden:
+            self.show()
+        old = getattr(self, "_rec_win", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.lift()
+                if start and not getattr(self, "_rec", None):
+                    self._rec_go()
+                return
+        except Exception:
+            pass
+        F = self._sup_font
+        win = CardWin(self.root, self)
+        self._rec_win = win
+        win.title("녹음기")
+        win.pos_key = "recorder"
+        fr = tk.Frame(win, bg="#ffffff", padx=8, pady=6)
+        fr.pack(fill="both", expand=True)
+        top = tk.Frame(fr, bg="#ffffff")
+        top.pack(fill="x")
+        tk.Label(top, text="🎙 녹음기", font=F(12, "bold"), bg="#ffffff").pack(side="left")
+        win._st = tk.Label(top, text="준비", font=F(9, "bold"), bg="#f1f3f4", fg="#5f6368", padx=8)
+        win._st.pack(side="right")
+        h1 = tk.Frame(fr, bg="#ffffff")
+        h1.pack(fill="x")
+        win._full = tk.Frame(h1, bg="#ffffff")
+        mr = tk.Frame(win._full, bg="#ffffff")
+        mr.pack(fill="x")
+        tk.Label(mr, text="마이크", font=F(9), bg="#ffffff", width=6, anchor="w").pack(side="left")
+        devs = WaveInRecorder.devices()
+        win._devs = devs
+        names = [n for _i, n in devs]
+        cur = next((n for i, n in devs if i == self.conf.get("rec_dev", 0xFFFFFFFF)), names[0])
+        win._mic = tk.StringVar(value=cur)
+        win._om = tk.OptionMenu(mr, win._mic, *names)
+        win._om.configure(font=F(9), relief="flat", bg="#f1f3f4", highlightthickness=0, anchor="w")
+        win._om.pack(side="left", fill="x", expand=True)
+        mid = tk.Frame(fr, bg="#ffffff")
+        mid.pack(fill="x", pady=(8, 0))
+        win._clk = tk.Label(mid, text="00:00:00", font=("Consolas", int(22 * max(1.0, self.S))), bg="#ffffff", fg="#202124")
+        win._clk.pack(side="left")
+        win._lv = tk.Canvas(mid, height=12, width=200, bg="#e8eaed", highlightthickness=0)
+        win._lv.pack(side="left", fill="x", expand=True, padx=(10, 0))
+        win._hint = tk.Label(fr, text="소리 막대는 지금 들어오는 소리 크기예요. 말할 때 초록~노랑이면 좋아요.", font=F(9), fg="#5f6368",
+                             bg="#ffffff", anchor="w", justify="left", wraplength=440)
+        win._hint.pack(fill="x", pady=(2, 4))
+        h2 = tk.Frame(fr, bg="#ffffff")
+        h2.pack(fill="x")
+        win._full2 = tk.Frame(h2, bg="#ffffff")
+        nr = tk.Frame(win._full2, bg="#ffffff")
+        nr.pack(fill="x", pady=(2, 0))
+        tk.Label(nr, text="이름", font=F(9), bg="#ffffff", width=6, anchor="w").pack(side="left")
+        win._nm = tk.Entry(nr, font=F(9))
+        win._nm_auto = "녹음 " + datetime.datetime.now().strftime("%m%d-%H%M")
+        win._nm.insert(0, win._nm_auto)
+        win._nm.pack(side="left", fill="x", expand=True)
+        dr = tk.Frame(win._full2, bg="#ffffff")
+        dr.pack(fill="x", pady=(4, 0))
+        tk.Label(dr, text="저장", font=F(9), bg="#ffffff", width=6, anchor="w").pack(side="left")
+        win._dir = tk.Label(dr, text=self._rec_dir(), font=F(9), fg="#1a73e8", bg="#ffffff", anchor="w")
+        win._dir.pack(side="left", fill="x", expand=True)
+
+        def pick_dir():
+            if getattr(self, "_rec", None):
+                return
+            d_ = filedialog.askdirectory(title="녹음 저장할 폴더", parent=win)
+            if d_:
+                self.conf["rec_dir"] = os.path.normpath(d_)
+                save_conf(self.conf)
+                win._dir.configure(text=self.conf["rec_dir"])
+        tk.Button(dr, text="📂", font=F(9), relief="flat", bg="#e8f0fe", padx=6,
+                  command=lambda: self._bk_open_near(self._rec_dir())).pack(side="right")
+        tk.Button(dr, text="바꾸기", font=F(9), relief="flat", bg="#f1f3f4", padx=6, command=pick_dir).pack(side="right", padx=4)
+        win._disk = tk.Label(win._full2, text="", font=F(8), fg="#5f6368", bg="#ffffff", anchor="w")
+        win._disk.pack(fill="x", pady=(2, 0))
+        win._marks = tk.Label(fr, text="", font=F(9), fg="#1a73e8", bg="#ffffff", anchor="w", justify="left", wraplength=440)
+        win._marks.pack(fill="x")
+        win._btns = tk.Frame(fr, bg="#ffffff")
+        win._btns.pack(fill="x", pady=(6, 0))
+        h3 = tk.Frame(fr, bg="#ffffff")
+        h3.pack(fill="x")
+        win._foot = tk.Label(h3, text="내가 참여한 대화만 녹음하세요. 회의라면 시작 전에 녹음한다고 알려 주세요. 녹음은 이 PC에만 저장되고, "
+                                      "1분마다 나눠 저장해서 스누피가 갑자기 꺼져도 그때까지는 남아요.",
+                             font=F(8), fg="#80868b", bg="#ffffff", anchor="w", justify="left", wraplength=440)
+        win._mini = tk.BooleanVar(value=bool(self.conf.get("rec_mini")))
+        tk.Checkbutton(fr, text="작게 보기", variable=win._mini, font=F(8), bg="#ffffff",
+                       command=lambda: (self.conf.__setitem__("rec_mini", bool(win._mini.get())), save_conf(self.conf),
+                                        self._rec_layout())).pack(anchor="w")
+        win._mode = None
+        win.bind("<Escape>", lambda e: win._close())
+        win.update_idletasks()
+        saved = self.card_pos_get("recorder", 480, 380)
+        if saved:
+            win.geometry(f"+{saved[0]}+{saved[1]}")
+        else:
+            win.geometry(f"+{int(max(self.L + 8, self.R - win.winfo_reqwidth() - 40))}+{int(self.T + 40)}")
+        self._rec_layout()
+        self._rec_tick()
+        if start and not getattr(self, "_rec", None):
+            self._rec_go()
+
+    def _rec_layout(self):
+        """작게 보기: 마이크·이름·저장 곳·안내 글을 접음 (자리는 그대로 두고 속만 넣었다 뺐다)"""
+        win = getattr(self, "_rec_win", None)
+        try:
+            if win is None or not win.winfo_exists():
+                return
+            mini = bool(win._mini.get())
+            for w_, pad in ((win._full, (6, 0)), (win._full2, (0, 0)), (win._foot, (8, 0))):
+                if mini:
+                    w_.pack_forget()
+                    w_.master.configure(height=1)          # 빈 자리가 예전 크기로 남지 않게
+                elif not w_.winfo_ismapped():
+                    w_.pack(fill="x", pady=pad)
+        except tk.TclError:
+            pass
+
+    def _rec_go(self):
+        win = getattr(self, "_rec_win", None)
+        dev, name = None, None
+        try:
+            if win is not None and win.winfo_exists():
+                dev = next((i for i, n in win._devs if n == win._mic.get()), 0xFFFFFFFF)
+                name = win._nm.get().strip() or None
+                if name == getattr(win, "_nm_auto", None):         # 이름을 안 바꿨으면 지금 시각으로
+                    name = None
+        except tk.TclError:
+            pass
+        if self.rec_start(dev=dev, name=name):
+            self._rec_ui()
+
+    def _rec_btns(self, mode):
+        win = self._rec_win
+        if win._mode == mode:
+            return
+        win._mode = mode
+        F = self._sup_font
+        for c in win._btns.winfo_children():
+            c.destroy()
+        B = lambda t, cmd, bg="#f1f3f4", fg="#202124", bold=False: tk.Button(
+            win._btns, text=t, font=F(9, "bold") if bold else F(9), relief="flat", bg=bg, fg=fg, padx=8, cursor="hand2",
+            command=cmd).pack(side="left", padx=(0, 6))
+        if mode == "idle":
+            B("● 녹음 시작", self._rec_go, "#d93025", "white", True)
+            B("📝 녹음 파일을 글로…", self.stt_dialog)
+        elif mode in ("rec", "pause"):
+            B("❚❚ 잠깐 멈춤" if mode == "rec" else "▶ 이어서 녹음", self.rec_pause)
+            B("📌 여기 표시", self.rec_mark)
+            B("⏹ 끝내고 저장", self.rec_stop, "#1a73e8", "white", True)
+        else:
+            last = getattr(self, "_rec_last", None) or {}
+            p = last.get("path")
+            B("📝 이 녹음을 글로 바꾸기", lambda: self.stt_dialog([p] if p else None), "#1a73e8", "white", True)
+            B("▶ 들어 보기", lambda: p and self._bk_open_near(p, open_file=True))
+            B("MP3로 줄이기", lambda: p and self.rec_mp3(p))
+            B("새 녹음", self._rec_new)
+
+    def _rec_new(self):
+        self._rec_last = None
+        win = getattr(self, "_rec_win", None)
+        try:
+            win._nm_auto = "녹음 " + datetime.datetime.now().strftime("%m%d-%H%M")
+            win._nm.configure(state="normal")
+            win._nm.delete(0, "end")
+            win._nm.insert(0, win._nm_auto)
+        except Exception:
+            pass
+        self._rec_ui()
+
+    def _rec_ui(self):
+        """녹음기 창 고치기 (0.2초마다)"""
+        win = getattr(self, "_rec_win", None)
+        try:
+            if win is None or not win.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        r = getattr(self, "_rec", None)
+        last = getattr(self, "_rec_last", None)
+        S = max(1.0, self.S)
+        if r:
+            mode = "pause" if r["paused"] else "rec"
+            win._st.configure(text="❚❚ 잠깐 멈춤" if r["paused"] else "● 녹음 중", bg="#fef7e0" if r["paused"] else "#fce8e6",
+                              fg="#b06000" if r["paused"] else "#c5221f")
+            win._clk.configure(text=stt_hms(self._rec_sec()))
+            lv = 0.0 if r["paused"] else r["level"]
+            if time.time() - r["t_data"] > 3:
+                win._hint.configure(text="마이크에서 소리가 끊겼어요 (빠졌거나 다른 프로그램이 쓰는 중). 마이크를 확인하고, "
+                                         "안 되면 '끝내고 저장' 뒤 다시 시작해 주세요. 지금까지는 저장돼 있어요.", fg="#c5221f")
+                if not r.get("warned_cut"):
+                    r["warned_cut"] = True
+                    self.say_text("마이크 소리가 끊겼어요! 녹음기 창을 확인해 주세요.")
+            elif time.time() - r["clip_t"] < 2:
+                win._hint.configure(text="소리가 너무 커서 찢어질 수 있어요. 마이크를 조금 멀리 두세요.", fg="#c5221f")
+            elif r["quiet"] >= 10:
+                win._hint.configure(text=f"{int(r['quiet'])}초째 소리가 거의 안 들어와요. 마이크를 확인하거나 다른 마이크를 골라 보세요.",
+                                    fg="#b06000")
+                if not r.get("warned"):
+                    r["warned"] = True
+                    self.say_text("마이크 소리가 안 들어와요. 녹음기 창을 확인해 주세요.")
+            else:
+                win._hint.configure(text="잠깐 멈춤: 이 동안은 녹음되지 않아요." if r["paused"] else
+                                    "소리 막대는 지금 들어오는 소리 크기예요. 말할 때 초록~노랑이면 좋아요.", fg="#5f6368")
+                if r["quiet"] == 0:
+                    r["warned"] = False
+            win._om.configure(state="disabled")
+            win._nm.configure(state="disabled")
+            win._marks.configure(text=("📌 " + "  ".join(f"{i + 1}. {stt_hms(m)}" for i, m in enumerate(r["marks"][-8:])))
+                                 if r["marks"] else "")
+        else:
+            lv = 0.0
+            win._om.configure(state="normal")
+            win._nm.configure(state="normal")
+            if last:
+                mode = "done"
+                win._st.configure(text="저장했어요", bg="#e6f4ea", fg="#137333")
+                win._clk.configure(text=stt_hms(last["sec"]))
+                win._hint.configure(text=f"{os.path.basename(last['path'])} · 약 {max(1, round(last['sec'] * 32000 / 1e6))}MB"
+                                    + (f" · 표시 {len(last['marks'])}개 (글로 바꿀 때 함께 들어가요)" if last["marks"] else ""),
+                                    fg="#137333")
+            else:
+                mode = "idle"
+                win._st.configure(text="준비", bg="#f1f3f4", fg="#5f6368")
+                win._clk.configure(text="00:00:00")
+                win._hint.configure(text="소리 막대는 지금 들어오는 소리 크기예요. 말할 때 초록~노랑이면 좋아요.", fg="#5f6368")
+                win._marks.configure(text="")
+        try:
+            import shutil
+            free = shutil.disk_usage(self._rec_dir() if os.path.isdir(self._rec_dir()) else os.path.expanduser("~")).free
+            win._disk.configure(text=f"남은 공간 약 {free / 1e9:.0f}GB · 약 {int(free / (REC_SR * 2 * 3600)):,}시간 녹음할 수 있어요")
+        except Exception:
+            pass
+        c = win._lv
+        w_ = max(40, c.winfo_width())
+        c.delete("all")
+        g = min(lv, 0.6)
+        c.create_rectangle(0, 0, int(w_ * g), 12 * S, fill="#34a853", width=0)
+        if lv > 0.6:
+            c.create_rectangle(int(w_ * 0.6), 0, int(w_ * min(lv, 0.85)), 12 * S, fill="#fbbc04", width=0)
+        if lv > 0.85:
+            c.create_rectangle(int(w_ * 0.85), 0, int(w_ * lv), 12 * S, fill="#ea4335", width=0)
+        self._rec_btns(mode)
+
+    def _rec_tick(self):
+        win = getattr(self, "_rec_win", None)
+        try:
+            if win is None or not win.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        self._rec_ui()
+        win.after(200, self._rec_tick)
+
+    def _rec_draw_dot(self):
+        """녹음 중이면 스누피 머리 위에 빨간 점 + 시간 (draw_extras에서 부름)"""
+        r = getattr(self, "_rec", None)
+        if not r:
+            return
+        cv, S = self.cv, self.S
+        y = self.gy - (getattr(self, "head_top", 96) + 18) * S
+        sec = self._rec_sec()
+        txt = ("❚❚ " if r["paused"] else "● ") + (stt_hms(sec)[3:] if sec < 3600 else stt_hms(sec))
+        col = "#b06000" if r["paused"] else "#d93025"
+        t = cv.create_text(self.cx, y, text=txt, fill=col, font=("Malgun Gothic", -int(11 * S), "bold"))
+        bb = cv.bbox(t)
+        if bb:
+            bg = cv.create_rectangle(bb[0] - 5 * S, bb[1] - 2 * S, bb[2] + 5 * S, bb[3] + 2 * S, fill="#ffffff", outline=col,
+                                     width=max(1, int(S)))
+            cv.tag_lower(bg, t)
+
+    # ---------- 📝 녹음 파일을 글로: 부품 ----------
+    def _stt_dir(self):
+        return os.path.join(CONF_DIR, "stt")
+
+    def _stt_ready(self):
+        d = self._stt_dir()
+        return all(os.path.isfile(os.path.join(d, n)) and os.path.getsize(os.path.join(d, n)) == v["size"]
+                   for n, v in STT_FILES.items())
+
+    def _ffmpeg_path(self):
+        p = os.path.join(CONF_DIR, "ffmpeg", "ffmpeg.exe")
+        return p if os.path.isfile(p) else ""
+
+    @staticmethod
+    def _stt_needs_ffmpeg(path):
+        """WAV(16비트)는 바로 · 나머지(MP3·M4A·동영상, 다른 WAV)는 풀기 부품 필요"""
+        if os.path.splitext(path)[1].lower() != ".wav":
+            return True
+        try:
+            import wave
+            with wave.open(path, "rb") as w:
+                return w.getsampwidth() != 2
+        except Exception:
+            return True
+
+    def _dl_url(self, url, dest, size, sha, ui, cancel, label):
+        """한 파일 받기 + 크기·확인값 검사 (다르면 지우고 실패)"""
+        import hashlib
+        import urllib.request
+        part = dest + ".part"
+        h = hashlib.sha256()
+        got = 0
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "SnoopyPET"})
+            with urllib.request.urlopen(req, timeout=30) as r, open(part, "wb") as f:
+                last = 0
+                while True:
+                    if cancel["cancel"]:
+                        raise RuntimeError("그만 받았어요.")
+                    b = r.read(1 << 16)
+                    if not b:
+                        break
+                    f.write(b)
+                    h.update(b)
+                    got += len(b)
+                    if time.time() - last > 0.25:
+                        last = time.time()
+                        ui(label, got, size)
+            if got != size or h.hexdigest() != sha:
+                raise RuntimeError("받은 파일이 원본과 달라요")
+            os.replace(part, dest)
+        finally:
+            try:
+                os.remove(part)
+            except Exception:
+                pass
+
+    def _stt_fetch(self, ui, cancel):
+        """받아쓰기 부품 받기 (빠진 것만). 실패하면 예외"""
+        import hashlib
+        import tarfile
+        d = self._stt_dir()
+        os.makedirs(d, exist_ok=True)
+        need = [n for n, v in STT_FILES.items()
+                if not (os.path.isfile(os.path.join(d, n)) and os.path.getsize(os.path.join(d, n)) == v["size"])]
+        from_tar = {}
+        for n in need:
+            v = STT_FILES[n]
+            if v.get("url"):
+                try:
+                    self._dl_url(v["url"], os.path.join(d, n), v["size"], v["sha"], ui, cancel, n)
+                    continue
+                except Exception as e:
+                    if cancel["cancel"] or not v.get("tar"):
+                        raise
+                    self._log_error(e)                           # 바로 받기가 안 되면 묶음(tar)에서 꺼냄
+            from_tar.setdefault(v["tar"], []).append(n)
+        for tk_, names in from_tar.items():
+            t = STT_TARS[tk_]
+            tpath = os.path.join(d, tk_ + ".tar.bz2")
+            try:
+                self._dl_url(t["url"], tpath, t["size"], t["sha"], ui, cancel, f"{tk_} 묶음")
+                ui("푸는 중…", 1, 1)
+                with tarfile.open(tpath, "r:bz2") as tf:
+                    for n in names:
+                        v = STT_FILES[n]
+                        src = tf.extractfile(v["member"])
+                        if src is None:
+                            raise RuntimeError("묶음 안에 필요한 파일이 없어요")
+                        h = hashlib.sha256()
+                        with open(os.path.join(d, n + ".part"), "wb") as f:
+                            while True:
+                                b = src.read(1 << 16)
+                                if not b:
+                                    break
+                                f.write(b)
+                                h.update(b)
+                        if h.hexdigest() != v["sha"]:
+                            os.remove(os.path.join(d, n + ".part"))
+                            raise RuntimeError("꺼낸 파일이 원본과 달라요")
+                        os.replace(os.path.join(d, n + ".part"), os.path.join(d, n))
+            finally:
+                try:
+                    os.remove(tpath)
+                except Exception:
+                    pass
+
+    def _ffmpeg_fetch(self, ui, cancel):
+        import zipfile
+        d = os.path.join(CONF_DIR, "ffmpeg")
+        os.makedirs(d, exist_ok=True)
+        zp = os.path.join(d, "ffmpeg.zip")
+        try:
+            self._dl_url(FFMPEG_ZIP["url"], zp, FFMPEG_ZIP["size"], FFMPEG_ZIP["sha"], ui, cancel, "풀기 부품")
+            ui("푸는 중…", 1, 1)
+            with zipfile.ZipFile(zp) as z:
+                for member, out in ((FFMPEG_ZIP["exe"], "ffmpeg.exe"), (FFMPEG_ZIP["lic"], "LICENSE.txt")):
+                    with z.open(member) as src, open(os.path.join(d, out + ".part"), "wb") as f:
+                        while True:
+                            b = src.read(1 << 16)
+                            if not b:
+                                break
+                            f.write(b)
+                    os.replace(os.path.join(d, out + ".part"), os.path.join(d, out))
+        finally:
+            try:
+                os.remove(zp)
+            except Exception:
+                pass
+
+    def stt_download_dialog(self, then=None, ffmpeg=False):
+        """처음 한 번: 받아쓰기 부품(필요하면 풀기 부품도) 받기 안내 → 받기"""
+        F = self._sup_font
+        need_stt = not self._stt_ready()
+        need_ff = ffmpeg and not self._ffmpeg_path()
+        if not need_stt and not need_ff:
+            return then and then()
+        if getattr(self, "_stt_dl", None):
+            return self.say_text("부품을 받는 중이에요. 다 받으면 이어서 할게요.")
+        win = CardWin(self.root, self)
+        win.title("받아쓰기 부품 받기")
+        fr = tk.Frame(win, bg="#ffffff", padx=10, pady=8)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text="📥 받아쓰기 부품이 필요해요", font=F(12, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        mb_stt = sum(v["size"] for v in STT_FILES.values()) / 1e6
+        lines = []
+        if need_stt:
+            lines += [f"· 한국어 받아쓰기 + 화자 구분 모델: 약 {mb_stt:.0f}MB (k2-fsa/sherpa-onnx 공식 배포)"]
+        if need_ff:
+            lines += [f"· MP3·M4A·동영상 풀기 부품(FFmpeg): 약 {FFMPEG_ZIP['size'] / 1e6:.0f}MB — WAV가 아닌 파일에만 필요해요"]
+        tk.Label(fr, text="처음 한 번만 받아요. 다음부터는 이 창이 나오지 않아요.\n" + "\n".join(lines) +
+                 "\n받은 뒤에는 인터넷 없이 이 PC 안에서만 처리해요. 녹음은 밖으로 나가지 않아요.\n"
+                 "받은 파일은 원본과 같은지 확인값으로 검사해요. (바로 받는 곳이 막혀 있으면 공식 묶음 약 330MB로 대신 받아요)",
+                 font=F(9), fg="#3c4043", bg="#ffffff", anchor="w", justify="left", wraplength=440).pack(fill="x", pady=(4, 6))
+        lab = tk.Label(fr, text="", font=F(9), fg="#1a73e8", bg="#ffffff", anchor="w")
+        lab.pack(fill="x")
+        bar = tk.Canvas(fr, width=440, height=10, bg="#e8eaed", highlightthickness=0)
+        bar.pack(fill="x", pady=(4, 6))
+        row = tk.Frame(fr, bg="#ffffff")
+        row.pack(fill="x")
+        st = {"cancel": False}
+
+        def ui_(text, got, size):
+            def f_():
+                try:
+                    if win.winfo_exists():
+                        lab.configure(text=f"{text} {got / 1e6:.0f} / {size / 1e6:.0f}MB" if size > 1 else text)
+                        bar.delete("all")
+                        bar.create_rectangle(0, 0, int(440 * min(1.0, got / max(1, size))), 10, fill="#1a73e8", width=0)
+                except tk.TclError:
+                    pass
+            self.q.put(f_)
+
+        def go():
+            b_go.configure(state="disabled")
+            b_later.configure(text="그만 받기", command=lambda: st.__setitem__("cancel", True))
+            self._stt_dl = st
+
+            def work():
+                err = None
+                try:
+                    if need_stt:
+                        self._stt_fetch(ui_, st)
+                    if need_ff:
+                        self._ffmpeg_fetch(ui_, st)
+                except Exception as e:
+                    err = e
+                    if not st["cancel"]:
+                        self._log_error(e)
+
+                def fin():
+                    self._stt_dl = None
+                    if err is None:
+                        try:
+                            win._close()
+                        except Exception:
+                            pass
+                        self.say_text("받아쓰기 부품을 다 받았어요!")
+                        if then:
+                            then()
+                    else:
+                        try:
+                            lab.configure(text=("그만 받았어요." if st["cancel"] else f"받지 못했어요: {str(err)[:80]}. 잠시 뒤 다시 해 주세요."),
+                                          fg="#c5221f")
+                            b_later.configure(text="닫기", command=win._close)
+                            b_go.configure(state="normal", text="다시 받기")
+                        except tk.TclError:
+                            pass
+                self.q.put(fin)
+            threading.Thread(target=work, daemon=True).start()
+        b_go = tk.Button(row, text="📥 받기", font=F(10, "bold"), relief="flat", bg="#1a73e8", fg="white", padx=12, command=go)
+        b_go.pack(side="left")
+        b_later = tk.Button(row, text="나중에", font=F(9), relief="flat", bg="#f1f3f4", padx=8, command=win._close)
+        b_later.pack(side="left", padx=6)
+        tk.Label(fr, text="모델 라이선스: 사용 설명서 → 라이선스·사용 조건", font=F(7), fg="#80868b", bg="#ffffff",
+                 anchor="w").pack(fill="x", pady=(6, 0))
+
+    # ---------- 📝 녹음 파일을 글로: 창 ----------
+    def stt_dialog(self, files=None):
+        if self.hidden:
+            self.show()
+        old = getattr(self, "_stt_win", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.lift()
+                if files:
+                    old._files[:] = [f for f in files if f]
+                    old._refresh()
+                return
+        except Exception:
+            pass
+        F = self._sup_font
+        win = CardWin(self.root, self)
+        self._stt_win = win
+        win.title("녹음 파일을 글로")
+        win.pos_key = "stt"
+        win._files = [f for f in (files or []) if f]
+        fr = tk.Frame(win, bg="#ffffff", padx=8, pady=6)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text="📝 녹음 파일을 글로", font=F(12, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        fr1 = tk.Frame(fr, bg="#ffffff")
+        fr1.pack(fill="x", pady=(6, 0))
+        tk.Label(fr1, text="파일", font=F(9), bg="#ffffff", width=5, anchor="nw").pack(side="left", anchor="n")
+        flab = tk.Label(fr1, text="", font=F(9), bg="#ffffff", anchor="w", justify="left", wraplength=330)
+        flab.pack(side="left", fill="x", expand=True)
+
+        def pick():
+            ps = filedialog.askopenfilenames(parent=win, title="글로 바꿀 녹음 파일 (여러 개 골라도 돼요)",
+                                             initialdir=self._rec_dir() if os.path.isdir(self._rec_dir()) else None,
+                                             filetypes=[("녹음·동영상", " ".join("*" + e for e in REC_EXTS)), ("모든 파일", "*.*")])
+            if ps:
+                win._files[:] = list(ps)
+                refresh()
+        tk.Button(fr1, text="고르기", font=F(9), relief="flat", bg="#f1f3f4", padx=8, command=pick).pack(side="right", anchor="n")
+        tk.Label(fr, text="WAV · MP3 · M4A(폰 녹음) · MP4 등 동영상도 돼요. 여러 개를 고르면 차례로 바꿔요.",
+                 font=F(8), fg="#5f6368", bg="#ffffff", anchor="w").pack(fill="x", padx=(44, 0))
+        tk.Label(fr, text="말한 사람 수", font=F(10, "bold"), bg="#ffffff", anchor="w").pack(fill="x", pady=(8, 2))
+        sr = tk.Frame(fr, bg="#ffffff")
+        sr.pack(fill="x")
+        spk = tk.IntVar(value=int(self.conf.get("stt_spk", 0)))
+        sbtn = {}
+
+        def set_spk(n):
+            spk.set(n)
+            refresh()
+        for n in list(range(1, 11)) + [0]:
+            b_ = tk.Button(sr, text=str(n) if n else "모름", font=F(9), relief="flat", width=3 if n else 4, cursor="hand2",
+                           command=lambda n=n: set_spk(n))
+            b_.pack(side="left", padx=1)
+            sbtn[n] = b_
+        warn = tk.Label(fr, text="", font=F(9), bg="#ffffff", anchor="w", justify="left", wraplength=440)
+        warn.pack(fill="x", pady=(3, 0))
+        tk.Label(fr, text="저장 형식 (여러 개 골라도 돼요)", font=F(10, "bold"), bg="#ffffff", anchor="w").pack(fill="x", pady=(8, 2))
+        fmr = tk.Frame(fr, bg="#ffffff")
+        fmr.pack(fill="x")
+        fmts = {}
+        saved_f = self.conf.get("stt_fmts") or ["txt", "html"]
+        for k, lab_ in (("txt", "TXT (기본)"), ("srt", "SRT 자막"), ("csv", "CSV (엑셀 표)"), ("html", "HTML 회의록 (듣고 고치기)")):
+            v = tk.BooleanVar(value=k in saved_f)
+            fmts[k] = v
+            tk.Checkbutton(fmr, text=lab_, variable=v, font=F(9), bg="#ffffff").pack(side="left")
+        tk.Label(fr, text="글은 녹음 파일과 같은 폴더에 '○○ 받아쓰기.txt'처럼 저장돼요 (있던 파일은 덮어쓰지 않아요). 이 PC 안에서만 처리해요.",
+                 font=F(8), fg="#5f6368", bg="#ffffff", anchor="w").pack(fill="x", pady=(4, 0))
+        stat = tk.Label(fr, text="", font=F(9), fg="#3c4043", bg="#ffffff", anchor="w", justify="left", wraplength=440)
+        stat.pack(fill="x", pady=(6, 0))
+        bar = tk.Canvas(fr, width=440, height=8, bg="#e8eaed", highlightthickness=0)
+        row = tk.Frame(fr, bg="#ffffff")
+        row.pack(fill="x", pady=(8, 0))
+        win._stat, win._bar = stat, bar
+
+        def refresh():
+            fs = win._files
+            if not fs:
+                flab.configure(text="아직 안 골랐어요", fg="#80868b")
+            else:
+                t_ = os.path.basename(fs[0]) + (f"  외 {len(fs) - 1}개" if len(fs) > 1 else "")
+                mk = self._stt_marks(fs[0])
+                flab.configure(text=t_ + (f"\n📌 녹음기에서 남긴 표시 {len(mk)}개: " + ", ".join(stt_hms(m) for m in mk[:5])
+                                          if mk and len(fs) == 1 else ""), fg="#202124")
+            n = spk.get()
+            for k_, b_ in sbtn.items():
+                on = k_ == n
+                b_.configure(bg="#202124" if on else "#f1f3f4", fg="#ffffff" if on else "#202124")
+            if n == 0:
+                warn.configure(text="알아서 세요. 미리 정해 주면 더 정확해요.", fg="#5f6368")
+            elif n == 1:
+                warn.configure(text="1명: 화자 구분을 건너뛰어 더 빠르고 정확해요 (강의·혼자 메모).", fg="#5f6368")
+            elif n <= 4:
+                warn.configure(text=f"{n}명: 구분이 잘 되는 편이에요.", fg="#5f6368")
+            elif n <= 6:
+                warn.configure(text=f"⚠ {n}명: 사람이 많을수록 누가 말했는지 구분이 흐려져요.", fg="#b06000")
+            else:
+                warn.configure(text=f"⚠ {n}명: 사람이 많을수록 구분이 흐려지고, 목소리가 비슷하면 한 사람으로 합쳐질 수 있어요.",
+                               fg="#c5221f")
+        win._refresh = refresh
+
+        def start():
+            if not win._files:
+                stat.configure(text="먼저 파일을 골라 주세요.", fg="#c5221f")
+                return
+            ks = [k for k, v in fmts.items() if v.get()]
+            if not ks:
+                stat.configure(text="저장 형식을 하나 이상 골라 주세요.", fg="#c5221f")
+                return
+            self.conf["stt_spk"] = spk.get()
+            self.conf["stt_fmts"] = ks
+            save_conf(self.conf)
+            need_ff = any(self._stt_needs_ffmpeg(f) for f in win._files)
+            job = {"files": list(win._files), "spk": spk.get(), "fmts": ks}
+            if not self._stt_ready() or (need_ff and not self._ffmpeg_path() and os.name == "nt"):
+                return self.stt_download_dialog(then=lambda: self._stt_start(job), ffmpeg=need_ff)
+            self._stt_start(job)
+        win._go = tk.Button(row, text="▶ 글로 바꾸기", font=F(10, "bold"), relief="flat", bg="#1a73e8", fg="white", padx=12,
+                            command=start)
+        win._go.pack(side="left")
+        win._stop = tk.Button(row, text="그만", font=F(9), relief="flat", bg="#f1f3f4", padx=8,
+                              command=lambda: getattr(self, "_stt_job", None) and self._stt_job.__setitem__("cancel", True))
+        win._stop.pack(side="left", padx=6)
+        tk.Button(row, text="닫기", font=F(9), relief="flat", bg="#f1f3f4", padx=8, command=win._close).pack(side="right")
+        refresh()
+        win.bind("<Escape>", lambda e: win._close())
+        win.update_idletasks()
+        saved = self.card_pos_get("stt", 480, 420)
+        if saved:
+            win.geometry(f"+{saved[0]}+{saved[1]}")
+        else:
+            win.geometry(f"+{int(max(self.L + 8, (self.L + self.R - win.winfo_reqwidth()) / 2))}+{int(self.T + 40)}")
+        if getattr(self, "_stt_job", None):
+            self._stt_progress()
+
+    def _stt_marks(self, path):
+        try:
+            with open(os.path.splitext(path)[0] + ".snoopy.json", encoding="utf-8") as f:
+                return [float(x) for x in (json.load(f).get("marks") or [])]
+        except Exception:
+            return []
+
+    # ---------- 📝 녹음 파일을 글로: 처리 ----------
+    def _stt_start(self, job):
+        if getattr(self, "_stt_job", None):
+            return self.say_text("지금 다른 파일을 글로 바꾸는 중이에요. 끝나면 다시 해 주세요.")
+        job.update(cancel=False, i=0, frac=0.0, msg="준비 중…", done=[], err=None)
+        self._stt_job = job
+        self._stt_progress()
+        threading.Thread(target=self._stt_work, args=(job,), daemon=True).start()
+
+    def _stt_progress(self):
+        job = getattr(self, "_stt_job", None)
+        win = getattr(self, "_stt_win", None)
+        try:
+            if win is None or not win.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        if job:
+            n = len(job["files"])
+            win._stat.configure(text=(f"[{job['i'] + 1}/{n}] " if n > 1 else "") + job["msg"] +
+                                " · 창을 닫아도 뒤에서 계속돼요", fg="#1a73e8")
+            if not win._bar.winfo_ismapped():
+                win._bar.pack(fill="x", pady=(4, 0), before=win._go.master)
+            win._bar.delete("all")
+            win._bar.create_rectangle(0, 0, int(win._bar.winfo_width() * job["frac"]), 8, fill="#1a73e8", width=0)
+            win._go.configure(state="disabled")
+            win.after(300, self._stt_progress)
+        else:
+            win._go.configure(state="normal")
+            try:
+                win._bar.pack_forget()
+            except tk.TclError:
+                pass
+
+    def _stt_audio(self, path, job):
+        """파일 → 16kHz 모노 소리 (array 'f')"""
+        import array
+        import wave
+        out = array.array("f")
+        plain = not self._stt_needs_ffmpeg(path)
+        if plain and self._ffmpeg_path():
+            try:
+                with wave.open(path, "rb") as w:
+                    plain = w.getframerate() == REC_SR and w.getnchannels() == 1   # 다른 WAV는 FFmpeg가 훨씬 빠름
+            except Exception:
+                plain = False
+        if plain:
+            with wave.open(path, "rb") as w:
+                sr, ch, n = w.getframerate(), w.getnchannels(), w.getnframes()
+                done = 0
+                while True:
+                    if job["cancel"]:
+                        raise KeyboardInterrupt
+                    b = w.readframes(sr * 30)
+                    if not b:
+                        break
+                    a = array.array("h", b)
+                    if ch > 1:
+                        a = array.array("h", (sum(a[i:i + ch]) // ch for i in range(0, len(a), ch)))
+                    if sr != REC_SR:                          # 16kHz로 (구간 평균)
+                        r = sr / REC_SR
+                        res_ = []
+                        for i in range(int(len(a) / r)):
+                            s0 = int(i * r)
+                            seg = a[s0:max(s0 + 1, int((i + 1) * r))]
+                            res_.append(sum(seg) / len(seg))
+                        a = res_
+                    out.extend(x / 32768 for x in a)
+                    done += len(b) // 2 // ch
+                    job["frac"] = 0.05 * done / max(1, n)
+            return out
+        ff = self._ffmpeg_path() or getattr(self, "_stt_fake_ffmpeg", "")
+        if not ff:
+            raise RuntimeError("이 파일을 풀려면 풀기 부품(FFmpeg)이 필요해요")
+        p = subprocess.Popen([ff, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", path, "-vn", "-ac", "1",
+                              "-ar", str(REC_SR), "-f", "s16le", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                             creationflags=0x08000000 if os.name == "nt" else 0)
+        try:
+            while True:
+                if job["cancel"]:
+                    raise KeyboardInterrupt
+                b = p.stdout.read(REC_SR * 2 * 10)
+                if not b:
+                    break
+                out.extend(x / 32768 for x in array.array("h", b[:len(b) // 2 * 2]))
+                job["msg"] = f"소리 꺼내는 중… {stt_hms(len(out) / REC_SR)}"
+        finally:
+            try:
+                p.kill()
+            except Exception:
+                pass
+        if not out:
+            raise RuntimeError("파일에서 소리를 꺼내지 못했어요 (소리가 없거나 지원하지 않는 형식)")
+        return out
+
+    def _stt_engines(self, n_spk):
+        import sherpa_onnx as sh
+        d = self._stt_dir() + os.sep
+        th = max(1, min(4, (os.cpu_count() or 2) - 1))
+        asr = sh.OfflineRecognizer.from_transducer(encoder=d + "encoder.int8.onnx", decoder=d + "decoder.int8.onnx",
+                                                   joiner=d + "joiner.int8.onnx", tokens=d + "tokens.txt", num_threads=th,
+                                                   decoding_method="modified_beam_search")
+        vc = sh.VadModelConfig()
+        vc.silero_vad.model = d + "silero_vad.onnx"
+        vc.silero_vad.min_silence_duration = 0.35
+        vc.silero_vad.min_speech_duration = 0.25
+        vc.silero_vad.max_speech_duration = 20
+        vc.sample_rate = REC_SR
+        sd = None
+        if n_spk != 1:
+            cfg = sh.OfflineSpeakerDiarizationConfig(
+                segmentation=sh.OfflineSpeakerSegmentationModelConfig(
+                    pyannote=sh.OfflineSpeakerSegmentationPyannoteModelConfig(model=d + "segmentation.int8.onnx"), num_threads=th),
+                embedding=sh.SpeakerEmbeddingExtractorConfig(model=d + "speaker.onnx", num_threads=th),
+                clustering=sh.FastClusteringConfig(num_clusters=n_spk if n_spk > 1 else -1, threshold=0.5),
+                min_duration_on=0.3, min_duration_off=0.5)
+            sd = sh.OfflineSpeakerDiarization(cfg)
+        return sh, asr, vc, sd
+
+    def _stt_one(self, path, job, eng):
+        sh, asr, vc, sd = eng
+        name = os.path.splitext(os.path.basename(path))[0]
+        job["msg"] = f"{os.path.basename(path)} · 소리 읽는 중"
+        smp = self._stt_audio(path, job)
+        dur = len(smp) / REC_SR
+        n_spk = job["spk"]
+        diar = []
+        if sd is not None:
+            job["msg"] = f"{os.path.basename(path)} · 누가 말했는지 나누는 중"
+
+            class Stop(Exception):
+                pass
+
+            def cb(a, b):
+                job["frac"] = 0.05 + 0.4 * a / max(1, b)
+                if job["cancel"]:
+                    raise Stop()
+                return 0
+            try:
+                diar = [(s.start, s.end, s.speaker) for s in sd.process(smp, callback=cb).sort_by_start_time()]
+            except Stop:
+                raise KeyboardInterrupt
+        job["msg"] = f"{os.path.basename(path)} · 말 구간 찾는 중"
+        vad = sh.VoiceActivityDetector(vc, buffer_size_in_seconds=120)
+        ws = vc.silero_vad.window_size
+        spans = []
+
+        def take():
+            while not vad.empty():
+                fr_ = vad.front
+                spans.append([fr_.start / REC_SR, (fr_.start + len(fr_.samples)) / REC_SR])
+                vad.pop()
+        for i in range(0, len(smp), ws):
+            vad.accept_waveform(smp[i:i + ws])
+            take()
+            if i % (REC_SR * 60) < ws:
+                if job["cancel"]:
+                    raise KeyboardInterrupt
+        vad.flush()
+        take()
+
+        def who(a, b):                                     # 이 구간과 가장 많이 겹치는 화자
+            best, bo = None, 0.0
+            for s, e, k in diar:
+                o = min(b, e) - max(a, s)
+                if o > bo:
+                    best, bo = k, o
+            if best is None and diar:
+                best = min(diar, key=lambda x: min(abs(x[0] - b), abs(x[1] - a)))[2]
+            return best if best is not None else 0
+        merged = []                                        # 같은 사람이 잠깐 쉰 건 한 줄로 (20초까지)
+        for a, b in spans:
+            k = who(a, b) if diar else 0
+            if merged and merged[-1][2] == k and a - merged[-1][1] < 0.8 and b - merged[-1][0] <= 20:
+                merged[-1][1] = b
+            else:
+                merged.append([a, b, k])
+        job["msg"] = f"{os.path.basename(path)} · 받아쓰는 중"
+        segs, order = [], {}
+        for j, (a, b, k) in enumerate(merged):
+            if job["cancel"]:
+                raise KeyboardInterrupt
+            st = asr.create_stream()
+            st.accept_waveform(REC_SR, smp[int(max(0, a - 0.1) * REC_SR):int(min(dur, b + 0.1) * REC_SR)])
+            asr.decode_stream(st)
+            t = st.result.text.strip()
+            job["frac"] = (0.45 if sd is not None else 0.1) + (0.55 if sd is not None else 0.9) * (j + 1) / max(1, len(merged))
+            if not t:
+                continue
+            if k not in order:
+                order[k] = len(order) + 1                  # 처음 말한 순서대로 화자 1, 2, 3…
+            segs.append({"start": round(a, 2), "end": round(b, 2), "spk": order[k], "text": t})
+        res = {"name": name, "dur": round(dur, 2), "n_spk": n_spk, "n_found": max(1, len(order)) if n_spk != 1 else 1,
+               "made": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), "segs": segs, "marks": self._stt_marks(path),
+               "audio_rel": urllib.parse.quote(os.path.basename(path)), "names": {}}
+        # 결과 이름: '녹음 이름 받아쓰기.txt' — 같은 이름이 이미 있으면 (2), (3)… (내 파일을 덮어쓰지 않게)
+        stem0 = os.path.splitext(path)[0] + " 받아쓰기"
+        if sum(1 for f in job["files"] if os.path.splitext(f)[0] == os.path.splitext(path)[0]) > 1:
+            stem0 += f" ({os.path.splitext(path)[1][1:].lower()})"        # 같은 이름의 WAV·M4A를 함께 바꿀 때
+        stem, i = stem0, 2
+        while any(os.path.exists(stem + "." + k) for k in list(job["fmts"]) + ["json"]):
+            stem = f"{stem0} ({i})"
+            i += 1
+        with open(stem + ".json", "w", encoding="utf-8") as f:
+            json.dump(res, f, ensure_ascii=False)
+        outs = self._stt_write(stem, res, job["fmts"])
+        if not segs:
+            job.setdefault("empty", []).append(os.path.basename(path))
+        return {"path": path, "base": stem, "outs": outs, "res": res}
+
+    def _stt_write(self, base, res, fmts):
+        outs = []
+        for k in fmts:
+            p = base + "." + k
+            txt = stt_render(res, k, res.get("names"))
+            with open(p + ".part", "w", encoding="utf-8-sig" if k == "csv" else "utf-8", newline="" if k == "csv" else None) as f:
+                f.write(txt)
+            os.replace(p + ".part", p)
+            outs.append(p)
+        return outs
+
+    def _stt_work(self, job):
+        try:
+            eng = self._stt_engines(job["spk"])
+            for i, p in enumerate(job["files"]):
+                job["i"], job["frac"] = i, 0.0
+                try:
+                    job["done"].append(self._stt_one(p, job, eng))
+                except KeyboardInterrupt:
+                    raise
+                except Exception as e:
+                    self._log_error(e)
+                    job["done"].append({"path": p, "err": str(e)[:100]})
+        except KeyboardInterrupt:
+            job["err"] = "cancel"
+        except Exception as e:
+            self._log_error(e)
+            job["err"] = str(e)[:100]
+        self.q.put(lambda: self._stt_finish(job))
+
+    def _stt_finish(self, job):
+        self._stt_job = None
+        ok = [d for d in job["done"] if not d.get("err")]
+        bad = [d for d in job["done"] if d.get("err")]
+        win = getattr(self, "_stt_win", None)
+        msg = ("그만 바꿨어요." if job["err"] == "cancel" else
+               (f"글로 바꾸지 못했어요: {job['err']}" if job["err"] else
+                f"다 됐어요! {len(ok)}개 파일을 글로 바꿨어요." + (f" ({len(bad)}개는 실패)" if bad else "") +
+                (f" 말소리를 찾지 못한 파일: {', '.join(job['empty'][:3])}" if job.get("empty") else "")))
+        try:
+            if win is not None and win.winfo_exists():
+                win._stat.configure(text=msg, fg="#137333" if ok and not job["err"] else "#c5221f")
+                self._stt_progress()
+        except tk.TclError:
+            pass
+        self.say_text(msg)
+        if ok:
+            self._stt_result_card(ok, bad)
+
+    def _stt_result_card(self, ok, bad):
+        F = self._sup_font
+        win = CardWin(self.root, self)
+        win.title("받아쓰기 결과")
+        win.pos_key = "stt_result"
+        fr = tk.Frame(win, bg="#ffffff", padx=8, pady=6)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text="✅ 다 됐어요", font=F(12, "bold"), fg="#137333", bg="#ffffff", anchor="w").pack(fill="x")
+        d0 = ok[0]
+        res = d0["res"]
+        prev = stt_render(res, "txt", res.get("names")).split("\n")[4:12]
+        box = tk.Text(fr, height=min(8, max(3, len(prev))), width=58, font=("Consolas", 9), relief="flat", bg="#f8f9fa", wrap="word")
+        box.insert("1.0", "\n".join(prev) + ("\n…" if len(res["segs"]) > 8 else ""))
+        box.configure(state="disabled")
+        box.pack(fill="x", pady=(6, 6))
+        tk.Label(fr, text="저장: " + ", ".join(os.path.basename(o) for o in d0["outs"]) +
+                 (f"\n그 밖에 {len(ok) - 1}개 파일도 같은 방식으로 저장했어요." if len(ok) > 1 else "") +
+                 ("\n실패: " + ", ".join(os.path.basename(b["path"]) for b in bad) if bad else "") +
+                 "\n자동 받아쓰기라 이름·숫자는 틀릴 수 있어요.", font=F(9), fg="#5f6368", bg="#ffffff", anchor="w",
+                 justify="left", wraplength=440).pack(fill="x")
+        if res.get("n_spk", 1) != 1 and res.get("n_found", 1) > 1:
+            rr = tk.Frame(fr, bg="#ffffff")
+            rr.pack(fill="x", pady=(6, 0))
+            tk.Label(rr, text="화자 이름", font=F(9), bg="#ffffff").pack(side="left")
+            opts = [f"화자 {i}" for i in range(1, res["n_found"] + 1)]
+            who = tk.StringVar(value=opts[0])
+            om = tk.OptionMenu(rr, who, *opts)
+            om.configure(font=F(9), relief="flat", bg="#f1f3f4", highlightthickness=0)
+            om.pack(side="left", padx=4)
+            tk.Label(rr, text="→", font=F(9), bg="#ffffff").pack(side="left")
+            ent = tk.Entry(rr, font=F(9), width=12)
+            ent.pack(side="left", padx=4)
+
+            def rename():
+                new = re.sub(r"[\r\n\t]", " ", ent.get()).strip()[:20]
+                if not new:
+                    return
+                k = who.get().split()[-1]
+                res.setdefault("names", {})[k] = new
+                try:
+                    with open(d0["base"] + ".json", "w", encoding="utf-8") as f:
+                        json.dump(res, f, ensure_ascii=False)
+                    fm = [os.path.splitext(o)[1][1:] for o in d0["outs"]]
+                    self._stt_write(d0["base"], res, fm)
+                    self.say_text(f"{who.get()} → {new} (모든 파일에 바꿨어요)")
+                    ent.delete(0, "end")
+                except Exception as e:
+                    self._log_error(e)
+                    self.say_text("이름을 바꾸지 못했어요.")
+            tk.Button(rr, text="모든 파일에 바꾸기", font=F(9), relief="flat", bg="#e8f0fe", fg="#1a73e8", padx=6,
+                      command=rename).pack(side="left")
+        row = tk.Frame(fr, bg="#ffffff")
+        row.pack(fill="x", pady=(8, 0))
+        first = next((o for o in d0["outs"] if o.endswith(".html")), d0["outs"][0])
+        tk.Button(row, text="HTML 회의록 열기" if first.endswith(".html") else "열기", font=F(9, "bold"), relief="flat",
+                  bg="#1a73e8", fg="white", padx=8, command=lambda: self._bk_open_near(first, open_file=True)).pack(side="left")
+        tk.Button(row, text="📂 폴더", font=F(9), relief="flat", bg="#f1f3f4", padx=8,
+                  command=lambda: self._bk_open_near(first)).pack(side="left", padx=6)
+        tk.Button(row, text="닫기", font=F(9), relief="flat", bg="#f1f3f4", padx=8, command=win._close).pack(side="right")
+        win.update_idletasks()
+        saved = self.card_pos_get("stt_result", 480, 360)
+        if saved:
+            win.geometry(f"+{saved[0]}+{saved[1]}")
+        else:
+            win.geometry(f"+{int(max(self.L + 8, (self.L + self.R - win.winfo_reqwidth()) / 2))}+{int(self.T + 60)}")
+
+
+class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
     def __init__(self):
         root = self.root = tk.Tk()
         self.S = S = max(1.0, root.winfo_fpixels("1i") / 96.0)
@@ -26289,11 +28116,13 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
         if ll and time.time() - ll[1] < 600:     # 방금 스누피가 대화로 받은 말 → 판단 고치기
             m.add_command(label=f"↪ 방금 말 다르게 처리하기: “{ll[0][:16]}”",
                           command=lambda t=ll[0]: self.open_redo_card(t))
-        hk = "" if getattr(self, "_sup_hk_ok", True) else " · 단축키는 다른 프로그램이 쓰는 중"
-        m.add_command(label=f"🙋 지금 화면 도와줘 (Ctrl+Shift+H){hk}", command=lambda: self.support_help_now(""))
-        m.add_command(label="🔎 화면에서 말 찾기…", command=self.support_search_dialog)
+        # (지금 화면 도와줘·화면에서 말 찾기는 '물어보기'와 Ctrl+Shift+H로 — 메뉴에서는 뺌)
         if getattr(self, "_sup_marks", None):
             m.add_command(label="    화면 표시 지우기", command=self._sup_clear_marks)
+        rm = tk.Menu(m, tearoff=0)
+        self._rec_menu_items(rm)
+        rec_on = bool(getattr(self, "_rec", None))
+        m.add_cascade(label="🎙 녹음·받아쓰기" + (" · ● 녹음 중" if rec_on else ""), menu=rm)
         self._book_menu(m)                        # 📖 PDF 책 읽기 (보기 + 읽어 주기)
         self._pc_task_menu(m)                     # 🖥 PC 사용법 따라 하기
         m.add_separator()
@@ -26508,7 +28337,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
         m.add_separator()
         # ── AI 연결 · 학습 · 설정 (B안: 설정 바로 위에 따로) ──
         m.add_cascade(label="🔌 AI 연결하기   " + (f"✅ {', '.join(conn)} 연결됨" if conn else "⚠ 연결 안 됨"), menu=ai_m)
-        m.add_cascade(label="🧠 스누피 학습·기억 (내 PC에서만 · 무료)", menu=brain_m)
+        m.add_cascade(label="🧠 스누피 학습·기억 (무료)", menu=brain_m)
         m.add_cascade(label="⚙ 설정", menu=set_m)
         m.add_command(label="❔ 사용 설명서", command=self.show_user_guide)
         m.add_separator()
@@ -26629,6 +28458,65 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
         if self.jump == 0:
             self.vy = 6.5
 
+    # ---------- 스누피 폴더 (설정·오류 기록 · 계정마다 다름: C:\사용자\(계정)\AppData\Roaming\SnoopyPET) ----------
+    def open_conf_folder(self, select=None):
+        """스누피 폴더 열기. select가 있으면 그 파일을 골라 둔 채로"""
+        try:
+            os.makedirs(CONF_DIR, exist_ok=True)
+            if os.name != "nt":
+                self.say_text(f"스누피 폴더: {CONF_DIR}")
+                return
+            if select and os.path.exists(select):
+                subprocess.Popen(["explorer", "/select,", os.path.normpath(select)])
+            else:
+                os.startfile(CONF_DIR)
+        except Exception as e:
+            self._log_error(e)
+            self._copy_path(CONF_DIR)
+
+    def _copy_path(self, path):
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(path)
+            self.say_text(f"폴더를 열지 못해서 위치를 복사해 뒀어요. 탐색기 주소창에 붙여 넣으세요: {path}")
+        except Exception:
+            self.say_text(f"위치: {path}")
+
+    def open_error_log(self):
+        path = os.path.join(CONF_DIR, "error_log.txt")
+        if not os.path.exists(path):
+            self.say_text("오류 기록이 없어요. 지금까지 문제가 기록된 적이 없다는 뜻이에요.")
+            return self.open_conf_folder()
+        try:
+            if os.name == "nt":
+                os.startfile(path)                       # 메모장 같은 기본 프로그램으로 열기
+            else:
+                self.say_text(f"오류 기록: {path}")
+        except Exception as e:
+            self._log_error(e)
+            self.open_conf_folder(select=path)
+
+    def make_conf_shortcut(self):
+        """바탕화면에 '스누피 폴더' 바로가기 (지금 계정의 폴더를 가리킴 · 사람이 눌렀을 때만)"""
+        if os.name != "nt":
+            return self.say_text(f"스누피 폴더: {CONF_DIR}")
+        ps = (r"$d = [Environment]::GetFolderPath('Desktop'); $l = Join-Path $d '스누피 폴더.lnk';"
+              r" $s = (New-Object -ComObject WScript.Shell).CreateShortcut($l); $s.TargetPath = $target;"
+              r" $s.Description = '스누피 설정·오류 기록 폴더'; $s.Save(); [Console]::Out.Write('ok')")
+
+        def run():
+            ok = False
+            try:
+                os.makedirs(CONF_DIR, exist_ok=True)
+                r = subprocess.run(sup_ps_command(ps, target=CONF_DIR), capture_output=True, timeout=30,
+                                   creationflags=0x08000000)
+                ok = b"ok" in (r.stdout or b"")
+            except Exception as e:
+                self._log_error(e)
+            self.q.put(lambda: self.say_text("바탕화면에 '스누피 폴더' 바로가기를 만들었어요!" if ok else
+                                             "바로가기를 만들지 못했어요. 사용 설명서의 [📂 스누피 폴더 열기]를 써 주세요."))
+        threading.Thread(target=run, daemon=True).start()
+
     def show_user_guide(self, section=None):
         """❔ 사용 설명서: 왼쪽에서 주제를 고르면 오른쪽에 설명 (길면 스크롤)"""
         if self.hidden:
@@ -26670,6 +28558,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
                 on = k == key
                 b_.configure(bg="#1a73e8" if on else "#f1f3f4", fg="#ffffff" if on else "#202124")
             title, body_ = next((t, b2) for k, t, b2 in USER_GUIDE if k == key)
+            body_ = body_.replace("{CONF_DIR}", CONF_DIR)            # 지금 쓰는 계정의 실제 위치로
             txt.configure(state="normal")
             txt.delete("1.0", "end")
             txt.insert("end", title + "\n", "title")
@@ -26687,6 +28576,9 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
             btns[key] = b_
         row = tk.Frame(win)
         row.pack(fill="x", pady=(10, 0))
+        tk.Button(row, text="📂 스누피 폴더 열기", command=self.open_conf_folder, padx=8).pack(side="left")
+        tk.Button(row, text="📄 오류 기록 열기", command=self.open_error_log, padx=8).pack(side="left", padx=(6, 0))
+        tk.Button(row, text="🖥 바탕화면에 바로가기", command=self.make_conf_shortcut, padx=8).pack(side="left", padx=(6, 0))
         tk.Button(row, text="닫기", command=win.destroy, padx=12).pack(side="right")
         keys = [k for k, _t, _b in USER_GUIDE]
         show(section if section in keys else (self.conf.get("guide_last") if self.conf.get("guide_last") in keys else "start"))
@@ -26818,8 +28710,12 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
             M(lambda item: f"{self.name} 보이기" if self.hidden else f"{self.name} 숨기기",
               post(self.toggle_hidden), default=True),
             M(f"{self.name}에게 물어보기", post(self.ask_ai)),
+            M(lambda item: (f"⏹ 녹음 끝내고 저장 ({stt_hms(self._rec_sec())})" if getattr(self, "_rec", None) else "🎙 녹음 시작"),
+              post(lambda: self.rec_stop() if getattr(self, "_rec", None) else self.rec_window(start=True))),
+            M("📝 녹음 파일을 글로…", post(self.stt_dialog)),
             M("화면 가운데로 데려오기", post(self.bring_back)),
             M("❔ 사용 설명서", post(self.show_user_guide)),
+            M("📂 스누피 폴더 열기 (설정·오류 기록)", post(self.open_conf_folder)),
             pystray.Menu.SEPARATOR,
             M(lambda item: f"성격 (지금: {self.ACTIVITY[act()]['label'].split()[0]})", personality),
             M("모습 (이름·그림)", looks),
@@ -26870,6 +28766,11 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
 
     def quit(self):
         self.alive = False
+        try:
+            if getattr(self, "_rec", None):                   # 녹음 중이면 저장하고 끝냄
+                self.rec_stop(quiet=True)
+        except Exception:
+            pass
         try:
             self._uia_stop()                                  # 접근성 정보 도우미 끄기
         except Exception:
@@ -27478,6 +29379,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
                            text=ch, fill=col, font=("Segoe UI Symbol", size))
 
         self._sticky_boxes = []
+        self._rec_draw_dot()                                     # 🎙 녹음 중이면 머리 위에 빨간 점 + 시간
         if self.msg and self.msg_t > 0:
             self._draw_bubble(self.msg, hx)                       # 평소 말풍선 (대답·인사 등)
         elif self._sticky_list():
