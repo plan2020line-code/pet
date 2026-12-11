@@ -7650,7 +7650,7 @@ Enter 보내기 · Shift+Enter 줄바꿈 · Ctrl+Enter 이번만 깊게 묻기(A
 
 【위쪽 칩】
 · 목차: 장 이동 · 책갈피 목록
-· 보기: 글씨·확대 크기, PDF 여백 자르기, PDF를 글로 보기, 집중 모드, 전체 화면(F11), 작게 띄우기(늘 위에 · 일하면서 듣기)
+· 보기: 글씨·확대 크기, PDF 여백 자르기, PDF를 글로 보기, 집중 모드, 전체 화면(F11), 작게 띄우기(늘 위에 · 일하면서 듣기 · 지금 문장을 자막처럼 크게, 가−/가+ 또는 Ctrl+휠로 글씨 크기)
 · 모드: 다크·세피아·라이트와 밝기
 · ⋯: MP3 오디오북으로 저장, 책에서 찾기, 책갈피, 발음 사전, 영어는 영어로 읽기, ⏯ 키·이어폰 버튼, 단축키 보기
 
@@ -7912,14 +7912,20 @@ class WaveStream:
             self._tidy()
             if not self.bufs:
                 return 0.0
+            # 위: 아직 다 안 나온 통(버퍼)에 든 소리 길이 — 이보다 길 수는 없음
+            upper = sum(hdr.dwBufferLength for hdr, _ in self.bufs) / 2 / self.sr
             clock = max(0.0, self.end_t - time.time())
             pl = self._played()
-            if pl is None:
-                return clock
-            pos = (self.written - pl) / self.sr
-            if pos < 0 or abs(pos - clock) > 1.0:
-                return clock
-            return pos
+            pos = (self.written - pl) / self.sr if pl is not None else -1
+            if pos < 0:
+                return min(upper, clock)
+            # 장치 위치와 시계 중 '더 많이 남았다'는 쪽을 믿음:
+            #  · 소리가 잠깐 멈췄던(끊겼던) 뒤엔 시계가 앞서감 → 장치 위치가 맞음 (글자가 소리보다 앞서가던 문제)
+            #  · 멈췄다 다시 읽을 때 위치가 이상하게 작게 나오는 장치 → 시계가 맞음
+            rem = min(upper, max(pos, clock))
+            if pos > clock + 0.05:                        # 시계를 실제 소리에 다시 맞춤 (오차가 쌓이지 않게)
+                self.end_t = time.time() + min(upper, pos)
+            return rem
 
     def reset(self):
         """멈추기 (넣어 둔 소리 모두 버림)"""
@@ -16086,6 +16092,13 @@ class BookReaderMixin:
         with wave.open(path, "rb") as w:
             return w.getframerate(), w.readframes(w.getnframes())
 
+    def _book_av_delay(self):
+        """스피커·이어폰이 소리를 늦게 내는 만큼 글자 표시도 늦춤 (블루투스는 더 큼). 설정 book_av_delay(초)"""
+        try:
+            return min(1.5, max(0.0, float(self.conf.get("book_av_delay", 0.15))))
+        except (TypeError, ValueError):
+            return 0.15
+
     def _book_mult(self):
         try:
             return min(2.0, max(1.0, float(self.conf.get("book_mult", sup_tts_mult(self.conf)))))
@@ -16249,18 +16262,15 @@ class BookReaderMixin:
                     cv.notify_all()
                 if not alive():
                     return
-                changed = pos[0] != b["page"]
-                b["page"], b["idx"] = pos
-                self.q.put(self._book_refresh)
-                if changed:
-                    self._book_save_mark(force=True)          # 쪽이 바뀌면 바로 저장 (갑자기 꺼져도 이어 읽기)
                 t0 = time.time()
                 st = None
+                lead = 0.0                                # 앞 문장 소리가 아직 남은 길이 → 그만큼 뒤에 글자 바꿈
                 if path and os.name == "nt":
                     try:
                         sr_, frames = self._wav_frames(path)
                         st = self._wstream(sr_)
                         if st is not None:
+                            lead = st.remaining()
                             st.write(frames)              # 앞 문장 뒤에 바로 이어 붙임 (틱 소리 없이)
                     except Exception as e:
                         self._log_error(e)
@@ -16268,8 +16278,19 @@ class BookReaderMixin:
                     if st is None:
                         import winsound
                         winsound.PlaySound(path, winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+                if st is not None and lead > 0:           # 새 문장 소리가 실제로 나올 때까지 기다렸다가 글자 표시
+                    show_at = time.time() + lead + self._book_av_delay()
+                    while alive() and time.time() < show_at:
+                        time.sleep(0.02)
+                if not alive():
+                    return
+                changed = pos[0] != b["page"]
+                b["page"], b["idx"] = pos
+                self.q.put(self._book_refresh)
+                if changed:
+                    self._book_save_mark(force=True)          # 쪽이 바뀌면 바로 저장 (갑자기 꺼져도 이어 읽기)
                 if st is not None:
-                    while alive() and time.time() - t0 < dur + 5 and st.remaining() > 0.3:
+                    while alive() and time.time() - t0 < dur + lead + 5 and st.remaining() > 0.3:
                         time.sleep(0.02)              # 거의 다 나왔을 때 다음 문장을 미리 넣어 둠 (끊김 없이)
                 else:
                     while alive() and time.time() - t0 < dur / speed:
@@ -16481,6 +16502,15 @@ class BookReaderMixin:
 
     def _book_save_geom(self, w):
         try:
+            if getattr(w, "_mini", False):                 # 작게 띄우기로 닫음 → 작은 크기는 따로, 큰 창은 원래 크기로
+                self.conf["book_mini_geom"] = w.geometry()
+                self.conf["book_geom"] = getattr(w, "_big_geom", None) or self.conf.get("book_geom")
+                save_conf(self.conf)
+                return
+            if getattr(w, "_full", False):                 # 전체 화면으로 닫음 → 전체 화면 전 크기
+                self.conf["book_geom"] = getattr(w, "_pre_full", None) or self.conf.get("book_geom")
+                save_conf(self.conf)
+                return
             if w.state() == "zoomed":
                 self.conf["book_geom"] = "zoomed"
             else:
@@ -16606,8 +16636,13 @@ class BookReaderMixin:
         w["left"].pack(side="right")
         w["here"] = self._bk_chip(bot, "읽는 곳 보기", self._bv_follow)
         w["big"] = self._bk_chip(bot, "크게", self._bk_mini)
+        w["mminus"] = self._bk_chip(bot, "가−", lambda: self._bk_mini_font(-2))      # 작게 띄우기: 자막 글씨
+        w["mplus"] = self._bk_chip(bot, "가+", lambda: self._bk_mini_font(2))
         # 자막 줄
         w["sub"] = tk.Label(win, text="", font=F(15), wraplength=700, justify="center", padx=16, pady=10)
+        w["sub"].bind("<Control-MouseWheel>", lambda e: getattr(win, "_mini", False) and self._bk_mini_font(2 if e.delta > 0 else -2))
+        win.bind("<Configure>", lambda e: (e.widget is win and getattr(win, "_mini", False) and w["sub"].configure(
+            wraplength=max(300, win.winfo_width() - 60))), add="+")
         w["msg"] = tk.Label(win, text="", font=F(10), anchor="w", justify="left", padx=14, pady=4)
         # 가운데
         mid = tk.Frame(win)
@@ -16765,7 +16800,7 @@ class BookReaderMixin:
             for k in ("status", "pg", "left"):
                 w[k].configure(bg=t["ui"], fg=t["sub"])
             w["mid"].configure(bg=t["stage"])
-            for c in w["chips"] + [w["here"], w["cc"], w["speed"], w["big"], w["pprev"], w["pnext"], w["readhere"]]:
+            for c in w["chips"] + [w["here"], w["cc"], w["speed"], w["big"], w["mminus"], w["mplus"], w["pprev"], w["pnext"], w["readhere"]]:
                 self._bk_style_chip(c)
             w["cc"]._on = bool(self.conf.get("book_cc", False))
             self._bk_style_chip(w["cc"])
@@ -17422,7 +17457,7 @@ class BookReaderMixin:
                     self._bv_draw(b, win)
             cc = (self.conf.get("book_cc", False) or mini) and not b.get("scan")
             if cc and 0 <= b["idx"] < len(us):
-                w["sub"].configure(text=us[b["idx"]]["t"], wraplength=max(300, win.winfo_width() - 80))
+                w["sub"].configure(text=us[b["idx"]]["t"], wraplength=max(300, win.winfo_width() - (60 if mini else 80)))
                 if not w["sub"].winfo_ismapped():
                     if mini:
                         w["sub"].pack(fill="x", side="top")
@@ -17483,6 +17518,11 @@ class BookReaderMixin:
         if win is None or getattr(win, "_mini", False):
             return
         win._full = not getattr(win, "_full", False)
+        if win._full:
+            try:
+                win._pre_full = "zoomed" if win.state() == "zoomed" else win.geometry()
+            except Exception:
+                pass
         try:
             win.attributes("-fullscreen", win._full)
         except Exception:
@@ -17526,13 +17566,22 @@ class BookReaderMixin:
             self._bk_fullscreen()
         win._mini = not getattr(win, "_mini", False)
         if win._mini:
-            win._big_geom = win.geometry()
+            try:
+                if win.state() == "zoomed":                # 최대화였으면 기억해 두고 풀기
+                    win._big_geom = "zoomed"
+                    win.state("normal")
+                else:
+                    win._big_geom = win.geometry()
+            except Exception:
+                win._big_geom = win.geometry()
             for k in ("top", "mid", "msg"):
                 w[k].pack_forget()
             w["sub"].pack_forget()
-            w["sub"].configure(font=self._sup_font(12), pady=6)
-            w["sub"].pack(fill="x", side="top")
+            w["sub"].configure(font=self._sup_font(self._bk_mini_size()), pady=8)
+            w["sub"].pack(fill="both", expand=True, side="top")
             w["big"].pack(side="right", padx=(6, 0), before=w["prog"])
+            w["mplus"].pack(side="right", padx=(2, 0), before=w["big"])      # 자막 글씨 크게·작게
+            w["mminus"].pack(side="right", padx=(6, 0), after=w["mplus"])
             win.minsize(360, 100)
             win.attributes("-topmost", True)
             g = self.conf.get("book_mini_geom")
@@ -17542,15 +17591,58 @@ class BookReaderMixin:
             self.conf["book_mini_geom"] = win.geometry()
             save_conf(self.conf)
             w["big"].pack_forget()
+            w["mplus"].pack_forget()
+            w["mminus"].pack_forget()
             w["sub"].pack_forget()
             w["sub"].configure(font=self._sup_font(15), pady=10)
             win.attributes("-topmost", False)
             win.minsize(460, 380)
             w["top"].pack(fill="x", side="top", before=w["bot"])
             w["mid"].pack(fill="both", expand=True)
-            if getattr(win, "_big_geom", None):
+            if getattr(win, "_big_geom", None) == "zoomed":
+                try:
+                    win.state("zoomed")
+                except Exception:
+                    pass
+            elif getattr(win, "_big_geom", None):
                 win.geometry(win._big_geom)
         self._book_refresh()
+        if win._mini:
+            self._bk_mini_fit()
+
+    # 작게 띄우기 자막 글씨: 보통 14 → 자막처럼 크게 (가−/가+ 또는 Ctrl+휠)
+    def _bk_mini_size(self):
+        try:
+            return max(11, min(40, int(self.conf.get("book_mini_font", 20))))
+        except (TypeError, ValueError):
+            return 20
+
+    def _bk_mini_font(self, step):
+        win = getattr(self, "_book_win", None)
+        self.conf["book_mini_font"] = max(11, min(40, self._bk_mini_size() + step))
+        save_conf(self.conf)
+        if win is None or not getattr(win, "_mini", False):
+            return
+        win._book_w["sub"].configure(font=self._sup_font(self._bk_mini_size()))
+        self._bk_mini_fit()
+
+    def _bk_mini_fit(self):
+        """자막 글씨가 커져서 잘리면 작은 창 높이를 늘림 (줄이지는 않음 → 내가 정한 크기 유지)"""
+        win = getattr(self, "_book_win", None)
+        if win is None or not getattr(win, "_mini", False):
+            return
+        try:
+            w = win._book_w
+            win.update_idletasks()
+            w["sub"].configure(wraplength=max(300, win.winfo_width() - 60))
+            win.update_idletasks()
+            need = w["sub"].winfo_reqheight() + w["bot"].winfo_reqheight() + 8
+            if win.winfo_height() < need:
+                bottom = win.winfo_y() + win.winfo_height()            # 아래쪽 끝은 그대로 두고 위로 늘림 (화면 밖으로 안 나가게)
+                y = max(int(self.T), min(bottom, int(self.B)) - need)
+                win.geometry(f"{win.winfo_width()}x{need}+{win.winfo_x()}+{y}")
+        except Exception:
+            pass
 
     # ---------- PDF 여백 자르기 ----------
     def _bk_crop(self, b):
