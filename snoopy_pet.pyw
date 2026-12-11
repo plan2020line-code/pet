@@ -7545,6 +7545,8 @@ USER_GUIDE = (
 · 작업표시줄 오른쪽 트레이 아이콘 → 숨기기·보이기, 성격(시크·보통·활발), 모습(이름·그림), 클릭하면 할 말, PC 켤 때 자동 실행, 종료.
 · ⚡ 더블클릭: 스누피를 두 번 빠르게 누르면 고른 기능 하나가 바로 실행돼요 (처음엔 ⏰ 타이머·알람).
   바꾸기: 우클릭 → ⚙ 설정 → 스누피 더블클릭 기능.
+· 🌫 반투명: 스누피와 말풍선을 흐리게 해서 뒤 화면이 비쳐 보이게 (85% · 70% · 55% · 40%).
+  마우스를 올리면 잠깐 진하게 돌아와서 누르기 쉬워요. 우클릭 → ⚙ 설정 → 반투명, 또는 트레이 → 모습.
 · 캐릭터 바꾸기: 트레이 아이콘 → 모습 → 캐릭터 고르기. 걷는 모습과 트레이·서포트 말풍선 얼굴이 함께 바뀌어요.
   보름·코코(고양이)는 클릭할 때 하는 말과 가벼운 대화도 고양이 말로 해요 (비글 → 터앙, 뼈다귀 → 츄르…).
   내가 넣은 그림을 쓰던 중이어도 캐릭터를 고르면 바로 바뀌어요. 넣은 그림은 지우지 않고, '내가 넣은 그림 쓰기'로 다시 켤 수 있어요.
@@ -20059,6 +20061,9 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         self.cv.bind("<B1-Motion>", self._on_motion)
         self.cv.bind("<ButtonRelease-1>", self._on_release)
         self.cv.bind("<Button-3>", self.popup)
+        self.cv.bind("<Enter>", lambda e: self._alpha_enter(), add="+")             # 🌫 반투명: 올리면 진하게
+        self.cv.bind("<Leave>", lambda e: self._apply_alpha(hot=False), add="+")
+        self._apply_alpha()
         self.menu = tk.Menu(root, tearoff=0)
         self.menu.bind("<Unmap>", lambda ev: setattr(self, "_cover_grace", time.time() + 3))   # 메뉴가 닫히면 3초 뒤부터 다시 확인
         self.build_menu()
@@ -24862,6 +24867,68 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             return out
         return []
 
+    # ---------- 🌫 반투명 모드 (스누피 + 말풍선, 같은 창이라 함께) ----------
+    ALPHA_STEPS = ((1.0, "끄기 (선명하게)"), (0.85, "살짝 (85%)"), (0.7, "반투명 (70%)"),
+                   (0.55, "흐리게 (55%)"), (0.4, "아주 흐리게 (40%)"))
+
+    def _alpha(self):
+        try:
+            a = float(self.conf.get("alpha", 1.0))
+        except Exception:
+            a = 1.0
+        return min(1.0, max(0.3, a))                     # 너무 흐려서 못 찾는 일 없게 30% 아래로는 안 내려감
+
+    def _alpha_label(self):
+        a = self._alpha()
+        return next((lab for v, lab in self.ALPHA_STEPS if abs(v - a) < 0.01), f"{int(a * 100)}%")
+
+    def _apply_alpha(self, hot=None):
+        """반투명 적용. hot=True(마우스 올림)면 '올리면 진하게'일 때 잠깐 100%"""
+        if hot is not None:
+            self._alpha_hot = hot
+        a = self._alpha()
+        if a < 1.0 and getattr(self, "_alpha_hot", False) is True and self.conf.get("alpha_hover", True):
+            a = 1.0
+        try:
+            if abs(float(self.root.attributes("-alpha")) - a) > 0.001:
+                self.root.attributes("-alpha", a)
+        except Exception:
+            pass
+
+    def _alpha_enter(self):
+        """마우스가 올라오고 0.25초 머무르면 진하게 (걸어가다 스치는 것으론 깜빡이지 않게)"""
+        self._alpha_hot = "wait"
+        def go():
+            if getattr(self, "_alpha_hot", False) == "wait":
+                self._apply_alpha(hot=True)
+        self.root.after(250, go)
+
+    def set_alpha(self, a):
+        self.conf["alpha"] = a
+        save_conf(self.conf)
+        self._alpha_hot = False
+        self._apply_alpha()
+        self.say_text("다시 선명해졌어요!" if a >= 1.0 else
+                      f"{self._alpha_label()}로 했어요. 마우스를 올리면 잠깐 진하게 돌아와요." if self.conf.get("alpha_hover", True)
+                      else f"{self._alpha_label()}로 했어요.")
+
+    def toggle_alpha_hover(self):
+        self.conf["alpha_hover"] = not self.conf.get("alpha_hover", True)
+        save_conf(self.conf)
+        self._apply_alpha()
+        self.say_text("마우스를 올리면 진하게 돌아와요." if self.conf["alpha_hover"] else "마우스를 올려도 반투명 그대로예요.")
+
+    def _alpha_menu(self, parent):
+        """우클릭 ⚙ 설정 안의 🌫 반투명 메뉴"""
+        am = tk.Menu(parent, tearoff=0)
+        self.alpha_var = tk.DoubleVar(value=self._alpha())
+        for v, lab in self.ALPHA_STEPS:
+            am.add_radiobutton(label=lab, variable=self.alpha_var, value=v, command=lambda v=v: self.set_alpha(v))
+        am.add_separator()
+        self.alpha_hover_var = tk.BooleanVar(value=self.conf.get("alpha_hover", True))
+        am.add_checkbutton(label="마우스를 올리면 진하게", variable=self.alpha_hover_var, command=self.toggle_alpha_hover)
+        parent.add_cascade(label=f"🌫 반투명 (지금: {self._alpha_label()})", menu=am)
+
     # ---------- ⚡ 스누피 더블클릭 → 내가 고른 스누피 기능 하나 ----------
 
     def _quick_actions(self):
@@ -26626,6 +26693,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         try:
             gmail = build("gmail", "v1", credentials=creds)
             # 기본(Primary) 탭만: 광고·소셜·업데이트 메일에는 AI를 쓰지 않음
+            self._gm_spend(self.GM_COST["list"])          # 새 메일 확인도 같은 Gmail 한도를 씀 → 계량기에 같이 셈
             res = gmail.users().messages().list(userId="me", q="is:unread in:inbox category:primary",
                                                 maxResults=5).execute()
             messages = res.get("messages", [])
@@ -26644,6 +26712,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                 return
 
             for m in new_msgs[:3]:
+                self._gm_spend(self.GM_COST["get"])
                 detail = gmail.users().messages().get(userId="me", id=m["id"], format="full").execute()
                 headers = {h["name"]: h["value"] for h in detail["payload"].get("headers", [])}
                 subject = headers.get("Subject", "(제목 없음)")
@@ -26896,17 +26965,62 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
     # ---------- 메일 정리 (스팸 등 → 휴지통, 사용자 확인 후, 한 번에 최대 500개) ----------
     MAIL_MAX = 500
     MAIL_FIRST = 100          # '광고 메일 지워 줘': 처음 확인 창에 보여 줄 개수
-    MAIL_ROUNDS = 60          # 반복은 최대 60번(500개씩 → 3만 개)까지만
+    MAIL_ROUNDS = 60          # 반복은 최대 60번까지만
+    MAIL_BULK = 1000          # 한꺼번에 옮기기: 요청 한 번에 최대 1,000개 (Gmail 최대치)
 
-    def _gmail_batch(self, gmail, requests, callback, size=50):
-        """Gmail 요청 여러 개를 50개씩 묶어서 보냄 (속도·한도 보호). requests: [(id, 요청), ...]"""
+    # ---------- Gmail 한도 계량기 ----------
+    # Gmail은 한 사람이 1분에 쓸 수 있는 양(단위)이 정해져 있음. 넘으면 '천천히 하래요' 오류 → 쉬는 시간이 쌓여 더 느려짐.
+    # 그래서 최근 1분·1초 동안 쓴 양을 세어, 한도 바로 아래로 쉬지 않고 일정하게 보냄. (Google 문서: 사용자당 1분 6,000단위)
+    GM_PER_MIN = 5500          # 1분 한도(6,000)보다 조금 아래 (여유)
+    GM_PER_SEC = 250           # 한꺼번에 몰리지 않게 1초 한도
+    GM_COST = {"list": 5, "get": 20, "trash": 20, "bulk": 50}
+
+    def _gm_now(self):
+        return time.monotonic()
+
+    def _gm_spend(self, units):
+        """units만큼 쓰기 전에, 한도를 넘지 않을 때까지 필요한 만큼만 기다림"""
+        log = getattr(self, "_gm_log", None)
+        if log is None:
+            log = self._gm_log = collections.deque()
+        units = min(units, self.GM_PER_MIN)
+        waited = 0.0
+        while True:
+            now = self._gm_now()
+            while log and now - log[0][0] >= 62:          # 2초 여유 (보내는 데 걸리는 시간)
+                log.popleft()
+            used60 = sum(u for _, u in log)
+            used1 = sum(u for t, u in log if now - t < 1)
+            if used60 + units <= self.GM_PER_MIN and used1 + units <= self.GM_PER_SEC:
+                log.append((now, units))
+                return waited
+            if used60 + units > self.GM_PER_MIN:          # 1분 창에서 오래된 것이 빠질 때까지
+                need, acc = used60 + units - self.GM_PER_MIN, 0
+                wait = 0.2
+                for t, u in log:
+                    acc += u
+                    if acc >= need:
+                        wait = max(0.05, 62 - (now - t))
+                        break
+            else:
+                wait = 0.25
+            wait = min(wait, 2.0)                            # 조금씩 나눠 기다림 (멈추기·진행 표시 반영)
+            note = getattr(self, "_gm_note", None)
+            if note and wait >= 1.0:
+                note()
+            time.sleep(wait)
+            waited += wait
+
+    def _gmail_batch(self, gmail, requests, callback, size=50, cost=20):
+        """Gmail 요청 여러 개를 묶어서 보냄. 한도 계량기에 맞춰 한도 바로 아래 속도로. requests: [(id, 요청), ...]"""
+        size = max(1, min(size, self.GM_PER_SEC // max(cost, 1)))
         for i in range(0, len(requests), size):
+            part = requests[i:i + size]
+            self._gm_spend(cost * len(part))
             batch = gmail.new_batch_http_request(callback=callback)
-            for key, req in requests[i:i + size]:
+            for key, req in part:
                 batch.add(req, request_id=key)
             batch.execute()
-            if i + size < len(requests):
-                time.sleep(1.0)
 
     def find_emails(self, query: str = "in:spam", max_results: int = 20) -> str:
         """Gmail 검색어로 메일을 찾아 개수와 일부 목록을 돌려줍니다. 찾은 메일 전체는 앱이 기억합니다.
@@ -26927,7 +27041,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             n = min(max(int(max_results), 1), self.MAIL_MAX)
             gmail = build("gmail", "v1", credentials=creds)
             ids, token = [], None
-            want = n + 50                                    # 휴지통이라 빠질 몫을 조금 더 찾아 둠
+            spare = 50 if (query or (labels and "SPAM" in labels)) else 0
+            want = n + spare                                 # 검색어·스팸함은 휴지통 것이 섞여 나와서 조금 더 찾아 둠
             while len(ids) < want:
                 kw = dict(userId="me", maxResults=min(500, want - len(ids)), pageToken=token)
                 if labels:
@@ -26936,6 +27051,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                         kw["includeSpamTrash"] = True
                 if query:
                     kw["q"] = query
+                self._gm_spend(self.GM_COST["list"])
                 r = gmail.users().messages().list(**kw).execute()
                 ids += [m["id"] for m in r.get("messages", []) if m["id"] not in exclude]
                 token = r.get("nextPageToken")
@@ -27161,30 +27277,52 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         ctx = getattr(self, "_mail_clean_ctx", None)
         if ctx and not set(ids) <= ctx["ids"]:
             ctx = None
-        done, perm = self._trash_batch(gmail, ids)
-        total, fail = len(done), len(ids) - len(done)
+        repeat = bool(ctx and ctx.get("repeat"))
+        self._bulk_trash_ok = True                      # 정리할 때마다 '한꺼번에 옮기기'부터 다시 시도
+        if repeat:
+            self._mail_stop = False
+            self.q.put(lambda c=ctx: self._mail_progress_card(c["lab"]))
+        note = (lambda t: self.q.put(lambda: self._mail_progress_set(t))) if repeat else None
+        self._gm_moved = 0
+        if repeat:                                       # 계량기가 기다릴 때 진행 창에 알림
+            self._gm_note = lambda: note(f"Gmail 한도에 맞춰 옮기는 중… (지금까지 {self._gm_moved}개)")
+        done, perm, bad = self._trash_batch(gmail, ids, note)
+        total = len(done)
+        fail = len(bad) if repeat else len(ids) - len(done)   # 반복이면 속도 제한으로 남은 건 뒤에서 다시 함
         stopped = False
         if ctx and ctx.get("repeat") and not perm:
             # 같은 종류가 없어질 때까지 반복 (선택 해제한 것·별표·못 옮긴 것은 다시 잡지 않음)
-            self._mail_stop = False
-            self.q.put(lambda c=ctx, t=total: (self._mail_progress_card(c["lab"]),
-                                               self._mail_progress_set(f"지금까지 {t}개 옮겼어요…")))
-            skip = set(ctx.get("skip") or ()) | (set(ids) - set(done))
-            for _ in range(self.MAIL_ROUNDS):
+            note(f"지금까지 {total}개 옮겼어요… 남은 메일 찾는 중")
+            skip = set(ctx.get("skip") or ()) | set(bad)          # 선택 해제한 것 · 다시 해도 안 되는 것
+            moved = set(done)
+            stars = self._label_ids(gmail, "STARRED", 5000)      # 별표 메일 (한 번만 찾음)
+            idle = 0
+            for rnd in range(self.MAIL_ROUNDS):
                 if self._mail_stop:
                     break
-                self._find_emails_core(None, [ctx["label"]], self.MAIL_MAX, exclude=skip, no_star=True)
-                nxt = [i for i in (getattr(self, "_last_found_ids", []) or []) if i not in skip]
+                nxt = self._next_clean_ids(gmail, ctx["label"], skip | stars)
+                if nxt and set(nxt) <= moved and getattr(self, "_bulk_trash_ok", True):
+                    self._bulk_trash_ok = False          # 한꺼번에 옮기기가 실제론 안 먹힘 → 하나씩으로
+                    moved -= set(nxt)
+                    total -= len(nxt)
+                elif nxt and set(nxt) & moved:
+                    nxt = [i for i in nxt if i not in moved] or nxt
                 if not nxt or self._mail_stop:
                     break
-                d2, perm = self._trash_batch(gmail, nxt)
-                skip |= set(nxt) - set(d2)
+                d2, perm, bad2 = self._trash_batch(gmail, nxt, note)
+                skip |= set(bad2)
+                moved |= set(d2)
                 total += len(d2)
-                fail += len(nxt) - len(d2)
-                self.q.put(lambda t=total: self._mail_progress_set(f"지금까지 {t}개 옮겼어요…"))
-                if perm or not d2:
+                note(f"지금까지 {total}개 옮겼어요…")
+                if perm:
+                    break
+                idle = 0 if d2 else idle + 1
+                if idle >= 3:                            # 세 번 내리 하나도 못 옮김: 그만
+                    fail += len(nxt)
                     break
             stopped = self._mail_stop
+        self._gm_note = None
+        if repeat:
             self.q.put(self._mail_progress_close)
         if perm:
             self.q.put(lambda: self.show_notice_card(
@@ -27209,8 +27347,10 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                 kw = dict(userId="me", labelIds=[ctx["label"]], maxResults=10)
                 if ctx["label"] == "SPAM":
                     kw["includeSpamTrash"] = True
+                self._gm_spend(self.GM_COST["list"])
                 left = gmail.users().messages().list(**kw).execute()
                 left_ids = [m["id"] for m in left.get("messages", []) if m["id"] not in set(done)]
+                self._gm_spend(self.GM_COST["get"] * len(left_ids))
                 left_ids = [i for i in left_ids          # 스팸함은 휴지통 것도 같이 나와서 한 번 더 거름
                             if "TRASH" not in (gmail.users().messages().get(userId="me", id=i, format="minimal")
                                                .execute().get("labelIds") or [])]
@@ -27218,6 +27358,38 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                     self.q.put(lambda c=ctx: self._mail_clean_more_card(c["label"], c["lab"], False))
             except Exception:
                 pass
+
+    def _label_ids(self, gmail, label, limit):
+        """라벨이 붙은 메일 id만 (휴지통·스팸 제외). 제목은 안 받아서 빠름"""
+        out, token = set(), None
+        try:
+            while len(out) < limit:
+                self._gm_spend(self.GM_COST["list"])
+                r = gmail.users().messages().list(userId="me", labelIds=[label], maxResults=500,
+                                                  pageToken=token).execute()
+                out |= {m["id"] for m in r.get("messages", [])}
+                token = r.get("nextPageToken")
+                if not token:
+                    break
+        except Exception:
+            pass
+        return out
+
+    def _next_clean_ids(self, gmail, label, skip):
+        """반복 정리의 다음 묶음(최대 500개) id. 스팸함은 휴지통 것이 섞여 나와서 제목 확인 방식으로"""
+        if label == "SPAM":
+            self._find_emails_core(None, [label], self.MAIL_MAX, exclude=skip, no_star=True)
+            return [i for i in (getattr(self, "_last_found_ids", []) or []) if i not in skip]
+        out, token = [], None
+        for _ in range(20):
+            self._gm_spend(self.GM_COST["list"])
+            r = gmail.users().messages().list(userId="me", labelIds=[label], maxResults=500,
+                                              pageToken=token).execute()
+            out += [m["id"] for m in r.get("messages", []) if m["id"] not in skip]
+            token = r.get("nextPageToken")
+            if len(out) >= self.MAIL_BULK or not token:
+                break
+        return out[:self.MAIL_BULK]
 
     def _mail_progress_card(self, lab):
         self._mail_progress_close()
@@ -27256,23 +27428,69 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             pass
         self._mail_prog = None
 
-    def _trash_batch(self, gmail, ids):
-        """메일 묶음을 휴지통으로 (속도 제한이면 쉬었다 다시). → (옮긴 id 목록, 권한 없음 id 목록)"""
+    def _trash_bulk(self, gmail, ids, note):
+        """batchModify 한 번(최대 1,000개)으로 휴지통 라벨 붙이기. 요청 1번이라 Gmail 속도 제한에 거의 안 걸림.
+        → (옮긴 id 목록, 권한 없음?) · 이 방법이 안 되는 계정이면 None (하나씩 방식으로)"""
+        if getattr(self, "_bulk_trash_ok", True) is False:
+            return None
+        done = []
+        for k in range(0, len(ids), self.MAIL_BULK):
+            part = ids[k:k + self.MAIL_BULK]
+            for wait in (0, 5, 15, 30):
+                if wait:
+                    note(f"Gmail이 천천히 하래요. {wait}초 쉬고 다시 할게요… (지금까지 {len(done)}개)")
+                    time.sleep(wait)
+                try:
+                    self._gm_spend(self.GM_COST["bulk"])
+                    gmail.users().messages().batchModify(
+                        userId="me", body={"ids": part, "addLabelIds": ["TRASH"]}).execute()
+                    done += part
+                    self._gm_moved = getattr(self, "_gm_moved", 0) + len(part)
+                    break
+                except Exception as e:
+                    self._save_last_error(str(e))
+                    kind = self._gmail_err_kind(e)
+                    if kind == "perm":
+                        return done, True
+                    if kind != "rate":
+                        self._bulk_trash_ok = False          # 이 방법이 안 됨 → 앞으로 하나씩
+                        return None if not done else (done, False)
+            else:
+                return done, False                           # 계속 속도 제한: 다음 차례에 다시
+        return done, False
+
+    def _trash_batch(self, gmail, ids, note=None):
+        """메일 묶음을 휴지통으로 (속도 제한이면 쉬었다 다시). → (옮긴 id 목록, 권한 없음 id 목록, 다시 해도 안 될 id 목록)"""
+        if note is None:
+            note = lambda t: self.q.put(lambda: self.say_text(t))
         done, perm, other = [], [], []
         last_err = {"text": ""}
         pending = list(ids)
+        bulk = self._trash_bulk(gmail, pending, note) if len(pending) > 1 else None
+        if bulk is not None:
+            bdone, bperm = bulk
+            done += bdone
+            if bperm:
+                perm += [i for i in pending if i not in set(bdone)]
+            pending = [] if bperm else [i for i in pending if i not in set(bdone)]
+            if pending and getattr(self, "_bulk_trash_ok", True):   # 속도 제한으로 남은 것: 다음 차례에
+                for i in done:
+                    self._found_emails.pop(i, None)
+                return done, perm, []
         # 1차: 20개씩 → 속도 제한 걸린 것만 10개씩(3초 쉬고) → 5개씩(8초) → 5개씩(15초)
-        for rnd, (size, wait) in enumerate(((20, 0), (10, 3), (5, 8), (5, 15))):
+        # 계량기가 한도 바로 아래로 보내므로 보통은 첫 차례에 끝남. 그래도 막히면 쉬었다 다시(안전장치)
+        for rnd, (size, wait) in enumerate(((10, 0), (10, 5), (5, 10), (5, 20))):
             if not pending:
                 break
             if wait:
-                self.q.put(lambda n=len(pending), w=wait: self.say_text(f"Gmail이 천천히 하래요. {w}초 쉬고 {n}개 다시 시도할게요..."))
+                note(f"Gmail이 천천히 하래요. {wait}초 쉬고 {len(pending)}개 다시 시도할게요…")
                 time.sleep(wait)
             retry = []
 
             def cb(rid, resp, exc):
                 if exc is None:
                     done.append(rid)
+                    self._gm_moved = getattr(self, "_gm_moved", 0) + 1
                     return
                 last_err["text"] = str(exc)
                 kind = self._gmail_err_kind(exc)
@@ -27280,7 +27498,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
 
             try:
                 reqs = [(i, gmail.users().messages().trash(userId="me", id=i)) for i in pending]
-                self._gmail_batch(gmail, reqs, cb, size=size)
+                self._gmail_batch(gmail, reqs, cb, size=size, cost=self.GM_COST["trash"])
             except Exception as e:
                 last_err["text"] = str(e)
                 if self._gmail_err_kind(e) == "perm":
@@ -27294,7 +27512,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             self._found_emails.pop(i, None)
         if last_err["text"]:
             self._save_last_error(last_err["text"])
-        return done, perm
+        return done, perm, other
 
     # ---------- Gemini 붐빔(503) 대비: 재시도 → 예비 모델 ----------
     @staticmethod
@@ -27882,8 +28100,10 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             creds = self.get_google_creds(interactive=False)
             if creds:
                 gmail = build("gmail", "v1", credentials=creds)
+                self._gm_spend(self.GM_COST["list"])
                 res = gmail.users().messages().list(userId="me", q="is:unread", maxResults=5).execute()
                 for m in res.get("messages", []):
+                    self._gm_spend(self.GM_COST["get"])
                     d = gmail.users().messages().get(
                         userId="me", id=m["id"], format="metadata",
                         metadataHeaders=["From", "Subject"],
@@ -28624,6 +28844,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         self._pc_menu(set_m)                      # PC가 서툰 분 · 안전 지킴이
         set_m.add_command(label=f"⚡ 스누피 더블클릭 기능: {self._quick_actions()[self._quick_key()][0]} (바꾸기)…",
                           command=self.quick_settings)
+        self._alpha_menu(set_m)                   # 🌫 반투명
         set_m.add_command(label="안내 카드 자리 처음처럼 (마지막 닫은 자리 잊기)", command=self.reset_card_pos)
         ai_m = tk.Menu(m, tearoff=0)
         brain_m = tk.Menu(m, tearoff=0)
@@ -29154,6 +29375,13 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             *[M(cd_["label"], post(lambda k=k: self.set_character(k)),
                 checked=lambda item, k=k: cur_ch() == k, radio=True) for k, cd_ in CHARACTERS.items()],
         )
+        alpha_m = pystray.Menu(
+            *[M(lab, post(lambda v=v: self.set_alpha(v)), checked=lambda item, v=v: abs(self._alpha() - v) < 0.01,
+                radio=True) for v, lab in self.ALPHA_STEPS],
+            pystray.Menu.SEPARATOR,
+            M("마우스를 올리면 진하게", post(self.toggle_alpha_hover),
+              checked=lambda item: self.conf.get("alpha_hover", True)),
+        )
         looks = pystray.Menu(
             *([M(lambda item: f"캐릭터 고르기 (지금: {char_def(cur_ch())['label'].split(' (')[0]})", chars)]
               if len(CHARACTERS) > 1 else []),                 # 캐릭터가 하나뿐인 프로그램(체리)은 숨김
@@ -29168,6 +29396,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             M("기본 그림으로 돌아가기", post(self.reset_images)),
             M("그림 저장 폴더 열기", post(self.open_image_folder)),
             pystray.Menu.SEPARATOR,
+            M(lambda item: f"🌫 반투명 (지금: {self._alpha_label()})", alpha_m),
             M("❔ 그림 넣는 방법·크기 안내", post(self.show_image_help)),
         )
         menu = pystray.Menu(
