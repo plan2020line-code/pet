@@ -27074,7 +27074,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                         in_trash.add(rid)
                         return
                     h = {x["name"]: x["value"] for x in resp.get("payload", {}).get("headers", [])}
-                    info[rid] = (h.get("From", "")[:60], h.get("Subject", "(제목 없음)")[:80])
+                    info[rid] = (h.get("From", "")[:200], h.get("Subject", "(제목 없음)")[:80])
 
             reqs = [(i, gmail.users().messages().get(userId="me", id=i, format="metadata",
                                                      metadataHeaders=["From", "Subject"])) for i in ids]
@@ -27154,16 +27154,16 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             self.q.put(self.mail_sender_window)
             return True
         if kind == "mine":
-            mine = [a for a in (self.conf.get("my_ad_senders") or []) if "@" in a]
+            mine = [a for a in (self.conf.get("my_ad_senders") or []) if "@" in a or "|" in a]
             if not mine:
                 self.say_text("아직 '내 광고 목록'이 비어 있어요. '기본 메일함 정리해 줘'라고 하면 보낸 사람 목록에서 고르고 기억할 수 있어요.")
                 return True
-            self._mail_clean_run(None, "내 광고 목록 메일", query=self._from_query(mine), base=["INBOX"])
+            self._mail_clean_run(None, "내 광고 목록 메일", query=self._from_query(mine), base=["INBOX"], match=mine)
             return True
         self._mail_clean_run(*kind)
         return True
 
-    def _mail_clean_run(self, label, lab, query=None, base=None):
+    def _mail_clean_run(self, label, lab, query=None, base=None, match=None):
         """라벨(label)의 메일을 최신 순으로 100개 찾아 확인 창. (지우는 건 확인 창에서 누른 뒤에만)
         확인 창의 '끝까지 반복'을 켜 두면 같은 종류가 없어질 때까지 이어서 휴지통으로 (별표·선택 해제한 메일은 빼고)"""
         n = self.MAIL_FIRST
@@ -27173,11 +27173,15 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             self._untrusted_turn = True
             r = self._find_emails_core(query, base if query else [label], n, no_star=bool(query))
             found = list(getattr(self, "_last_found_ids", []) or [])
+            if match:                                    # 같은 도메인의 다른 이름(주문·배송 알림 등)은 빼기
+                found = self._keep_matching(found, match)
+                r = r if found else "없어요"
             if not found:
                 msg = (f"{lab}이 없어요. 깨끗해요! ✨" if "없어요" in r else r[:120])
                 self.q.put(lambda: self.say_text(msg))
                 return
-            self._mail_clean_ctx = {"ids": set(found), "label": label, "lab": lab, "query": query, "base": base}
+            self._mail_clean_ctx = {"ids": set(found), "label": label, "lab": lab, "query": query, "base": base,
+                                    "match": match}
             items = [(i, *self._found_emails[i]) for i in found if i in self._found_emails]
             unsel = {i for i, _, subj in items if query and self.MAIL_SAFE_RX.search(subj or "")}
             self.q.put(lambda it=items, u=unsel: self.open_trash_confirm(it, unselect=u))
@@ -27192,11 +27196,53 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
     MAIL_WARN_DOM = ("google.com", "github.com", "apple.com", "microsoft.com", "paypal.", "naver.com", "kakao",
                      "toss", "bank", "card", "gov", "go.kr")
 
+    # 보낸 사람 규칙: 주소가 매번 바뀌는 곳(알리 등)은 '이름|기본 도메인'으로, 개인 메일(gmail 등)은 주소 그대로
+    FREE_MAIL = {"gmail.com", "googlemail.com", "naver.com", "daum.net", "hanmail.net", "kakao.com", "nate.com",
+                 "outlook.com", "hotmail.com", "live.com", "msn.com", "yahoo.com", "yahoo.co.kr", "icloud.com",
+                 "me.com", "proton.me", "protonmail.com"}
+
     @staticmethod
-    def _from_query(addrs):
-        """보낸 사람 주소들 → Gmail 검색어 from:(a OR b)"""
-        clean = [re.sub(r"[^\w.@+\-]", "", a) for a in addrs]
-        return "from:(" + " OR ".join(a for a in clean if a) + ")"
+    def _base_domain(addr):
+        """주소의 기본 도메인: x@newarrival.aliexpress.com → aliexpress.com · a@mail.shop.co.kr → shop.co.kr"""
+        dom = (addr or "").rsplit("@", 1)[-1].lower().strip(" <>.")
+        parts = [x for x in dom.split(".") if x]
+        if len(parts) >= 3 and len(parts[-1]) == 2 and parts[-2] in ("co", "com", "ne", "or", "go", "ac", "net",
+                                                                     "org", "re", "pe", "gov", "edu", "kg", "es"):
+            return ".".join(parts[-3:])
+        return ".".join(parts[-2:])
+
+    @staticmethod
+    def _norm_name(name):
+        return re.sub(r"[\s\"'·._\-]+", "", (name or "").lower())[:60]
+
+    def _sender_rule(self, name, addr):
+        base = self._base_domain(addr)
+        if not base or base in self.FREE_MAIL or "@" not in (addr or ""):
+            return (addr or "").lower()
+        return f"{self._norm_name(name or addr.split('@')[0])}|{base}"
+
+    def _rule_match(self, rule, from_str):
+        """규칙이 이 보낸 사람(From 헤더)에 맞는지"""
+        name, addr = email.utils.parseaddr(from_str or "")
+        addr = (addr or "").lower()
+        if "|" in rule:
+            n, d = rule.split("|", 1)
+            return self._base_domain(addr) == d and self._norm_name(name or addr.split("@")[0]) == n
+        return addr == rule.lower()
+
+    def _from_query(self, rules):
+        """규칙들 → Gmail 검색어. 도메인 규칙은 넓게 찾고(새 주소도 잡게) 뒤에서 이름으로 다시 거름"""
+        terms = []
+        for r in rules:
+            t = r.split("|", 1)[1].split(".")[0] if "|" in r else r
+            t = re.sub(r"[^\w.@+\-]", "", t)
+            if t and t not in terms:
+                terms.append(t)
+        return "from:(" + " OR ".join(terms) + ")"
+
+    def _keep_matching(self, ids, rules):
+        """찾은 메일 중 규칙(보낸 사람)에 맞는 것만"""
+        return [i for i in ids if any(self._rule_match(r, (self._found_emails.get(i) or ("", ""))[0]) for r in rules)]
 
     def _sender_cache_path(self):
         return os.path.join(CONF_DIR, "mail_senders.json")
@@ -27288,12 +27334,17 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                 inf = st["info"].get(mid)
                 if not inf:
                     continue
-                key = inf[0]
-                e = g.setdefault(key, {"name": inf[1] or key, "ids": [], "subj": inf[2], "warn": False})
+                key = self._sender_rule(inf[1], inf[0])        # 알리처럼 주소가 바뀌어도 이름+도메인이 같으면 한 줄
+                e = g.setdefault(key, {"name": inf[1] or inf[0], "ids": [], "subj": inf[2], "warn": False,
+                                       "addrs": set(), "base": self._base_domain(inf[0])})
                 e["ids"].append(mid)
+                e["addrs"].add(inf[0])
                 if self.MAIL_SAFE_RX.search(inf[2] or "") or any(d in key for d in self.MAIL_WARN_DOM):
                     e["warn"] = True
             return g
+
+        def is_on(k, e):                                 # 예전에 주소로 기억한 것도 같은 줄로 인정
+            return k in st["checked"] or bool(e["addrs"] & st["checked"])
 
         def refresh():
             try:
@@ -27303,7 +27354,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                 return
             g = st["g"] = groups()
             q = find_var.get().strip().lower()
-            keys = [k for k, e in g.items() if not q or q in e["name"].lower() or q in k]
+            keys = [k for k, e in g.items() if not q or q in e["name"].lower() or q in k or any(q in a for a in e["addrs"])]
             if sort_var.get() == "name":
                 keys.sort(key=lambda k: g[k]["name"].lower())
             else:
@@ -27313,15 +27364,16 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                 tv.delete(k)
             for i, k in enumerate(keys):
                 e = g[k]
-                on = k in st["checked"]
-                vals = ("☑" if on else "☐", ("⚠ " if e["warn"] else "") + e["name"][:40], k[:48],
+                on = is_on(k, e)
+                where = next(iter(e["addrs"])) if len(e["addrs"]) == 1 else f"@{e['base']} (주소 {len(e['addrs'])}개)"
+                vals = ("☑" if on else "☐", ("⚠ " if e["warn"] else "") + e["name"][:40], where[:48],
                         f"{len(e['ids'])}개", (e["subj"] or "")[:60])
                 if k in have:
                     tv.item(k, values=vals, tags=("on",) if on else ())
                     tv.move(k, "", i)
                 else:
                     tv.insert("", i, iid=k, values=vals, tags=("on",) if on else ())
-            picked = [k for k in st["checked"] if k in g]
+            picked = [k for k in g if is_on(k, g[k])]
             n = sum(len(g[k]["ids"]) for k in picked)
             sel_lbl.config(text=f"선택: {len(picked)}명 · 메일 {n}개" + (" (+ 세지 않은 더 오래된 메일도 끝까지 찾아요)" if picked else ""))
             go_btn.config(state="normal" if picked else "disabled")
@@ -27334,7 +27386,12 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             k = tv.identify_row(e.y)
             if not k:
                 return
-            st["checked"].symmetric_difference_update({k})
+            e = (st.get("g") or {}).get(k)
+            if e and is_on(k, e):
+                st["checked"].discard(k)
+                st["checked"].difference_update(e["addrs"])
+            else:
+                st["checked"].add(k)
             refresh()
 
         tv.bind("<ButtonRelease-1>", toggle)
@@ -27351,13 +27408,14 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
 
         def go():
             g = st.get("g") or groups()
-            picked = [k for k in st["checked"] if k in g]
+            picked = [k for k in g if is_on(k, g[k])]
             if not picked:
                 return
             if remember.get():
-                mine = [a for a in (self.conf.get("my_ad_senders") or []) if a.lower() not in g or a.lower() in picked]
-                low = [a.lower() for a in mine]
-                mine += [k for k in picked if k not in low]
+                def mine_of(a):                          # 이 기억이 목록의 어느 줄 것인지
+                    return next((k for k, e in g.items() if a.lower() == k or a.lower() in e["addrs"]), None)
+                mine = [a for a in (self.conf.get("my_ad_senders") or []) if mine_of(a) is None]   # 목록에 없는 건 그대로
+                mine += [k for k in picked if k not in mine]   # 고른 줄은 '이름|도메인'(또는 주소)으로 새로 기억
                 self.conf["my_ad_senders"] = mine
                 save_conf(self.conf)
             items = []
@@ -27370,7 +27428,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             unsel = {mid for mid, _, subj in items if self.MAIL_SAFE_RX.search(subj or "")}
             names = ", ".join(g[k]["name"] for k in picked[:3]) + (f" 외 {len(picked) - 3}명" if len(picked) > 3 else "")
             self._mail_clean_ctx = {"ids": {i for i, _, _ in items}, "label": None, "lab": f"{names} 메일",
-                                    "query": self._from_query(picked), "base": ["INBOX"]}
+                                    "query": self._from_query(picked), "base": ["INBOX"], "match": picked}
             close()
             if not items:
                 self.say_text("고른 보낸 사람 메일이 모두 별표 메일이라 건드리지 않았어요.")
@@ -27599,6 +27657,10 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                     self._find_emails_core(ctx["query"], ctx.get("base"), self.MAIL_MAX, exclude=skip | stars | moved,
                                            no_star=True)   # 방금 옮긴 것은 목록 단계에서 빼서 (검색 색인 늦음 대비)
                     nxt = [i for i in (getattr(self, "_last_found_ids", []) or []) if i not in skip]
+                    if ctx.get("match"):                 # 같은 도메인이라도 고른 이름이 아니면 건드리지 않음
+                        keep = set(self._keep_matching(nxt, ctx["match"]))
+                        skip |= set(nxt) - keep
+                        nxt = [i for i in nxt if i in keep]
                     safe = {i for i in nxt if self.MAIL_SAFE_RX.search((self._found_emails.get(i) or ("", ""))[1] or "")}
                     skip |= safe                         # 보안·결제 메일은 반복 중에도 안 건드림
                     nxt = [i for i in nxt if i not in safe]
