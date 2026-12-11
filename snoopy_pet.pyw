@@ -968,7 +968,7 @@ BANMAL_IMP = {"하세요":"해","드세요":"먹어","주세요":"줘","보세�
        "해 보세요":"해 봐","드시세요":"먹어","주무세요":"자","계세요":"있어","시작하세요":"시작해","조심하세요":"조심해","힘내세요":"힘내",
        "올려봐보세요":"올려다봐","말씀해":"말해","하시길":"하길"}
 BANMAL_PRON = [(r"(?<![가-힣])저는", "나는"), (r"(?<![가-힣])제가", "내가"), (r"(?<![가-힣])저도", "나도"), (r"(?<![가-힣])저랑", "나랑"),
-        (r"(?<![가-힣])저를", "나를"), (r"(?<![가-힣])저한테", "나한테"), (r"(?<![가-힣])저요\?", "나?"), (r"(?<![가-힣])제\s", "내 "),
+        (r"(?<![가-힣])저를", "나를"), (r"(?<![가-힣])저보다", "나보다"), (r"(?<![가-힣])저만", "나만"), (r"(?<![가-힣])저한테", "나한테"), (r"(?<![가-힣])저요\?", "나?"), (r"(?<![가-힣])제\s", "내 "),
         (r"(?<![가-힣])저\s", "나 "), (r"당신이에요", "너야"), (r"당신이요", "너"), (r"당신은요", "너는"), (r"당신\s*편", "네 편"), (r"당신을", "너를"), (r"당신도", "너도"), (r"당신은", "너는"),
         (r"당신이랑", "너랑"), (r"당신이라서", "너라서"), (r"당신이니까", "너니까"), (r"당신이", "네가"),
         (r"당신께", "너한테"), (r"당신의", "너의"), (r"당신", "너")]
@@ -1993,6 +1993,172 @@ def image_folders():
 
 
 _USER_IMG_OFF = False      # 트레이 → 모습 → '내가 넣은 그림 쓰기'를 끄면 True (그림 파일은 지우지 않고 쉬게만 함)
+
+
+# ----- 💾 기억 백업: '문서\SnoopyPET 백업'에 매일 · 새로 깔면 이어 쓰기 -----
+BACKUP_EXT = ".snoopy"
+BACKUP_AUTO_RX = re.compile(r"^스누피 기억 (\d{4}-\d{2}-\d{2})\.snoopy$")
+BACKUP_KEEP = 5                                   # 매일 자동 백업은 최근 5개만
+SECRET_CONF = re.compile(r"api_key|account_keys|token|secret|password|passwd|credential|naver_app_pw", re.I)
+BACKUP_FILES = ("settings.json", "brain.json", "support_trans.json", "mail_senders.json", "talk_log.jsonl")
+IMG_EXTS = (".png", ".gif", ".webp", ".jpg", ".jpeg", ".bmp", ".ico")
+
+
+def documents_dir():
+    """내 '문서' 폴더 (OneDrive로 옮겨 둔 경우도 Windows가 알려 주는 진짜 위치)"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class GUID(ctypes.Structure):
+            _fields_ = [("a", wintypes.DWORD), ("b", wintypes.WORD), ("c", wintypes.WORD), ("d", ctypes.c_ubyte * 8)]
+        fid = GUID(0xFDD39AD0, 0x238F, 0x46AF, (ctypes.c_ubyte * 8)(0xAD, 0xB4, 0x6C, 0x85, 0x48, 0x03, 0x69, 0xC7))
+        p = ctypes.c_wchar_p()
+        if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(fid), 0, None, ctypes.byref(p)) == 0:
+            path = p.value
+            ctypes.windll.ole32.CoTaskMemFree(p)
+            if path and os.path.isdir(path):
+                return path
+    except Exception:
+        pass
+    for c in (os.path.join(os.path.expanduser("~"), "Documents"), os.path.join(os.path.expanduser("~"), "문서")):
+        if os.path.isdir(c):
+            return c
+    return os.path.expanduser("~")
+
+
+def backup_dir(conf=None):
+    d = (conf or {}).get("backup_dir")
+    return d if d and os.path.isabs(d) else os.path.join(documents_dir(), "SnoopyPET 백업")
+
+
+def strip_secrets(conf):
+    """백업에는 열쇠(AI 키·로그인 정보)를 넣지 않음"""
+    return {k: v for k, v in (conf or {}).items() if not SECRET_CONF.search(str(k))}
+
+
+def _backup_members(names):
+    """가져올 때 받아 주는 파일만 (경로 장난·엉뚱한 파일 막기)"""
+    ok = []
+    for n in names:
+        n2 = n.replace("\\", "/")
+        if n2.startswith("/") or ".." in n2.split("/") or ":" in n2:
+            continue
+        if n2 in BACKUP_FILES or n2 == "manifest.json":
+            ok.append(n)
+        elif re.fullmatch(r"chat/\d{4}-\d{2}\.txt", n2):
+            ok.append(n)
+        elif n2.startswith(IMAGE_DIR + "/") and n2.count("/") == 1 and n2.lower().endswith(IMG_EXTS):
+            ok.append(n)
+    return ok
+
+
+def make_backup(conf, path):
+    """지금 기억을 .snoopy(zip) 하나로. 돌려줌: (파일 수, 바이트)"""
+    import zipfile
+    tmp = path + ".tmp"
+    n = 0
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
+        for fn in BACKUP_FILES:
+            src = os.path.join(CONF_DIR, fn)
+            if fn == "settings.json":
+                z.writestr(fn, json.dumps(strip_secrets(conf), ensure_ascii=False, indent=2))
+                n += 1
+            elif os.path.isfile(src):
+                z.write(src, fn)
+                n += 1
+        cd = os.path.join(CONF_DIR, "chat")
+        for fn in sorted(os.listdir(cd)) if os.path.isdir(cd) else []:
+            if re.fullmatch(r"\d{4}-\d{2}\.txt", fn):
+                z.write(os.path.join(cd, fn), "chat/" + fn)
+                n += 1
+        if os.path.isdir(USER_IMG_DIR):
+            for fn in sorted(os.listdir(USER_IMG_DIR)):
+                if fn.lower().endswith(IMG_EXTS) and os.path.isfile(os.path.join(USER_IMG_DIR, fn)):
+                    z.write(os.path.join(USER_IMG_DIR, fn), IMAGE_DIR + "/" + fn, compress_type=zipfile.ZIP_STORED)
+                    n += 1
+        z.writestr("manifest.json", json.dumps({"app": "SnoopyPET", "made": datetime.datetime.now().isoformat(timespec="seconds"),
+                                                "files": n, "secrets": "열쇠(AI 키·로그인)는 넣지 않음"},
+                                               ensure_ascii=False, indent=2))
+    os.replace(tmp, path)
+    return n, os.path.getsize(path)
+
+
+def read_backup_info(path):
+    import zipfile
+    try:
+        with zipfile.ZipFile(path) as z:
+            m = json.loads(z.read("manifest.json").decode("utf-8"))
+            if m.get("app") != "SnoopyPET":
+                return None
+            m["names"] = _backup_members(z.namelist())
+            m["imgs"] = sum(1 for x in m["names"] if x.startswith(IMAGE_DIR + "/"))
+            m["chats"] = sum(1 for x in m["names"] if x.startswith("chat/"))
+            return m
+    except Exception:
+        return None
+
+
+def find_backups(conf=None):
+    d = backup_dir(conf)
+    out = []
+    for fn in (os.listdir(d) if os.path.isdir(d) else []):
+        if fn.lower().endswith(BACKUP_EXT):
+            p = os.path.join(d, fn)
+            out.append((os.path.getmtime(p), p))
+    return [p for _, p in sorted(out, reverse=True)]
+
+
+def stage_restore(path):
+    """가져오기: 받아 줄 파일만 '가져올 기억' 폴더에 풀어 둠 → 다음에 켤 때 맨 먼저 적용 (켜져 있는 동안 덮어쓰면 끌 때 다시 덮여서)"""
+    import zipfile
+    sd = os.path.join(CONF_DIR, "restore_pending")
+    if os.path.isdir(sd):
+        shutil.rmtree(sd, ignore_errors=True)
+    os.makedirs(sd, exist_ok=True)
+    with zipfile.ZipFile(path) as z:
+        for n in _backup_members(z.namelist()):
+            dst = os.path.join(sd, *n.replace("\\", "/").split("/"))
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with z.open(n) as src, open(dst, "wb") as out:
+                shutil.copyfileobj(src, out)
+    with open(os.path.join(sd, "ready.json"), "w", encoding="utf-8") as f:
+        json.dump({"from": os.path.basename(path)}, f, ensure_ascii=False)
+
+
+def apply_pending_restore():
+    """켤 때 맨 먼저: 가져올 기억이 있으면 적용. 지금 PC의 열쇠(AI 키·로그인)는 그대로 둠. 돌려줌: 가져온 파일 이름 또는 None"""
+    sd = os.path.join(CONF_DIR, "restore_pending")
+    mark = os.path.join(sd, "ready.json")
+    if not os.path.isfile(mark):
+        return None
+    try:
+        with open(mark, encoding="utf-8") as f:
+            src_name = json.load(f).get("from", "")
+        cur = load_conf() or {}
+        keep = {k: v for k, v in cur.items() if SECRET_CONF.search(str(k))}
+        newf = os.path.join(sd, "settings.json")
+        if os.path.isfile(newf):
+            with open(newf, encoding="utf-8") as f:
+                new = json.load(f)
+            if isinstance(new, dict):
+                new = strip_secrets(new)
+                new.update(keep)
+                save_conf(new)
+        for fn in BACKUP_FILES:
+            if fn != "settings.json" and os.path.isfile(os.path.join(sd, fn)):
+                shutil.copy2(os.path.join(sd, fn), os.path.join(CONF_DIR, fn))
+        for sub, dst in (("chat", os.path.join(CONF_DIR, "chat")), (IMAGE_DIR, USER_IMG_DIR)):
+            s_ = os.path.join(sd, sub)
+            if os.path.isdir(s_):
+                os.makedirs(dst, exist_ok=True)
+                for fn in os.listdir(s_):
+                    shutil.copy2(os.path.join(s_, fn), os.path.join(dst, fn))   # 같은 이름만 덮어씀 (있던 다른 파일은 그대로)
+        shutil.rmtree(sd, ignore_errors=True)
+        return src_name or "백업"
+    except Exception:
+        return None
+
 
 
 def picture_folders():
@@ -7548,6 +7714,12 @@ USER_GUIDE = (
 · 작업표시줄 오른쪽 트레이 아이콘 → 숨기기·보이기, 성격(시크·보통·활발), 모습(이름·그림), 클릭하면 할 말, PC 켤 때 자동 실행, 종료.
 · ⚡ 더블클릭: 스누피를 두 번 빠르게 누르면 고른 기능 하나가 바로 실행돼요 (처음엔 ⏰ 타이머·알람).
   바꾸기: 우클릭 → ⚙ 설정 → 스누피 더블클릭 기능.
+· 💾 기억 백업: 매일 저절로 '문서\\SnoopyPET 백업'에 저장해요(최근 5개). 설정·학습·메모·알람·책갈피·대화 기록·내가 넣은 그림.
+  AI 키·로그인 같은 열쇠는 넣지 않아요. 새로 깔고 처음 켜면 '예전 기억을 찾았어요'라고 물어봐요. 우클릭 → ⚙ 설정 → 💾 기억 백업.
+· 🗨 스누피와 수다 (채팅창): 우클릭·서포트·트레이 메뉴, 더블클릭 기능으로 열어요. 물어보기와 똑같이 명령도 돼요.
+  대화는 이 PC에만 txt로 남고(%APPDATA%\\SnoopyPET\\chat), 보관 기간은 ⋯ 메뉴에서 1년·2년·계속 중 골라요(처음엔 1년).
+· 🧠 내 말 기억하기: '팀장님한테 혼났어', '라면 먹었어', '부산에 다녀왔어'처럼 말하면 그 말을 받아서 되묻고, 대답을 이어 받아요.
+  먹은 것·좋아하는 것은 기억해서 '지난번에도 라면이었잖아요'처럼 꺼내요. 점심·저녁·밤에 하루 두 번까지 먼저 물어보기도 해요(끄기 가능).
 · 💬 이어 말하기: 스누피가 한 말에 '왜?', '진짜?', '그래서?', '일?'처럼 짧게 되물으면 AI 없이도 이어서 대답해요.
   더 길게 자연스럽게 수다 떨고 싶다면 '나만의 AI'(내 PC · 무료)를 연결해 보세요.
 · 🌫 반투명: 스누피와 말풍선을 흐리게 해서 뒤 화면이 비쳐 보이게 (85% · 70% · 55% · 40%).
@@ -14913,6 +15085,7 @@ class PcHelperMixin:
         on = self._sup_on()
         # (지금 화면 도와줘·화면에서 말 찾기는 '물어보기'와 Ctrl+Shift+H로 · 메뉴가 넓어지지 않게 오른쪽 글은 짧게)
         m.add_command(label="스누피에게 물어보기", command=self.ask_ai)
+        m.add_command(label="스누피와 수다 (채팅창)", command=self.chat_window)
         m.add_separator()
         self._rec_menu_items(m, short=True)                  # 🎙 녹음 시작/끝내기 · 녹음 파일을 글로
         b = getattr(self, "_book", None)
@@ -20108,6 +20281,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
     def __init__(self):
         root = self.root = tk.Tk()
         self.S = S = max(1.0, root.winfo_fpixels("1i") / 96.0)
+        self._fresh = not os.path.exists(CONF_FILE) and not os.path.exists(CONF_FILE + ".bak")   # 새로 깔고 처음 켬?
+        self._restored = apply_pending_restore()           # 💾 가져오기로 준비해 둔 기억이 있으면 맨 먼저 적용
         self.conf = load_conf()
         warn = self.load_pet_images()
         self.name = self.conf.get("name") or read_name_file() or DEFAULT_NAME
@@ -20177,6 +20352,13 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         self.root.after(150, self.start_tray)       # 트레이 아이콘은 펫이 화면에 나온 뒤에
         self.root.after(2000, self.start_assistant_loop)
         self.root.after(60000, self._ollama_safety_tick)
+        self.root.after(8000, self._chat_cleanup)          # 💬 보관 기간 지난 대화 기록(달 파일) 정리
+        self.root.after(90000, self._backup_tick)          # 💾 매일 자동 백업 (켜고 1분 반 뒤부터)
+        self.root.after(10 * 60 * 1000, self._talk_proactive)   # 🧠 하루 두 번까지 스누피가 먼저 묻기
+        if self._restored:
+            self.root.after(2500, lambda: self.say_text(f"예전 기억을 가져왔어요! 💾 ({self._restored}) 다시 만나서 반가워요 🐾"))
+        elif self._fresh:
+            self.root.after(4000, self._backup_first_offer)    # 새로 깔았으면 예전 기억 이어 쓰기
         self._sup_marks = []                        # 서포트 모드: 화면 위 번호·쪽지
         self._brain_last = None                     # 스누피 학습이 방금 한 판단 (상점·벌점용)
         self.root.after(5 * 60 * 1000, self._brain_teacher_tick)   # 선생님 AI 채점 (켠 사람만, 하루 한 번)
@@ -20684,6 +20866,11 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
 
     def show_answer_card(self, question, answer, sources, model, prov, searched, warn, note, deep, retry=False):
         """AI 답변 카드: 질문·답변(굵게·목록 정리)·출처·모델 정보·복사·이어서 묻기"""
+        if time.time() - getattr(self, "_chat_turn_t", 0) < 900:
+            try:
+                self._chat_log("snoopy", answer)
+            except Exception:
+                pass
         self.say_text("대답을 가져왔어요!")
         accent = self.PROV_COLOR.get(prov, "#1a73e8")
         S = max(1.0, self.S)
@@ -22244,6 +22431,280 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
     CHAT_FALLBACK = ("그렇군요! 더 얘기해 줘요 😊", "음음, 듣고 있어요!", "그랬구나~ 이야기해 줘서 고마워요 🐾",
                      "오호, 그래서요? 🐶", "스누피는 늘 당신 편이에요!")
 
+    # ---------- 🧠 AI 없이 더 자연스럽게: ① 내 말 조각을 받아 대답 · ③ 스누피가 먼저 묻고 기억 ----------
+    TALK_PEOPLE = (r"(팀장님|부장님|과장님|차장님|대리님|사장님|실장님|선생님|교수님|상사|선배|후배|동기|엄마|아빠|어머니|아버지|"
+                   r"친구|동생|언니|오빠|누나|형|남편|아내|와이프|남친|여친|애인|아들|딸|할머니|할아버지)")
+    _T_LEAD = re.compile(r"^((오늘|아까|방금|어제|이따|지금|요즘|드디어|결국|또|나|나도|저|저도|내가|제가|우리)\s*)+")
+    _YES = re.compile(r"^(응+|웅+|어+|ㅇㅇ|네+|넹+|예|그럼|당연|완전|좋아|좋지|맞아|최고|엄청|진짜|yes|ok)")
+    _NO = re.compile(r"^(아니|아냐|ㄴㄴ|별로|그닥|그냥|글쎄|no)")
+    _NOT_FOOD = re.compile(r"^(밥|뭐|거|것|아무거나|다|많이|조금|대충|그거|이거|나|약|술|담배)$")
+
+    def _t_clean(self, w, maxlen=12):
+        w = self._T_LEAD.sub("", (w or "").strip())
+        w = re.sub(r"\s*(을|를|은|는|도|만|으로|로)$", "", w).strip(" .,!~")
+        return self._clean_word(w, maxlen)
+
+    def _meal_kind(self):
+        h = datetime.datetime.now().hour
+        return "breakfast" if h < 10 else "lunch" if h < 16 else "dinner" if h < 22 else "snack"
+
+    def _meal_word(self, k):
+        return {"breakfast": "아침", "lunch": "점심", "dinner": "저녁", "snack": "야식"}.get(k, "밥")
+
+    def _meal_add(self, food, kind=None):
+        if not self.conf.get("remember_me", True):
+            return
+        me = self._me()
+        meals = [m for m in me.get("meals", []) if isinstance(m, dict)]
+        meals.append({"d": datetime.date.today().isoformat(), "k": kind or self._meal_kind(), "f": food})
+        me["meals"] = meals[-40:]
+        self._me_save()
+
+    def _meal_seen(self, food, days=10):
+        """며칠 안에(오늘 빼고) 이 음식을 먹은 적 있나"""
+        today = datetime.date.today()
+        for m in reversed(self._me().get("meals", [])):
+            try:
+                d = datetime.date.fromisoformat(m.get("d", ""))
+            except ValueError:
+                continue
+            if m.get("f") == food and 0 < (today - d).days <= days:
+                return (today - d).days
+        return None
+
+    def _meal_usual(self, kind, days=7):
+        """요즘 자주 먹는 것 (같은 끼니에 두 번 넘게)"""
+        today = datetime.date.today()
+        cnt = collections.Counter()
+        for m in self._me().get("meals", []):
+            try:
+                if m.get("k") == kind and 0 < (today - datetime.date.fromisoformat(m.get("d", ""))).days <= days:
+                    cnt[m.get("f")] += 1
+            except ValueError:
+                pass
+        f, c = (cnt.most_common(1) or [(None, 0)])[0]
+        return f if c >= 2 else None
+
+    def _food_reply(self, food, kind=None):
+        """음식 이야기에 대답 (전에 먹은 것·좋아하는 것 기억해서)"""
+        seen = self._meal_seen(food)
+        self._meal_add(food, kind)
+        likes = self._me().get("likes", [])
+        if seen is not None:
+            when = "어제" if seen == 1 else "지난번"
+            return (f"{food}! {when}에도 {food}{'이었' if has_batchim(food) else '였'}잖아요! 😋 {josa(food, '을를')} 진짜 좋아하나 봐요?",
+                    {"slot": "likes", "food": food})
+        if food in likes:
+            return f"{food}! 좋아하는 거 먹었네요! 😋 좋았겠다!", None
+        if random.random() < 0.6:
+            return f"{food}! 맛있겠다! 😋 {josa(food, '을를')} 좋아해요?", {"slot": "likes", "food": food}
+        return f"{food}! 맛있었어요? 나도 한 입만! 🐶", None
+
+    def _reflect(self, text):
+        """① 내 말에서 사람·음식·물건·장소·일을 뽑아 그걸 넣어 대답 → (대답, 다음에 기다릴 대답) / None"""
+        t = text.strip()
+        if len(t) > 40 or re.search(r"[?？]", t) or CRISIS_TALK.search(t):
+            return None
+        P = self.TALK_PEOPLE
+        m = re.search(P + r"\s*(?:한테|에게|께)\s*(?:\S+\s+){0,3}?(?:엄청\s*|많이\s*|또\s*)?혼났", t)
+        if m:
+            p = m.group(1)
+            return f"{p}한테요? 무슨 일로 혼났어요? 속상했겠다. 🐾", {"slot": "reason", "topic": "scold", "who": p}
+        m = re.search(P + r"\s*(?:한테|에게|께)\s*(?:\S+\s+){0,3}?칭찬", t)
+        if m:
+            return f"{m.group(1)}한테 칭찬받았어요? 대단해요! 뭐 해서요? 👏", {"slot": "reason", "topic": "praise"}
+        m = re.search(P + r"\s*(?:랑|이랑|하고|와|과)\s*(?:\S+\s+){0,2}?(?:싸웠|다퉜)", t)
+        if m:
+            p = m.group(1)
+            return f"{p}{'이랑' if has_batchim(p) else '랑'} 싸웠어요? 무슨 일 있었어요…?", {"slot": "reason", "topic": "fight"}
+        m = re.search(P + r"\s*(?:를|을|랑|이랑|하고)?\s*만났", t)
+        if m:
+            return f"{m.group(1)} 만났구나! 반가웠겠다. 뭐 했어요?", {"slot": "what"}
+        m = re.search(r"(?:^|\s)([가-힣]{1,10}?)\s*(?:을|를)?\s*(?:먹었|먹음|먹는\s*중|먹고\s*있)", t)
+        if m:
+            f = self._t_clean(m.group(1), 10)
+            if f and not self._NOT_FOOD.match(f) and not re.fullmatch(r"아침|점심|저녁|간식|야식", f):
+                return self._food_reply(f)
+        m = re.search(r"([가-힣A-Za-z0-9][가-힣A-Za-z0-9 ]{0,11}?)\s*(?:을|를)?\s*(?:샀|질렀|주문했|구매했)", t)
+        if m:
+            x = self._t_clean(m.group(1))
+            if x:
+                return f"{x} 샀어요? 오, 좋겠다! 마음에 들어요?", {"slot": "yesno"}
+        if re.search(r"시험\s*(?:을|를)?\s*봤", t):
+            return "시험 봤구나! 고생했어요. 잘 본 것 같아요?", {"slot": "yesno", "topic": "exam"}
+        m = re.search(r"([가-힣A-Za-z0-9][가-힣A-Za-z0-9 ]{0,11}?)\s*(?:을|를)?\s*(?:봤|보고\s*왔)", t)
+        if m:
+            x = self._t_clean(m.group(1))
+            if x and not re.fullmatch(r"꿈|눈|맛|손해|그거|이거", x):
+                return f"{x} 봤구나! 재밌었어요?", {"slot": "yesno", "topic": "watch"}
+        m = re.search(r"([가-힣]{1,10}?)\s*(?:에|에서)?\s*(?:갔다\s*왔|다녀왔|놀러\s*갔|여행\s*갔)", t)
+        if m:
+            x = self._t_clean(m.group(1), 10)
+            if x and not re.fullmatch(r"회사|집|학교|화장실", x):
+                return f"{x}에 다녀왔구나! 어땠어요?", {"slot": "what"}
+        m = re.search(r"([가-힣]{1,8}?)\s*(?:이|가)\s*(?:너무\s*|엄청\s*|진짜\s*|좀\s*|완전\s*)?(길었|많았|힘들었|어려웠|지루했|빡셌)", t)
+        if m:
+            x = self._t_clean(m.group(1), 8)
+            adj = m.group(2)
+            if x:
+                head = f"{josa(x, '이가')} {adj}구나…"
+                if x in ("회의", "수업", "강의", "야근", "근무", "줄", "대기") and adj == "길었":
+                    return f"{head} 몇 시간이나 했어요?", {"slot": "duration"}
+                return f"{head} 고생했어요. 지금은 좀 쉬어요. 🐾", None
+        m = re.search(r"([가-힣]{1,8}?)\s*(?:이|가)?\s*(?:다\s*)?끝났", t)
+        if m:
+            x = self._t_clean(m.group(1), 8)
+            if x and not re.fullmatch(r"다|일|하루", x):
+                return f"{x} 끝났구나! 수고했어요! 👏", None
+        return None
+
+    ASK_AFTER = (                                   # ③ 스누피 대답 뒤에 가끔 되묻기 (대답은 기억해서 이어 감)
+        (r"퇴근", "오늘 하루는 어땠어요?", {"slot": "day"}),
+        (r"배고|밥\s*(먹|뭐)", "뭐 먹을 거예요?", {"slot": "food"}),
+        (r"피곤|힘들|지쳤|지친", "오늘 뭐가 제일 힘들었어요?", {"slot": "reason", "topic": "tired"}),
+        (r"심심", "요즘 재밌게 본 거 있어요?", {"slot": "what"}),
+        (r"운동|헬스", "무슨 운동 했어요?", {"slot": "what"}),
+    )
+
+    def _set_pend(self, pend, secs=600):
+        if pend:
+            self._pend = dict(pend, t=time.time(), secs=secs)
+        else:
+            self._pend = None
+
+    def _pend_answer(self, text):
+        """스누피가 물어본 것(10분 안)에 대한 대답이면 이어서 대답. 처리했으면 True"""
+        pd = getattr(self, "_pend", None)
+        t = (text or "").strip()
+        if not pd or time.time() - pd["t"] > pd.get("secs", 600) or not t or len(t) > 30:
+            return False
+        if re.search(r"[?？]", t) or re.search(r"알람|타이머|메모|열어|켜|꺼|실행|찾아|검색|날씨|메일|일정|번역|계산|줘|주세요", t) \
+                or CRISIS_TALK.search(t):
+            return False
+        self._pend = None
+        a = re.sub(r"[.!~ㅎㅋ\s]+$", "", t)
+        a = re.sub(r"\s*(이요|요|이에요|예요|입니다|이야|야|임)$", "", a).strip() or t
+        slot = pd["slot"]
+        reply, nxt = None, None
+        if slot == "food":
+            f = re.sub(r"\s*(?:을|를)?\s*(먹을\s*(거|게|래|까)\S*|먹었\S*|먹어\S*|먹자|먹고\s*싶\S*|시켰\S*|해\s*먹\S*)$", "", a).strip()
+            f = self._t_clean(f, 10)
+            if f and not self._NOT_FOOD.match(f):
+                reply, nxt = self._food_reply(f, pd.get("kind"))
+        elif slot == "likes":
+            f = pd.get("food", "")
+            if self._YES.match(t):
+                me = self._me()
+                me["likes"] = list(dict.fromkeys([f] + me.get("likes", [])))[:10]
+                self._me_save()
+                reply = f"{josa(f, '을를')} 좋아하는구나! 기억해 둘게요! 🐾"
+            elif self._NO.match(t):
+                reply = "그렇구나! 다음엔 더 좋아하는 거 먹어요! 😆"
+        elif slot == "same_meal":
+            f = pd.get("food", "")
+            if self._YES.match(t):
+                self._meal_add(f, pd.get("kind"))
+                reply = f"역시! {josa(f, '은는')} 못 참지! 😋"
+            elif self._NO.match(t):
+                reply, nxt = "앗, 아니구나! 그럼 뭐 먹었어요?", {"slot": "food", "kind": pd.get("kind")}
+            else:
+                return self._pend_answer_food(t, pd)
+        elif slot == "duration":
+            h = datetime.datetime.now().hour
+            tail = (" 저녁은 뭐 먹을 거예요?" if 16 <= h < 21 else "")
+            reply = f"{a}{'이면' if has_batchim(a) else '면'}… 많이 지쳤겠다. 😵 정말 고생 많았어요." + tail
+            nxt = {"slot": "food", "kind": "dinner"} if tail else None
+        elif slot == "reason":
+            topic = pd.get("topic")
+            end = {"scold": "그래도 너무 마음에 담아 두지 마요. 오늘 일이 당신 전부는 아니에요! 🐾",
+                   "praise": "역시! 오늘은 스스로를 마음껏 칭찬해 줘요! 👏",
+                   "fight": "속상했겠어요. 조금 지나면 먼저 말 걸어 봐요. 🐾",
+                   "tired": "많이 애썼어요. 오늘은 일찍 쉬어요. 🐾"}.get(topic, "그랬구나. 이야기해 줘서 고마워요! 🐾")
+            reply = f"아, {a}… 그랬구나. {end}"
+        elif slot == "what":
+            r = self._reflect(t)
+            if r:
+                reply, nxt = r
+            else:
+                reply = f"{a}! 재밌었겠다! 😆 다음에 또 얘기해 줘요."
+        elif slot == "yesno":
+            topic = pd.get("topic")
+            if self._YES.match(t):
+                reply = {"exam": "잘했어요! 결과도 좋을 거예요! 🍀", "watch": "재밌었다니 다행이다! 나도 보고 싶다! 🐶"}.get(
+                    topic, "다행이다! 잘 샀네요! 😊")
+            elif self._NO.match(t):
+                reply = {"exam": "괜찮아요. 최선을 다했잖아요. 다음엔 더 잘할 거예요! 🐾",
+                         "watch": "아쉽다… 그래도 경험이죠! 🐾"}.get(topic, "아쉽다… 그래도 경험이죠! 🐾")
+        elif slot == "day":
+            r = self._reflect(t)
+            if r:
+                reply, nxt = r
+            elif self._SAD.search(t):
+                reply = "그랬구나… 고생 많았어요. 오늘은 푹 쉬어요. 🐾"
+            elif self._HAPPY.search(t) or re.search(r"괜찮|좋았|무난|평범|그럭저럭", t):
+                reply = "다행이다! 오늘도 수고했어요! 🐶"
+            else:
+                reply = f"{a}… 그랬구나. 오늘도 수고했어요! 🐾"
+        if not reply:
+            return False
+        self._log_route(f"먼저 물은 것에 대답({slot})")
+        self._say_local(text, reply)
+        self._set_pend(nxt)
+        return True
+
+    def _pend_answer_food(self, t, pd):
+        self._pend = {"slot": "food", "kind": pd.get("kind"), "t": time.time(), "secs": 600}
+        return self._pend_answer(t)
+
+    def _talk_proactive(self):
+        """③ 하루 두 번까지 스누피가 먼저 묻기 (점심·저녁·하루 마무리). AI가 연결돼 있으면 AI가 대화하니까 쉼"""
+        try:
+            if not self.conf.get("talk_ask", True) or self.hidden or (self._ai_on() and self._ai_connected()):
+                return
+            if getattr(self, "_book", None) and self._book.get("state") == "play":
+                return
+            if time.time() - getattr(self, "_chat_turn_t", 0) > 4 * 3600:     # 오늘 말을 걸어 준 적이 있을 때만
+                return
+            today = datetime.date.today().isoformat()
+            asked = self.conf.get("talk_asked") or {}
+            if asked.get("d") != today:
+                asked = {"d": today, "n": 0, "k": []}
+            if asked["n"] >= 2 or getattr(self, "_pend", None):
+                return
+            now = datetime.datetime.now()
+            hm = now.hour * 60 + now.minute
+            ate = {m.get("k") for m in self._me().get("meals", []) if m.get("d") == today}
+            kind, q, pend = None, None, None
+            if 12 * 60 + 20 <= hm <= 14 * 60 and "lunch" not in asked["k"] and "lunch" not in ate:
+                kind = "lunch"
+            elif 18 * 60 + 30 <= hm <= 20 * 60 + 30 and "dinner" not in asked["k"] and "dinner" not in ate:
+                kind = "dinner"
+            elif 21 * 60 <= hm <= 23 * 60 and "day" not in asked["k"]:
+                kind = "day"
+            if not kind:
+                return
+            if kind == "day":
+                q, pend = "오늘 하루는 어땠어요? 🌙", {"slot": "day"}
+            else:
+                usual = self._meal_usual(kind)
+                w = self._meal_word(kind)
+                if usual and random.random() < 0.7:
+                    q, pend = f"오늘 {w}도 {usual}예요? 😋" if not has_batchim(usual) else f"오늘 {w}도 {usual}이에요? 😋", \
+                        {"slot": "same_meal", "food": usual, "kind": kind}
+                else:
+                    q, pend = f"{w} 뭐 먹었어요? 🍚", {"slot": "food", "kind": kind}
+            asked["n"] += 1
+            asked["k"].append(kind)
+            self.conf["talk_asked"] = asked
+            save_conf(self.conf)
+            line = self._persona(pet_catify(q) if self._is_cat() else q)
+            self.say_text(line + "  (대답은 물어보기·채팅창에)")
+            self._chat_log("snoopy", line)
+            self._set_pend(pend, secs=1800)
+            self._talk_ctx = None
+        finally:
+            self.root.after(15 * 60 * 1000, self._talk_proactive)
+
     # ---------- 💬 이어 말하기: 방금 스누피가 한 말에 '왜?', '진짜?', '일?' 하고 되물으면 이어서 대답 (AI 없이 · 무료) ----------
     TALK_TOPICS = (                                  # 스누피가 한 말 속 낱말 → 주제 (앞에 있을수록 먼저)
         ("work", r"일하는|일하|업무|감독"), ("patrol", r"순찰|지키|경비"), ("snack", r"간식|사료|뼈다귀|🦴"),
@@ -22450,6 +22911,12 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
     def _local_chat(self, text):
         """AI 없이 하는 가벼운 대화. 순서: 위기 말 → 정해 둔 스누피 말 → 일상 대화 짝 → 맞장구.
         힘든 마음이 크면 도움받을 곳을 알려 줌"""
+        if not CRISIS_TALK.search(text) and not getattr(self, "_chat_forced", False):
+            r = self._reflect(text)                       # ① '팀장님한테 혼났어' → '팀장님한테요? 무슨 일로…'
+            if r:
+                self._say_local(text, r[0])
+                self._set_pend(r[1])
+                return
         for pat, lines in self.CHAT_LINES:
             if re.search(pat, text, re.IGNORECASE):
                 if lines is None:
@@ -22467,6 +22934,18 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                     line = self._goodnight_line(text, pat, lines)
                 else:
                     line = self._pick_line(pat, lines)
+                ask = next(((q, pd) for p_, q, pd in self.ASK_AFTER if re.search(p_, text)), None)
+                if ask and not line.rstrip().endswith(("?", "？")) and random.random() < 0.6:
+                    base = self._EMOJI.sub("", line).rstrip()
+                    if not base.endswith((".", "!", "?", "…", "~")):     # 시크 말투가 이모지를 빼도 문장이 붙지 않게
+                        line = base + "!" + line.rstrip()[len(base):]
+                    line = line.rstrip() + " " + ask[0]      # ③ 가끔 되묻기
+                    pd = dict(ask[1])
+                    if pd.get("slot") == "food":
+                        pd["kind"] = self._meal_kind()
+                    self._say_local(text, line)
+                    self._set_pend(pd)
+                    return
                 self._say_local(text, line)
                 return
         t = text.strip()
@@ -24330,6 +24809,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             flags = {}
         if not prompt or not prompt.strip():
             return
+        self._chat_log("me", prompt)                # 💬 대화 기록 (채팅창·물어보기 모두)
+        self._chat_turn_t = time.time()
         prompt = normalize_input(prompt)            # 오타·줄임말·붙여 쓴 말 정리 ('점심머먹지' → '점심 뭐 먹지')
         self._last_prompt = prompt.strip()
         if getattr(self, "_log_cur", None) is not None:
@@ -24375,6 +24856,9 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                 and not CRISIS_TALK.search(prompt)):
             self._last_local = None
             self.open_redo_card(prompt)
+            return
+        # 🧠 스누피가 먼저 물어본 것에 대한 대답 ('점심 뭐 먹었어?' → '김치찌개') — AI가 없을 때
+        if not force and not (self._ai_on() and self._ai_connected()) and self._pend_answer(prompt):
             return
         # 💬 스누피 혼자 한 말에 이어진 되물음 ('일?' '왜?' '진짜?') — AI가 없을 때. '뭐라고?'는 아래에서 다시 말해 줌
         if not force and not (self._ai_on() and self._ai_connected()) \
@@ -25209,6 +25693,543 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
 
     # ---------- ⚡ 스누피 더블클릭 → 내가 고른 스누피 기능 하나 ----------
 
+    # ---------- 💾 기억 백업 ----------
+    def _backup_tick(self):
+        """하루 한 번 저절로 백업 (켜 둔 동안 6시간마다 날짜 확인)"""
+        try:
+            if self.conf.get("backup_auto", True) and self.conf.get("backup_day") != datetime.date.today().isoformat():
+                self.backup_now(auto=True)
+        finally:
+            self.root.after(6 * 3600 * 1000, self._backup_tick)
+
+    def backup_now(self, auto=False, path=None, done=None):
+        """지금 기억을 백업 파일로 (따로 일꾼이 만듦 · 그림이 많아도 스누피가 멈추지 않게)"""
+        if getattr(self, "_backup_busy", False):
+            return
+        self._backup_busy = True
+        conf = dict(self.conf)
+        save_conf(self.conf)
+        today = datetime.date.today().isoformat()
+        d = backup_dir(self.conf)
+        path = path or os.path.join(d, f"스누피 기억 {today}{BACKUP_EXT}")
+        if auto and os.path.exists(path) and self.conf.get("backup_last") != path:
+            # 오늘 날짜 백업이 이미 있는데 이 PC가 만든 게 아님 (예: 옛 PC에서 오늘 백업 → 새 PC에 설치)
+            # → 덮어쓰면 예전 기억이 사라지니 오늘은 건너뜀
+            self.conf["backup_day"] = today
+            save_conf(self.conf)
+            self._backup_busy = False
+            return
+
+        def work():
+            try:
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                n, size = make_backup(conf, path)
+                if auto:                                    # 매일 백업은 최근 5개만 (이 이름 모양만 정리 · 다른 파일은 안 건드림)
+                    olds = sorted((fn for fn in os.listdir(d) if BACKUP_AUTO_RX.match(fn)), reverse=True)
+                    for fn in olds[BACKUP_KEEP:]:
+                        try:
+                            os.remove(os.path.join(d, fn))
+                        except OSError:
+                            pass
+                self.conf["backup_day"] = today
+                self.conf["backup_last"] = path
+                save_conf(self.conf)
+                mb = size / 1048576
+                msg = (f"오늘 기억을 백업했어요 💾 ({n}개 파일 · {mb:.1f}MB)" if auto else
+                       f"기억을 백업했어요 💾 {os.path.basename(path)} ({n}개 · {mb:.1f}MB)")
+                if not auto or mb > 200:
+                    self.q.put(lambda m=msg + (" — 그림이 많아서 크기가 커요" if mb > 200 else ""): self.say_text(m))
+                if done:
+                    self.q.put(lambda: done(path))
+            except Exception as e:
+                self._log_error(e)
+                if not auto:
+                    self.q.put(lambda m=str(e)[:80]: self.say_text(f"백업하지 못했어요: {m}"))
+            finally:
+                self._backup_busy = False
+        threading.Thread(target=work, daemon=True).start()
+
+    def backup_export_dialog(self):
+        from tkinter import filedialog
+        d = backup_dir(self.conf)
+        os.makedirs(d, exist_ok=True)
+        p = filedialog.asksaveasfilename(parent=self.root, title="스누피 기억 내보내기", initialdir=d,
+                                         initialfile=f"스누피 기억 {datetime.date.today().isoformat()} 내보내기{BACKUP_EXT}",
+                                         defaultextension=BACKUP_EXT, filetypes=[("스누피 기억", "*" + BACKUP_EXT)])
+        if p:
+            self.backup_now(auto=False, path=p)
+
+    def backup_open_folder(self):
+        d = backup_dir(self.conf)
+        os.makedirs(d, exist_ok=True)
+        try:
+            os.startfile(d)
+        except Exception:
+            self.show_notice_card("백업 폴더", d, copy_text=d)
+
+    def backup_import_dialog(self, path=None):
+        """백업에서 가져오기: 고른 파일 확인 → 지금 기억 먼저 백업 → 다음에 켤 때 적용 (다시 켜기 버튼)"""
+        from tkinter import filedialog
+        if not path:
+            path = filedialog.askopenfilename(parent=self.root, title="스누피 기억 가져오기", initialdir=backup_dir(self.conf),
+                                              filetypes=[("스누피 기억", "*" + BACKUP_EXT), ("모든 파일", "*.*")])
+        if not path:
+            return
+        info = read_backup_info(path)
+        if not info:
+            self.say_text("스누피 기억 파일이 아니에요. '.snoopy' 파일을 골라 주세요.")
+            return
+        self._backup_confirm(path, info, first=False)
+
+    def _backup_confirm(self, path, info, first=False):
+        win = CardWin(self.root, self)
+        self._only_one("backup_restore", win)
+        win.title(f"{self.name}: 기억 가져오기")
+        win.attributes("-topmost", True)
+        f = tk.Frame(win, padx=16, pady=12)
+        f.pack(fill="both", expand=True)
+        made = (info.get("made") or "")[:16].replace("T", " ")
+        tk.Label(f, text="💾 예전 기억을 찾았어요!" if first else "💾 이 기억을 가져올까요?",
+                 font=("맑은 고딕", 11, "bold"), anchor="w").pack(fill="x")
+        extra = (f" · 대화 기록 {info['chats']}달" if info.get("chats") else "") + \
+                (f" · 그림 {info['imgs']}개" if info.get("imgs") else "")
+        tk.Label(f, text=f"{os.path.basename(path)}\n만든 때: {made} · 설정·학습·메모·알람·책갈피{extra}",
+                 font=("맑은 고딕", 9), fg="#3c4043", justify="left", anchor="w").pack(fill="x", pady=(4, 6))
+        tk.Label(f, text=("· 가져오기 전에 지금 기억을 먼저 백업해 둬요 (되돌릴 수 있어요).\n"
+                          "· AI 키·Google 로그인 같은 열쇠는 백업에 없어요. 필요하면 다시 연결해 주세요.\n"
+                          f"· {self.name}를 다시 켜면 가져온 기억으로 시작해요."),
+                 font=("맑은 고딕", 8), fg="#5f6368", justify="left", anchor="w").pack(fill="x", pady=(0, 10))
+        row = tk.Frame(f)
+        row.pack(fill="x")
+
+        def go():
+            win.destroy()
+            self.say_text("지금 기억을 먼저 백업하고 가져올게요…")
+            pre = os.path.join(backup_dir(self.conf),
+                               f"스누피 기억 {datetime.datetime.now():%Y-%m-%d %H%M} 가져오기 전{BACKUP_EXT}")
+
+            def staged(_p):
+                try:
+                    stage_restore(path)
+                except Exception as e:
+                    self._log_error(e)
+                    self.say_text(f"가져오지 못했어요: {str(e)[:60]}")
+                    return
+                self.conf["backup_offer_done"] = True
+                save_conf(self.conf)
+                self._backup_restart_card()
+            self.backup_now(auto=False, path=pre, done=staged)
+
+        tk.Button(row, text="나중에" if first else "취소", padx=10,
+                  command=lambda: (win.destroy(), first and (self.conf.__setitem__("backup_offer_done", True),
+                                                            save_conf(self.conf)))).pack(side="right")
+        tk.Button(row, text="이어서 쓰기" if first else "가져오기", padx=12, bg="#1a73e8", fg="white",
+                  command=go).pack(side="right", padx=6)
+        if first:
+            tk.Button(row, text="다른 백업 고르기…", padx=8,
+                      command=lambda: (win.destroy(), self.backup_import_dialog())).pack(side="left")
+        self._place_clear_of_pet(win)
+
+    def _backup_restart_card(self):
+        win = CardWin(self.root, self)
+        self._only_one("backup_restart", win)
+        win.title(f"{self.name}: 다시 켜기")
+        win.attributes("-topmost", True)
+        f = tk.Frame(win, padx=16, pady=12)
+        f.pack(fill="both", expand=True)
+        tk.Label(f, text=f"가져올 준비가 됐어요! {self.name}를 다시 켜면 가져온 기억으로 시작해요.",
+                 font=("맑은 고딕", 10), anchor="w", justify="left").pack(fill="x", pady=(0, 10))
+        row = tk.Frame(f)
+        row.pack(fill="x")
+        tk.Button(row, text="나중에 (다음에 켤 때 적용)", padx=8, command=win.destroy).pack(side="right")
+        tk.Button(row, text="지금 다시 켜기", padx=12, bg="#1a73e8", fg="white",
+                  command=lambda: (win.destroy(), self._relaunch())).pack(side="right", padx=6)
+        self._place_clear_of_pet(win)
+
+    def _relaunch(self):
+        """스누피를 껐다가 2초 뒤 다시 켜기 (먼저 꺼져야 '이미 실행 중'에 안 걸림)"""
+        try:
+            if getattr(sys, "frozen", False):
+                target = f'"{sys.executable}"'
+            else:
+                exe = sys.executable.replace("python.exe", "pythonw.exe")
+                target = f'"{exe}" "{os.path.abspath(sys.argv[0])}"'
+            if os.name == "nt":
+                subprocess.Popen(f'cmd /c ping -n 3 127.0.0.1 >nul & start "" {target}', shell=True,
+                                 creationflags=0x08000000)            # CREATE_NO_WINDOW
+        except Exception as e:
+            self._log_error(e)
+        self.quit()
+
+    def _backup_first_offer(self):
+        """새로 깔고 처음 켰을 때: 백업 폴더에 예전 기억이 있으면 이어 쓸지 물어봄"""
+        if self.conf.get("backup_offer_done"):
+            return
+        for p in find_backups(self.conf):
+            info = read_backup_info(p)
+            if info:
+                self._backup_confirm(p, info, first=True)
+                return
+
+    def _backup_menu(self, parent):
+        bm = tk.Menu(parent, tearoff=0)
+        bm.add_command(label="💾 지금 백업하기", command=lambda: self.backup_now(auto=False))
+        bm.add_command(label="📤 다른 곳으로 내보내기…", command=self.backup_export_dialog)
+        bm.add_command(label="📥 백업에서 가져오기…", command=self.backup_import_dialog)
+        bm.add_command(label="📂 백업 폴더 열기 (문서\\SnoopyPET 백업)", command=self.backup_open_folder)
+        bm.add_separator()
+        self.backup_auto_var = tk.BooleanVar(value=self.conf.get("backup_auto", True))
+        bm.add_checkbutton(label="매일 자동 백업 (최근 5개 보관)", variable=self.backup_auto_var,
+                           command=lambda: (self.conf.__setitem__("backup_auto", self.backup_auto_var.get()),
+                                            save_conf(self.conf)))
+        last = self.conf.get("backup_day")
+        parent.add_cascade(label="💾 기억 백업" + (f" (마지막 {last[5:]})" if last else ""), menu=bm)
+
+    # ---------- 💬 스누피와 수다 (채팅창) ----------
+    # 물어보기와 같은 길로 처리(명령·메일 정리·알람 그대로) + 대화가 쌓여 보임. 기록은 이 PC에만 txt로 (한 달에 파일 하나)
+    CHAT_KEEP = (("1y", "1년", 365), ("2y", "2년", 730), ("forever", "계속", None))
+    CHAT_SHOW = 200                                   # 창을 열면 최근 200개만 (위로 [이전 기록 더 보기])
+    _CHAT_FILE = re.compile(r"^(\d{4})-(\d{2})\.txt$")
+    _CHAT_DAYS = "월화수목금토일"
+
+    def _chat_dir(self):
+        return os.path.join(CONF_DIR, "chat")
+
+    def _chat_keep(self):
+        k = self.conf.get("chat_keep", "1y")
+        return next((x for x in self.CHAT_KEEP if x[0] == k), self.CHAT_KEEP[0])
+
+    def _chat_cleanup(self):
+        """보관 기간이 지난 달 파일만 지움 (chat 폴더 안의 'YYYY-MM.txt'만 · 다른 파일은 절대 안 건드림)"""
+        days = self._chat_keep()[2]
+        d = self._chat_dir()
+        if days is None or not os.path.isdir(d):
+            return 0
+        cut = datetime.date.today() - datetime.timedelta(days=days)
+        n = 0
+        for fn in os.listdir(d):
+            m = self._CHAT_FILE.match(fn)
+            if not m:
+                continue
+            y, mo = int(m.group(1)), int(m.group(2))
+            last_day = (datetime.date(y + (mo == 12), mo % 12 + 1, 1) - datetime.timedelta(days=1))
+            if last_day < cut:                           # 그 달의 마지막 날도 보관 기간 밖 → 지움
+                try:
+                    os.remove(os.path.join(d, fn))
+                    n += 1
+                except OSError:
+                    pass
+        return n
+
+    def _chat_log(self, who, text, kind="talk"):
+        """대화 한 줄 기록 (who: me / snoopy / act). 창이 열려 있으면 바로 보여 줌"""
+        text = (text or "").strip()
+        if not text or self.conf.get("chat_log_off"):
+            return
+        now = datetime.datetime.now()
+        day = now.strftime("%Y-%m-%d")
+        label = {"me": "나", "snoopy": self.name, "act": "[실행]"}.get(who, who)
+        body = text.replace("\r", "").split("\n")
+        rows = []
+        if getattr(self, "_chat_day", None) != day:
+            self._chat_day = day
+            path0 = os.path.join(self._chat_dir(), now.strftime("%Y-%m") + ".txt")
+            seen = False
+            try:
+                with open(path0, encoding="utf-8") as f:
+                    seen = f"=== {day} " in f.read()
+            except OSError:
+                pass
+            if not seen:
+                rows.append(f"=== {day} ({self._CHAT_DAYS[now.weekday()]}) ===")
+        rows.append(f"{now:%H:%M} {label}: {body[0]}")
+        rows += ["  " + x for x in body[1:]]                 # 여러 줄: 들여 쓴 줄은 이어지는 줄
+        try:
+            os.makedirs(self._chat_dir(), exist_ok=True)
+            with open(os.path.join(self._chat_dir(), now.strftime("%Y-%m") + ".txt"), "a", encoding="utf-8") as f:
+                f.write("\n".join(rows) + "\n")
+        except OSError:
+            pass
+        ent = {"day": day, "time": f"{now:%H:%M}", "who": who, "text": text}
+        win = getattr(self, "_chat_win", None)
+        if win is not None:
+            try:
+                if win.winfo_exists():
+                    self._chat_draw([ent], at_end=True)
+            except tk.TclError:
+                pass
+
+    def _chat_read(self, skip, count):
+        """최근 기록부터 거꾸로 skip개 건너뛰고 count개 → [(오래된 것부터)], 더 있는지"""
+        d = self._chat_dir()
+        files = sorted((fn for fn in (os.listdir(d) if os.path.isdir(d) else []) if self._CHAT_FILE.match(fn)), reverse=True)
+        out, need = [], skip + count
+        for fn in files:
+            ents, day = [], None
+            try:
+                with open(os.path.join(d, fn), encoding="utf-8") as f:
+                    for ln in f.read().split("\n"):
+                        m = re.match(r"^=== (\d{4}-\d{2}-\d{2})", ln)
+                        if m:
+                            day = m.group(1)
+                            continue
+                        m = re.match(r"^(\d{2}:\d{2}) (.+?): (.*)$", ln)
+                        if m and day:
+                            who = {"나": "me", "[실행]": "act"}.get(m.group(2), "snoopy")
+                            ents.append({"day": day, "time": m.group(1), "who": who, "text": m.group(3)})
+                        elif ln.startswith("  ") and ents:
+                            ents[-1]["text"] += "\n" + ln[2:]
+            except OSError:
+                continue
+            out = ents + out
+            if len(out) >= need + 1:
+                break
+        more = len(out) > need
+        end = len(out) - skip
+        return out[max(0, end - count):max(0, end)], more
+
+    def chat_window(self):
+        """💬 스누피와 수다: 아래 칸에 쓰면 물어보기와 똑같이 처리 (명령도 그대로 실행) + 대화가 쌓여 보임"""
+        old = getattr(self, "_chat_win", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.deiconify()
+                old.lift()
+                old._entry.focus_set()
+                return
+        except tk.TclError:
+            pass
+        win = tk.Toplevel(self.root)
+        self._chat_win = win
+        win.title(f"💬 {self.name}와 수다")
+        geo = self.conf.get("chat_geom")
+        if geo and re.match(r"^\d+x\d+[+-]-?\d+[+-]-?\d+$", geo):
+            win.geometry(geo)
+        else:
+            win.geometry("440x600")
+            self._place_clear_of_pet(win)
+        win.minsize(320, 360)
+        top_var = tk.BooleanVar(value=self.conf.get("chat_top", True))
+        win.attributes("-topmost", top_var.get())
+        # 맨 위: AI 상태 / smart한 대화 안내
+        banner = tk.Frame(win, bg="#f3e8fd", padx=10, pady=6)
+        banner.pack(fill="x")
+        win._banner = banner
+        self._chat_banner(win)
+        # 기록 · 더 보기
+        bar = tk.Frame(win, padx=8, pady=2)
+        bar.pack(fill="x")
+        more_btn = tk.Button(bar, text="⬆ 이전 기록 더 보기", relief="flat", font=("맑은 고딕", 8), fg="#1a73e8",
+                             cursor="hand2", command=lambda: self._chat_more())
+        more_btn.pack(side="left")
+        win._more = more_btn
+        tk.Checkbutton(bar, text="📌 늘 위에", variable=top_var, font=("맑은 고딕", 8),
+                       command=lambda: (self.conf.__setitem__("chat_top", top_var.get()), save_conf(self.conf),
+                                        win.attributes("-topmost", top_var.get()))).pack(side="right")
+        mb = tk.Menubutton(bar, text="⋯", relief="flat", font=("맑은 고딕", 10, "bold"), cursor="hand2")
+        mb.pack(side="right", padx=4)
+        mm = tk.Menu(mb, tearoff=0)
+        mb.configure(menu=mm)
+        keep_var = tk.StringVar(value=self._chat_keep()[0])
+        km = tk.Menu(mm, tearoff=0)
+        for k, lab, _d in self.CHAT_KEEP:
+            km.add_radiobutton(label=lab, value=k, variable=keep_var,
+                               command=lambda k=k: (self.conf.__setitem__("chat_keep", k), save_conf(self.conf),
+                                                    self._chat_cleanup(), self.say_text(
+                                                        f"대화 기록은 {self._chat_keep()[1]}" + (" 보관해요." if k != "forever" else " 남겨 둘게요."))))
+        mm.add_cascade(label="🗓 대화 기록 보관 기간", menu=km)
+        mm.add_command(label="📂 대화 기록 폴더 열기", command=self._chat_open_folder)
+        mm.add_separator()
+        mm.add_command(label="🗑 대화 기록 모두 지우기…", command=self._chat_clear)
+        # 대화
+        mid = tk.Frame(win)
+        tx = tk.Text(mid, wrap="word", font=("맑은 고딕", 10), relief="flat", bg="#ffffff", padx=8, pady=6, height=8,
+                     spacing1=2, spacing3=4, cursor="arrow", highlightthickness=0)
+        sb = tk.Scrollbar(mid, command=tx.yview)
+        tx.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        tx.pack(side="left", fill="both", expand=True)
+        tx.tag_configure("day", justify="center", foreground="#9aa0a6", font=("맑은 고딕", 8), spacing1=10, spacing3=6)
+        tx.tag_configure("me_h", justify="right", foreground="#9aa0a6", font=("맑은 고딕", 8))
+        tx.tag_configure("me", justify="right", lmargin1=70, lmargin2=70, rmargin=4, background="#e8f0fe",
+                         foreground="#174ea6")
+        tx.tag_configure("sn_h", foreground="#9aa0a6", font=("맑은 고딕", 8))
+        tx.tag_configure("sn", lmargin1=4, lmargin2=4, rmargin=70, background="#f1f3f4", foreground="#202124")
+        tx.tag_configure("act", lmargin1=16, lmargin2=16, rmargin=16, foreground="#5f6368", font=("맑은 고딕", 9),
+                         background="#fef7e0")
+        tx.configure(state="disabled")
+        win._tx = tx
+        win._shown = 0
+        win._last_day = None
+        win._first_day = None
+        # 쓰기 칸
+        tip = tk.Label(win, text="명령도 그대로 돼요 (예: 5분 뒤에 알려줘 · 메모: 우유 · 광고 메일 지워줘) · ↑ 이전에 쓴 말",
+                       font=("맑은 고딕", 8), fg="#9aa0a6")
+        tip.pack(side="bottom", fill="x", pady=(0, 6))
+        bot = tk.Frame(win, padx=8, pady=8)
+        bot.pack(side="bottom", fill="x")                # 쓰기 칸은 언제나 보이게 (대화 칸보다 먼저 자리 잡기)
+        mid.pack(fill="both", expand=True, padx=6)
+        ent = tk.Entry(bot, font=("맑은 고딕", 11))
+        ent.pack(side="left", fill="x", expand=True, ipady=4)
+        win._entry = ent
+        hist = []
+
+        def send(e=None):
+            t = ent.get().strip()
+            if not t:
+                return "break"
+            ent.delete(0, "end")
+            hist.append(t)
+            win._hpos = len(hist)
+            self._rerun_ask(t, "fast")               # 물어보기와 똑같은 길 (명령·대화·AI 모두)
+            return "break"
+
+        def recall(step):
+            if not hist:
+                return "break"
+            win._hpos = max(0, min(len(hist), getattr(win, "_hpos", len(hist)) + step))
+            ent.delete(0, "end")
+            if win._hpos < len(hist):
+                ent.insert(0, hist[win._hpos])
+            return "break"
+
+        ent.bind("<Return>", send)
+        ent.bind("<Up>", lambda e: recall(-1))
+        ent.bind("<Down>", lambda e: recall(1))
+        tk.Button(bot, text="보내기", command=send, bg="#1a73e8", fg="white", relief="flat", padx=12).pack(side="right", padx=(6, 0))
+
+        def close():
+            try:
+                self.conf["chat_geom"] = win.geometry()
+                save_conf(self.conf)
+            except Exception:
+                pass
+            self._chat_win = None
+            win.destroy()
+
+        win.protocol("WM_DELETE_WINDOW", close)
+        win.bind("<Escape>", lambda e: close())
+        self._chat_more()
+        if not win._shown:
+            self._chat_draw([{"day": datetime.date.today().isoformat(), "time": datetime.datetime.now().strftime("%H:%M"),
+                              "who": "snoopy", "text": f"안녕! 여기서 {self.name}랑 수다 떨어요. 명령도 그대로 돼요 🐾"}],
+                            at_end=True, keep=False)
+        ent.focus_set()
+
+    def _chat_banner(self, win):
+        b = win._banner
+        for c in b.winfo_children():
+            c.destroy()
+        if self._ai_on() and self._ai_connected():
+            pname = PROVIDER_SHORT.get(self._provider(), "AI")
+            tk.Label(b, text=f"🤖 {pname} 연결됨 — 앞 대화를 기억하며 이야기해요", bg="#f3e8fd", fg="#4a148c",
+                     font=("맑은 고딕", 9)).pack(side="left")
+        else:
+            tk.Label(b, text="✨ smart한 대화를 원하시면", bg="#f3e8fd", fg="#4a148c",
+                     font=("맑은 고딕", 9, "bold")).pack(side="left")
+            tk.Button(b, text="나만의 AI 만들기 →", bg="#7b1fa2", fg="white", relief="flat", padx=8,
+                      font=("맑은 고딕", 9), cursor="hand2", command=self.open_ollama_setup).pack(side="right")
+
+    def _chat_more(self):
+        win = getattr(self, "_chat_win", None)
+        if win is None:
+            return
+        ents, more = self._chat_read(win._shown, self.CHAT_SHOW)
+        if ents:
+            self._chat_draw(ents, at_end=False)
+        try:
+            win._more.configure(state="normal" if more else "disabled",
+                                text="⬆ 이전 기록 더 보기" if more else "처음 기록이에요")
+        except tk.TclError:
+            pass
+
+    def _chat_draw(self, ents, at_end=True, keep=True):
+        """대화를 창에 그림. at_end=False면 맨 위에 (이전 기록)"""
+        win = getattr(self, "_chat_win", None)
+        if win is None:
+            return
+        tx = win._tx
+        tx.configure(state="normal")
+        if at_end:
+            for e in ents:
+                if e["day"] != win._last_day:
+                    tx.insert("end", f"── {e['day']} ({self._CHAT_DAYS[datetime.date.fromisoformat(e['day']).weekday()]}) ──\n", "day")
+                    win._last_day = e["day"]
+                    win._first_day = win._first_day or e["day"]
+                self._chat_insert(tx, "end", e)
+            tx.see("end")
+        else:
+            y = tx.yview()
+            chunk = []
+            prev = None
+            for e in ents:                              # 오래된 것부터 위에 끼워 넣기
+                if e["day"] != prev:
+                    chunk.append(("day", e["day"]))
+                    prev = e["day"]
+                chunk.append(("ent", e))
+            if prev == win._first_day and win._first_day is not None:
+                # 이미 맨 위에 같은 날짜 줄이 있으면 지우고 새로 (날짜 줄이 두 번 나오지 않게)
+                tx.delete("1.0", "2.0")
+            idx = "1.0"
+            for kind, v in chunk:
+                if kind == "day":
+                    s_ = f"── {v} ({self._CHAT_DAYS[datetime.date.fromisoformat(v).weekday()]}) ──\n"
+                    tx.insert(idx, s_, "day")
+                    idx = tx.index(f"{idx} + {len(s_)} chars")
+                else:
+                    idx = self._chat_insert(tx, idx, v)
+            if ents:
+                win._first_day = ents[0]["day"]
+                win._last_day = win._last_day or ents[-1]["day"]
+            if win._shown == 0:
+                tx.see("end")
+            else:
+                tx.yview_moveto(y[0])
+        if keep:
+            win._shown += len(ents)
+        tx.configure(state="disabled")
+
+    def _chat_insert(self, tx, idx, e):
+        if e["who"] == "me":
+            parts = ((f"나 · {e['time']}\n", "me_h"), (f" {e['text']} \n", "me"))
+        elif e["who"] == "act":
+            parts = ((f" ⚡ {e['text']} \n", "act"),)
+        else:
+            parts = ((f"🐶 {self.name} · {e['time']}\n", "sn_h"), (f" {e['text']} \n", "sn"))
+        for s_, tag in parts:
+            tx.insert(idx, s_, tag)
+            idx = tx.index(f"{idx} + {len(s_)} chars") if idx != "end" else "end"
+        return idx
+
+    def _chat_open_folder(self):
+        os.makedirs(self._chat_dir(), exist_ok=True)
+        try:
+            os.startfile(self._chat_dir())
+        except Exception:
+            self.show_notice_card("대화 기록 폴더", self._chat_dir(), copy_text=self._chat_dir())
+
+    def _chat_clear(self):
+        from tkinter import messagebox
+        win = getattr(self, "_chat_win", None)
+        if not messagebox.askyesno("대화 기록 지우기", f"{self.name}와 나눈 대화 기록(이 PC의 chat 폴더 txt)을 모두 지울까요?\n되돌릴 수 없어요.",
+                                   parent=win or self.root):
+            return
+        d = self._chat_dir()
+        for fn in (os.listdir(d) if os.path.isdir(d) else []):
+            if self._CHAT_FILE.match(fn):
+                try:
+                    os.remove(os.path.join(d, fn))
+                except OSError:
+                    pass
+        self._chat_day = None
+        self._chat_turn_t = 0                            # 아래 '지웠어요' 말이 다시 기록되지 않게
+        if win is not None:
+            win._tx.configure(state="normal")
+            win._tx.delete("1.0", "end")
+            win._tx.configure(state="disabled")
+            win._shown, win._last_day, win._first_day = 0, None, None
+        self.say_text("대화 기록을 모두 지웠어요.")
+
     def _quick_actions(self):
         """키 → (메뉴 이름, 할 일). 녹음·책은 지금 상태에 맞는 이름으로"""
         rec = getattr(self, "_rec", None)
@@ -25218,6 +26239,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         book_fn = (self._book_view if b else (lambda: self.book_open(last["path"])) if last else self.book_open)
         return {
             "ask": ("💬 스누피에게 물어보기", self.ask_ai),
+            "chat": ("💬 스누피와 수다 (채팅창)", self.chat_window),
             "memo": ("📝 메모 추가", self.add_memo_dialog),
             "alarm": ("⏰ 타이머·알람", self.add_alarm_dialog),
             "weather": ("☀ 날씨 보기", lambda: self._do_intent("weather", "")),
@@ -29342,6 +30364,12 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         tk.Button(btns, text="저장", command=save, width=8).pack(side="right", padx=6)
 
     def say_text(self, text):
+        if text and time.time() - getattr(self, "_chat_turn_t", 0) < 120 \
+                and not text.rstrip().endswith(("...", "…")) and text != "대답을 가져왔어요!":
+            try:
+                self._chat_log("snoopy", text)
+            except Exception:
+                pass
         cur = getattr(self, "_log_cur", None)
         if cur is not None:
             if not cur.get("reply"):
@@ -29451,6 +30479,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                 pass
         # ── 매일 쓰는 일 ──
         m.add_command(label=f"💬 {self.name}에게 물어보기" + (" (AI)" if self._ai_on() else ""), command=self.ask_ai)
+        m.add_command(label=f"🗨 {self.name}와 수다 (채팅창)…", command=self.chat_window)
         ll = getattr(self, "_last_local", None)
         if ll and time.time() - ll[1] < 600:     # 방금 스누피가 대화로 받은 말 → 판단 고치기
             m.add_command(label=f"↪ 방금 말 다르게 처리하기: “{ll[0][:16]}”",
@@ -29504,6 +30533,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         set_m.add_command(label=f"⚡ 스누피 더블클릭 기능: {self._quick_actions()[self._quick_key()][0]} (바꾸기)…",
                           command=self.quick_settings)
         self._alpha_menu(set_m)                   # 🌫 반투명
+        self._backup_menu(set_m)                  # 💾 기억 백업
         set_m.add_command(label="안내 카드 자리 처음처럼 (마지막 닫은 자리 잊기)", command=self.reset_card_pos)
         ai_m = tk.Menu(m, tearoff=0)
         brain_m = tk.Menu(m, tearoff=0)
@@ -29539,6 +30569,10 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         brain_m.add_checkbutton(label="대화에서 나에 대해 기억하기 (이름·반려동물·좋아하는 것)", variable=self.remember_var,
                                 command=lambda: self.toggle_conf_flag("remember_me", "이제 대화에서 들은 걸 기억할게요!",
                                                                       "이제 새로 기억하지 않을게요."))
+        self.talk_ask_var = tk.BooleanVar(value=self.conf.get("talk_ask", True))
+        brain_m.add_checkbutton(label="스누피가 먼저 물어보기 (점심·저녁·하루 마무리 · 하루 두 번까지)", variable=self.talk_ask_var,
+                                command=lambda: self.toggle_conf_flag("talk_ask", "가끔 제가 먼저 물어볼게요!",
+                                                                      "이제 먼저 묻지 않을게요."))
         me = self.conf.get("me") or {}
         n_me = sum(len(v) if isinstance(v, (list, dict)) else 1 for k, v in me.items() if v)
         brain_m.add_command(label=f"스누피가 기억하는 나 보기 ({n_me}개)...", command=self.open_me_card)
@@ -30062,6 +31096,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             M(lambda item: f"{self.name} 보이기" if self.hidden else f"{self.name} 숨기기",
               post(self.toggle_hidden), default=True),
             M(f"{self.name}에게 물어보기", post(self.ask_ai)),
+            M(f"🗨 {self.name}와 수다 (채팅창)", post(self.chat_window)),
             M(lambda item: (f"⏹ 녹음 끝내고 저장 ({stt_hms(self._rec_sec())})" if getattr(self, "_rec", None) else "🎙 녹음기…"),
               post(lambda: self.rec_stop() if getattr(self, "_rec", None) else self.rec_window())),
             M("● 녹음 바로 시작", post(lambda: self.rec_window(start=True)),
