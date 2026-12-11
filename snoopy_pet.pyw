@@ -1838,7 +1838,7 @@ def make_yorkie_icon(size=64):
 def make_tray_image(char=None):
     """트레이 아이콘: 사용자가 넣은 스누피 이미지 우선 사용, 없으면 스누피 스타일 기본 아이콘"""
     from PIL import Image, ImageDraw, ImageOps
-    for folder in image_folders():
+    for folder in picture_folders():
         for name in ("tray",):
             for ext in (".png", ".webp", ".gif", ".jpg", ".jpeg"):
                 p = os.path.join(folder, name + ext)
@@ -1933,6 +1933,14 @@ USER_IMG_DIR = os.path.join(CONF_DIR, IMAGE_DIR)   # 메뉴로 고른 그림이 
 
 def image_folders():
     return [USER_IMG_DIR, os.path.join(app_dir(), IMAGE_DIR)]
+
+
+_USER_IMG_OFF = False      # 트레이 → 모습 → '내가 넣은 그림 쓰기'를 끄면 True (그림 파일은 지우지 않고 쉬게만 함)
+
+
+def picture_folders():
+    """캐릭터 그림(걷기·쉬기·트레이 얼굴)을 찾는 폴더. '내가 넣은 그림'을 끄면 없음 → 고른 캐릭터 그림을 씀"""
+    return [] if _USER_IMG_OFF else image_folders()
 
 
 
@@ -7369,7 +7377,7 @@ def load_images(S, faces_right=True, char=None):
     """메뉴로 고른 그림 → exe 옆 pet_images 폴더 순서로 찾아서 좌/우 방향 이미지로 준비"""
     found = {}
     for name, _ in SLOTS:
-        for folder in image_folders():
+        for folder in picture_folders():
             for ext in (".png", ".webp", ".gif", ".jpg", ".jpeg"):
                 p = os.path.join(folder, name + ext)
                 if os.path.exists(p):
@@ -7482,6 +7490,7 @@ USER_GUIDE = (
 · 우클릭 → 메뉴. 자주 쓰는 일이 위에, 설정은 아래 ⚙ 설정에 있어요.
 · 작업표시줄 오른쪽 트레이 아이콘 → 숨기기·보이기, 성격(시크·보통·활발), 모습(이름·그림), 클릭하면 할 말, PC 켤 때 자동 실행, 종료.
 · 캐릭터 바꾸기: 트레이 아이콘 → 모습 → 캐릭터 고르기. 걷는 모습과 트레이·서포트 말풍선 얼굴이 함께 바뀌어요.
+  내가 넣은 그림을 쓰던 중이어도 캐릭터를 고르면 바로 바뀌어요. 넣은 그림은 지우지 않고, '내가 넣은 그림 쓰기'로 다시 켤 수 있어요.
 
 【화면 오른쪽의 '서포트' 말풍선】
 · 누르면 서포트 메뉴가 열려요: 지금 화면 도와줘 · 화면에서 말 찾기 · 책 읽기·이어 읽기 · PC 사용법 따라 하기 · 안전 검사.
@@ -7724,13 +7733,23 @@ class WaveStream:
         self.h = h
         self.bufs = []                                # [(머리, 소리)] 다 틀 때까지 붙잡아 둠
         self.written = 0                              # 지금까지 넣은 표본 수
+        self.base = 0                                 # 멈춤(reset) 때의 장치 위치 (멈춰도 위치가 0이 안 되는 장치 대비)
+        self.end_t = time.time()                      # 시계로 셈한 '넣은 소리가 다 끝나는 때'
         self.lock = threading.Lock()
 
-    def _played(self):
+    def _played_raw(self):
         t = self.MMTIME(2, 0, 0)                      # TIME_SAMPLES
         if self.w.waveOutGetPosition(self.h, self.ct.byref(t), self.ct.sizeof(t)) != 0 or t.wType != 2:
             return None
         return t.sample
+
+    def _played(self):
+        raw = self._played_raw()
+        if raw is None:
+            return None
+        if raw < self.base:                           # 위치가 0으로 돌아간 장치 (정상) → 기준도 0
+            self.base = 0
+        return raw - self.base
 
     def _tidy(self):
         keep = []
@@ -7754,25 +7773,34 @@ class WaveStream:
                 self.w.waveOutUnprepareHeader(self.h, self.ct.byref(hdr), self.ct.sizeof(hdr))
                 raise OSError("write")
             self.bufs.append((hdr, data))
-            self.written += len(pcm_bytes) // 2
+            n = len(pcm_bytes) // 2
+            self.written += n
+            self.end_t = max(self.end_t, time.time()) + n / self.sr
 
     def remaining(self):
-        """아직 안 나온 소리 길이(초)"""
+        """아직 안 나온 소리 길이(초). 장치가 알려 주는 위치가 시계와 1초 넘게 어긋나면 시계를 믿음
+        (멈췄다 다시 읽을 때 위치가 이상하게 나오는 장치에서 글자 표시가 소리보다 몇 분씩 앞서 가던 문제)"""
         with self.lock:
             self._tidy()
             if not self.bufs:
                 return 0.0
+            clock = max(0.0, self.end_t - time.time())
             pl = self._played()
             if pl is None:
-                return 0.0 if not self.bufs else 1.0
-            return max(0.0, (self.written - pl) / self.sr)
+                return clock
+            pos = (self.written - pl) / self.sr
+            if pos < 0 or abs(pos - clock) > 1.0:
+                return clock
+            return pos
 
     def reset(self):
         """멈추기 (넣어 둔 소리 모두 버림)"""
         with self.lock:
             self.w.waveOutReset(self.h)
             self._tidy()
-            self.written = 0                          # waveOutReset 하면 위치도 0으로
+            self.written = 0                          # waveOutReset 하면 위치도 0으로 …
+            self.base = self._played_raw() or 0       # … 안 되는 장치도 있어서 지금 위치를 기준으로
+            self.end_t = time.time()
 
     def close(self):
         try:
@@ -25901,6 +25929,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
         if ch not in CHARACTERS:
             ch = DEFAULT_CHARACTER
         globals()["_CUR_CHARACTER"] = ch                  # 트레이·창 아이콘 얼굴도 같은 캐릭터로
+        globals()["_USER_IMG_OFF"] = bool(self.conf.get("user_img_off"))
         self.imgs, warn = load_images(S, faces_right, ch)
         if self.imgs:
             iw = max(v["w"] for v in self.imgs.values() if isinstance(v, dict))
@@ -26186,11 +26215,29 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
         except Exception as e:
             self.say_text(f"그림을 읽지 못했어요: {e}")
             return
+        self.conf["user_img_off"] = False                  # 그림을 새로 넣었으면 그 그림을 씀
+        save_conf(self.conf)
         self.reload_images()
 
-    def _has_user_images(self):
+    def _has_user_images(self, any_state=False):
+        """내가 넣은 그림이 있고 쓰는 중인지 (any_state=True면 꺼 둔 것도 포함: 파일이 있는지만)"""
+        if not any_state and self.conf.get("user_img_off"):
+            return False
         return any(os.path.exists(os.path.join(f, name + ext)) for name, _ in SLOTS for f in image_folders()
                    for ext in (".png", ".webp", ".gif", ".jpg", ".jpeg"))
+
+    def toggle_user_images(self):
+        """트레이 → 모습 → '내가 넣은 그림 쓰기' (끄면 고른 캐릭터 그림 · 파일은 그대로 둠)"""
+        off = not self.conf.get("user_img_off")
+        if not off and not self._has_user_images(any_state=True):
+            self.say_text("넣은 그림이 아직 없어요. 트레이 → 모습 → '그림 고르기'로 넣거나, "
+                          "'그림 저장 폴더 열기'로 연 pet_images 폴더에 walk1.png 같은 이름으로 넣어 주세요.")
+            return
+        self.conf["user_img_off"] = off
+        save_conf(self.conf)
+        label = char_def(self.conf.get("character", DEFAULT_CHARACTER))["label"].split(" (")[0]
+        self.reload_images(f"{label} 그림으로 바꿨어요! 내가 넣은 그림은 지우지 않고 그대로 있어요." if off
+                           else "내가 넣은 그림으로 바꿨어요!")
 
     def set_character(self, key):
         """트레이 → 모습 → 캐릭터 고르기 (내가 넣은 그림이 있으면 그 그림이 먼저)"""
@@ -26201,20 +26248,19 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
         label = CHARACTERS[key]["label"].split(" (")[0]
         c_ = ord(label[-1]) - 0xAC00
         ro = "으로" if 0 <= c_ < 11172 and c_ % 28 not in (0, 8) else "로"     # 받침 있으면 '으로' (ㄹ 받침은 '로')
-        if self._has_user_images():
-            self.refresh_tray()
-            self.say_text(f"{label}{ro} 정했어요. 지금은 내가 넣은 그림을 쓰는 중이라, "
-                          "트레이 → 모습 → '기본 그림으로 돌아가기'를 누르면 바뀌어요.")
+        if self._has_user_images():                        # 캐릭터를 고르면 그 캐릭터로 (넣은 그림은 지우지 않고 쉬게만)
+            self.conf["user_img_off"] = True
+            save_conf(self.conf)
+            self.reload_images(f"{label}{ro} 바뀌었어요! 내가 넣은 그림은 그대로 있어요 "
+                               "(트레이 → 모습 → '내가 넣은 그림 쓰기'로 다시 쓸 수 있어요).")
             return
         self.reload_images(f"{label}{ro} 바뀌었어요!")
 
     def reset_images(self):
-        try:
-            for f in os.listdir(USER_IMG_DIR):
-                os.remove(os.path.join(USER_IMG_DIR, f))
-        except Exception:
-            pass
-        self.reload_images("원래 모습으로 돌아왔어요!")
+        """기본 그림으로 돌아가기: 넣은 그림 파일은 지우지 않고 '쓰지 않음'으로만 (exe 옆 폴더 그림도 함께)"""
+        self.conf["user_img_off"] = True
+        save_conf(self.conf)
+        self.reload_images("원래 모습으로 돌아왔어요! 넣은 그림은 지우지 않고 그대로 있어요.")
 
     def toggle_faces(self):
         self.conf["faces_left"] = not self.conf.get("faces_left")
@@ -26761,6 +26807,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
             pystray.Menu.SEPARATOR,
             M("넣은 그림이 왼쪽을 보고 있어요", post(self.toggle_faces),
               checked=lambda item: bool(self.conf.get("faces_left"))),
+            M("내가 넣은 그림 쓰기", post(self.toggle_user_images),
+              checked=lambda item: not self.conf.get("user_img_off")),   # 폴더에 직접 넣은 뒤에도 바로 보이게 늘 표시
             M("기본 그림으로 돌아가기", post(self.reset_images)),
             M("그림 저장 폴더 열기", post(self.open_image_folder)),
             pystray.Menu.SEPARATOR,
@@ -26835,6 +26883,19 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin):
             if lk is not None and lk.acquire(timeout=6):
                 self._nat_eng = None
                 lk.release()
+        except Exception:
+            pass
+        try:                                                  # 읽어 주기 소리 파일 정리 (스누피가 만든 임시 소리만 · 다음에 켜면 새로 만듦)
+            st = self.__dict__.get("_wst")
+            if st is not None:
+                st.close()
+            d = os.path.join(CONF_DIR, "support_tmp")
+            for f in os.listdir(d):
+                if re.fullmatch(r"(book_\d+|tts_\d+)\.wav", f):
+                    try:
+                        os.remove(os.path.join(d, f))
+                    except Exception:
+                        pass
         except Exception:
             pass
         if self.tray:
