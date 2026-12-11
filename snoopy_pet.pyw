@@ -30,6 +30,7 @@ import hashlib
 import unicodedata
 import random
 import collections
+import email.utils
 import math
 import os
 import sys
@@ -7688,6 +7689,8 @@ PageUp/PageDown 쪽 넘기기 · Ctrl+휠 확대 · Ctrl+F 찾기 · B 책갈피
 
     ("ai", "🔌 AI 연결", """AI를 연결하지 않아도 스누피는 대부분의 일을 무료로 해요. AI가 필요한 질문을 하면 그때 안내 카드가 떠요.
 · 메일 정리도 AI 없이 돼요 (Google 계정 연결 필요): '광고 메일 지워 줘', '스팸함 비워 줘', '소셜 메일 정리해 줘'.
+· 📬 '기본 메일함 정리해 줘': 최근 1,000개를 보낸 사람별로 세어 목록을 보여 줘요. 고른 보낸 사람 메일만 휴지통으로
+  (처음엔 구글 서버 때문에 3~4분쯤 걸려요). 기억해 둔 보낸 사람은 '내 광고 메일 지워 줘' 한마디로 정리해요.
   찾은 메일 목록을 먼저 보여 주고, 고른 것만 휴지통으로 옮겨요 (30일 안에 Gmail에서 되살릴 수 있어요).
 
 【고를 수 있는 AI】
@@ -27037,6 +27040,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         if not creds:
             return "Google 계정이 연결되어 있지 않아요. 메뉴에서 Google 계정 로그인을 먼저 해 주세요."
         query = query or ""
+        if query:                                          # 검색어 방식: 방금 옮긴 메일은 처음부터 뺌 (검색 색인 늦음)
+            exclude = set(exclude) | self._recent_trashed()
         try:
             n = min(max(int(max_results), 1), self.MAIL_MAX)
             gmail = build("gmail", "v1", credentials=creds)
@@ -27123,11 +27128,16 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         t = (prompt or "").strip()
         if len(t) > 50 or not self.MAIL_CLEAN.search(t) or re.search(r"어떻게|방법|법\s*알려|하는\s*법|할\s*일|메모|주소", t):
             return False
-        kind = next(((q, lab) for pat, q, lab in self.MAIL_KINDS if re.search(pat, t)), None)
         self._log_route("메일 정리 (AI 없이)")
+        if re.search(r"내\s*광고|내가\s*고른|기억(?:한|해\s*둔)\s*(?:보낸|광고)", t):
+            kind = "mine"
+        elif re.search(r"기본\s*(?:메일|편지)|받은\s*편지함|받은\s*메일함|보낸\s*사람", t):
+            kind = "senders"
+        else:
+            kind = next(((q, lab) for pat, q, lab in self.MAIL_KINDS if re.search(pat, t)), None)
         if kind is None:
-            self.say_text("어떤 메일을 정리할까요? '광고 메일 지워 줘', '스팸함 비워 줘', '소셜 메일 정리해 줘'처럼 말해 주세요. "
-                          "지우기 전에 꼭 목록을 보여 드리고 물어봐요.")
+            self.say_text("어떤 메일을 정리할까요? '광고 메일 지워 줘', '스팸함 비워 줘', '기본 메일함 정리해 줘'(보낸 사람 고르기), "
+                          "'내 광고 메일 지워 줘'처럼 말해 주세요. 지우기 전에 꼭 목록을 보여 드리고 물어봐요.")
             return True
         if not self.get_google_creds(interactive=False):
             self.say_text("Google 계정이 연결되어 있지 않아요. 우클릭 → AI 연결하기 → Google 계정 (메일·캘린더)에서 먼저 로그인해 주세요.")
@@ -27140,10 +27150,20 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                 "우클릭 → 🔌 AI 연결하기 → Google 계정 (메일·캘린더) → 계정 바꾸기…에서 같은 계정으로 한 번 다시 "
                 "로그인하고, 'Gmail 메일 보기·수정' 권한을 체크해 주세요. 그다음 다시 말해 주시면 돼요.")
             return True
+        if kind == "senders":
+            self.q.put(self.mail_sender_window)
+            return True
+        if kind == "mine":
+            mine = [a for a in (self.conf.get("my_ad_senders") or []) if "@" in a]
+            if not mine:
+                self.say_text("아직 '내 광고 목록'이 비어 있어요. '기본 메일함 정리해 줘'라고 하면 보낸 사람 목록에서 고르고 기억할 수 있어요.")
+                return True
+            self._mail_clean_run(None, "내 광고 목록 메일", query=self._from_query(mine), base=["INBOX"])
+            return True
         self._mail_clean_run(*kind)
         return True
 
-    def _mail_clean_run(self, label, lab):
+    def _mail_clean_run(self, label, lab, query=None, base=None):
         """라벨(label)의 메일을 최신 순으로 100개 찾아 확인 창. (지우는 건 확인 창에서 누른 뒤에만)
         확인 창의 '끝까지 반복'을 켜 두면 같은 종류가 없어질 때까지 이어서 휴지통으로 (별표·선택 해제한 메일은 빼고)"""
         n = self.MAIL_FIRST
@@ -27151,17 +27171,284 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
 
         def work():
             self._untrusted_turn = True
-            r = self._find_emails_core(None, [label], n)
+            r = self._find_emails_core(query, base if query else [label], n, no_star=bool(query))
             found = list(getattr(self, "_last_found_ids", []) or [])
             if not found:
                 msg = (f"{lab}이 없어요. 깨끗해요! ✨" if "없어요" in r else r[:120])
                 self.q.put(lambda: self.say_text(msg))
                 return
-            self._mail_clean_ctx = {"ids": set(found), "label": label, "lab": lab}
-            self.request_trash_emails(all_found=True)
+            self._mail_clean_ctx = {"ids": set(found), "label": label, "lab": lab, "query": query, "base": base}
+            items = [(i, *self._found_emails[i]) for i in found if i in self._found_emails]
+            unsel = {i for i, _, subj in items if query and self.MAIL_SAFE_RX.search(subj or "")}
+            self.q.put(lambda it=items, u=unsel: self.open_trash_confirm(it, unselect=u))
             more = " (더 있어요 · 확인 창의 '끝까지 반복'이 켜져 있으면 없어질 때까지 정리해요)" if getattr(self, "_last_found_more", False) else ""
             self.q.put(lambda: self.say_text(f"{lab} {len(found)}개를 찾았어요{more}. 확인 창에서 고른 것만 휴지통으로 옮겨요."))
         threading.Thread(target=work, daemon=True).start()
+
+    # ---------- 📬 기본 메일함 정리: 보낸 사람 목록에서 골라 휴지통으로 ----------
+    MAIL_SCAN = 1000                                   # 최근 1,000개까지 보낸 사람 세기
+    MAIL_SAFE_RX = re.compile(r"보안|로그인|인증|비밀\s*번호|결제|영수증|청구|security|sign[\s-]?in|log[\s-]?in|verif|"
+                              r"password|receipt|invoice|billing|two[\s-]?factor|2fa|otp", re.I)
+    MAIL_WARN_DOM = ("google.com", "github.com", "apple.com", "microsoft.com", "paypal.", "naver.com", "kakao",
+                     "toss", "bank", "card", "gov", "go.kr")
+
+    @staticmethod
+    def _from_query(addrs):
+        """보낸 사람 주소들 → Gmail 검색어 from:(a OR b)"""
+        clean = [re.sub(r"[^\w.@+\-]", "", a) for a in addrs]
+        return "from:(" + " OR ".join(a for a in clean if a) + ")"
+
+    def _sender_cache_path(self):
+        return os.path.join(CONF_DIR, "mail_senders.json")
+
+    def _sender_cache_load(self):
+        try:
+            with open(self._sender_cache_path(), encoding="utf-8") as f:
+                d = json.load(f)
+            return d if isinstance(d, dict) else {}
+        except Exception:
+            return {}
+
+    def _sender_cache_save(self, cache):
+        try:
+            os.makedirs(CONF_DIR, exist_ok=True)
+            tmp = self._sender_cache_path() + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(cache, f, ensure_ascii=False)
+            os.replace(tmp, self._sender_cache_path())
+        except Exception:
+            pass
+
+    def mail_sender_window(self):
+        """'기본 메일함 정리해 줘' → 최근 1,000개를 보낸 사람별로 세어 목록 창. 고른 보낸 사람 메일만 확인 창 → 휴지통"""
+        if not self.get_google_creds(interactive=False):
+            self.say_text("Google 계정이 연결되어 있지 않아요. 우클릭 → AI 연결하기 → Google 계정 (메일·캘린더)에서 먼저 로그인해 주세요.")
+            return
+        old = getattr(self, "_snd_win", None)
+        try:
+            if old and old.winfo_exists():
+                old.lift()
+                return
+        except Exception:
+            pass
+        self.say_text("기본 메일함 보낸 사람을 세고 있어요… 구글 서버가 천천히 보내 줘서 처음엔 3~4분쯤 걸려요.")
+        st = self._snd = {"order": [], "info": {}, "done": 0, "total": 0, "cancel": False, "finished": False,
+                          "checked": {a.lower() for a in (self.conf.get("my_ad_senders") or [])}}
+        win = self._snd_win = CardWin(self.root, self)
+        win.title(f"{self.name} - 기본 메일함 정리 (보낸 사람 고르기)")
+        win.attributes("-topmost", True)
+        f = tk.Frame(win, padx=14, pady=12)
+        f.pack(fill="both", expand=True)
+        tk.Label(f, text="📬 기본 메일함 보낸 사람", font=("맑은 고딕", 10, "bold"), anchor="w").pack(fill="x")
+        status = tk.Label(f, text="메일 목록을 받는 중…", font=("맑은 고딕", 9), fg="#5f6368", anchor="w", justify="left")
+        status.pack(fill="x")
+        tk.Label(f, text="⏳ 구글 서버가 한 번에 많이 보내 주지 않아서, 처음엔 1,000개 세는 데 3~4분쯤 걸려요. "
+                         "세는 동안 먼저 골라도 돼요. (한 번 센 메일은 기억해서 다음엔 금방 끝나요)",
+                 font=("맑은 고딕", 8), fg="#b06000", anchor="w", justify="left", wraplength=640).pack(fill="x", pady=(2, 6))
+        bar = tk.Frame(f)
+        bar.pack(fill="x", pady=(0, 4))
+        tk.Label(bar, text="🔍", font=("맑은 고딕", 9)).pack(side="left")
+        find_var = tk.StringVar()
+        tk.Entry(bar, textvariable=find_var, width=24, font=("맑은 고딕", 9)).pack(side="left", padx=(2, 10))
+        sort_var = tk.StringVar(value="count")
+        tk.Radiobutton(bar, text="많은 순", variable=sort_var, value="count", font=("맑은 고딕", 9),
+                       command=lambda: refresh()).pack(side="left")
+        tk.Radiobutton(bar, text="이름 순", variable=sort_var, value="name", font=("맑은 고딕", 9),
+                       command=lambda: refresh()).pack(side="left")
+        box = tk.Frame(f)
+        box.pack(fill="both", expand=True)
+        cols = ("chk", "name", "addr", "n", "subj")
+        tv = ttk.Treeview(box, columns=cols, show="headings", height=14, selectmode="none")
+        for c, t_, w_, anc in (("chk", "고르기", 52, "center"), ("name", "보낸 사람", 170, "w"), ("addr", "주소", 210, "w"),
+                               ("n", "메일", 56, "e"), ("subj", "최근 제목", 260, "w")):
+            tv.heading(c, text=t_)
+            tv.column(c, width=w_, anchor=anc, stretch=(c == "subj"))
+        sb = ttk.Scrollbar(box, orient="vertical", command=tv.yview)
+        tv.configure(yscrollcommand=sb.set)
+        tv.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        tv.tag_configure("on", background="#e8f0fe")
+        sel_lbl = tk.Label(f, text="", font=("맑은 고딕", 9, "bold"), anchor="w")
+        sel_lbl.pack(fill="x", pady=(6, 0))
+        remember = tk.BooleanVar(value=True)
+        tk.Checkbutton(f, variable=remember, font=("맑은 고딕", 9), anchor="w",
+                       text="고른 보낸 사람을 '내 광고 목록'에 기억하기 (다음부터 '내 광고 메일 지워 줘' 한마디로)").pack(fill="x")
+        tk.Label(f, text="⚠ = 보안·로그인·결제 메일도 보내는 곳이에요. 그런 제목의 메일은 지울 때 처음부터 빼 둬요.",
+                 font=("맑은 고딕", 8), fg="#5f6368", anchor="w").pack(fill="x")
+        row = tk.Frame(f)
+        row.pack(fill="x", pady=(8, 0))
+        go_btn = tk.Button(row, text="선택한 보낸 사람 메일 휴지통으로…", bg="#d93025", fg="white", padx=10, state="disabled")
+        go_btn.pack(side="right")
+        tk.Button(row, text="닫기", padx=10, command=lambda: close()).pack(side="right", padx=6)
+        tk.Button(row, text="전체 해제", padx=6, command=lambda: (st["checked"].clear(), refresh())).pack(side="left")
+
+        def groups():
+            g = {}
+            for mid in st["order"]:
+                inf = st["info"].get(mid)
+                if not inf:
+                    continue
+                key = inf[0]
+                e = g.setdefault(key, {"name": inf[1] or key, "ids": [], "subj": inf[2], "warn": False})
+                e["ids"].append(mid)
+                if self.MAIL_SAFE_RX.search(inf[2] or "") or any(d in key for d in self.MAIL_WARN_DOM):
+                    e["warn"] = True
+            return g
+
+        def refresh():
+            try:
+                if not win.winfo_exists():
+                    return
+            except Exception:
+                return
+            g = st["g"] = groups()
+            q = find_var.get().strip().lower()
+            keys = [k for k, e in g.items() if not q or q in e["name"].lower() or q in k]
+            if sort_var.get() == "name":
+                keys.sort(key=lambda k: g[k]["name"].lower())
+            else:
+                keys.sort(key=lambda k: (-len(g[k]["ids"]), g[k]["name"].lower()))
+            have = set(tv.get_children())
+            for k in have - set(keys):
+                tv.delete(k)
+            for i, k in enumerate(keys):
+                e = g[k]
+                on = k in st["checked"]
+                vals = ("☑" if on else "☐", ("⚠ " if e["warn"] else "") + e["name"][:40], k[:48],
+                        f"{len(e['ids'])}개", (e["subj"] or "")[:60])
+                if k in have:
+                    tv.item(k, values=vals, tags=("on",) if on else ())
+                    tv.move(k, "", i)
+                else:
+                    tv.insert("", i, iid=k, values=vals, tags=("on",) if on else ())
+            picked = [k for k in st["checked"] if k in g]
+            n = sum(len(g[k]["ids"]) for k in picked)
+            sel_lbl.config(text=f"선택: {len(picked)}명 · 메일 {n}개" + (" (+ 세지 않은 더 오래된 메일도 끝까지 찾아요)" if picked else ""))
+            go_btn.config(state="normal" if picked else "disabled")
+            if st["finished"]:
+                status.config(text=f"최근 {st['total']:,}개 · 보낸 사람 {len(g)}명 (다 셌어요)")
+            else:
+                status.config(text=f"보낸 사람 세는 중… {st['done']:,} / {st['total']:,}개 · 지금까지 {len(g)}명")
+
+        def toggle(e):
+            k = tv.identify_row(e.y)
+            if not k:
+                return
+            st["checked"].symmetric_difference_update({k})
+            refresh()
+
+        tv.bind("<ButtonRelease-1>", toggle)
+        find_var.trace_add("write", lambda *a: refresh())
+
+        def close():
+            st["cancel"] = True
+            try:
+                win.destroy()
+            except Exception:
+                pass
+
+        win.protocol("WM_DELETE_WINDOW", close)
+
+        def go():
+            g = st.get("g") or groups()
+            picked = [k for k in st["checked"] if k in g]
+            if not picked:
+                return
+            if remember.get():
+                mine = [a for a in (self.conf.get("my_ad_senders") or []) if a.lower() not in g or a.lower() in picked]
+                low = [a.lower() for a in mine]
+                mine += [k for k in picked if k not in low]
+                self.conf["my_ad_senders"] = mine
+                save_conf(self.conf)
+            items = []
+            for k in picked:
+                for mid in g[k]["ids"]:
+                    inf = st["info"][mid]
+                    self._found_emails[mid] = (f"{inf[1]} <{inf[0]}>", inf[2] or "(제목 없음)")
+                    if not inf[3]:                       # 별표 메일은 목록에도 안 넣음
+                        items.append((mid, *self._found_emails[mid]))
+            unsel = {mid for mid, _, subj in items if self.MAIL_SAFE_RX.search(subj or "")}
+            names = ", ".join(g[k]["name"] for k in picked[:3]) + (f" 외 {len(picked) - 3}명" if len(picked) > 3 else "")
+            self._mail_clean_ctx = {"ids": {i for i, _, _ in items}, "label": None, "lab": f"{names} 메일",
+                                    "query": self._from_query(picked), "base": ["INBOX"]}
+            close()
+            if not items:
+                self.say_text("고른 보낸 사람 메일이 모두 별표 메일이라 건드리지 않았어요.")
+                return
+            self.say_text(f"{names} 메일 {len(items)}개예요. 확인 창에서 고른 것만 휴지통으로 옮겨요.")
+            self.open_trash_confirm(items, unselect=unsel)
+
+        go_btn.configure(command=go)
+        self._place_clear_of_pet(win)
+        refresh()
+
+        def tick():                                      # 세는 동안 1초마다 목록 새로
+            try:
+                if not win.winfo_exists():
+                    return
+            except Exception:
+                return
+            refresh()
+            if not st["finished"]:
+                win.after(1000, tick)
+            elif not st.get("told"):
+                st["told"] = True
+                g = st.get("g") or {}
+                self.say_text(f"다 셌어요! 기본 메일함 최근 {st['total']:,}개, 보낸 사람 {len(g)}명이에요. 정리할 보낸 사람을 골라 주세요.")
+
+        win.after(1000, tick)
+        threading.Thread(target=self._sender_scan, args=(st,), daemon=True).start()
+
+    def _sender_scan(self, st):
+        """기본 메일함 최근 1,000개의 보낸 사람·제목을 셈 (한 번 센 건 PC에 기억 → 새 메일만). 본문은 안 읽음"""
+        self._untrusted_turn = True                       # 메일 정보를 읽는 중 → PC 조작 잠금
+        try:
+            creds = self.get_google_creds(interactive=False)
+            gmail = build("gmail", "v1", credentials=creds)
+            ids, token = [], None
+            while len(ids) < self.MAIL_SCAN and not st["cancel"]:
+                self._gm_spend(self.GM_COST["list"])
+                r = gmail.users().messages().list(userId="me", labelIds=["INBOX", "CATEGORY_PERSONAL"],
+                                                  maxResults=min(500, self.MAIL_SCAN - len(ids)),
+                                                  pageToken=token).execute()
+                ids += [m["id"] for m in r.get("messages", [])]
+                token = r.get("nextPageToken")
+                if not token:
+                    break
+            cache = self._sender_cache_load()
+            for i in ids:
+                if i in cache and isinstance(cache[i], list) and len(cache[i]) == 4:
+                    st["info"][i] = tuple(cache[i])
+            st["order"], st["total"], st["done"] = ids, len(ids), len(st["info"])
+            todo = [i for i in ids if i not in st["info"]]
+
+            def cb(rid, resp, exc):
+                if exc is not None or not resp:
+                    return
+                h = {x["name"]: x["value"] for x in resp.get("payload", {}).get("headers", [])}
+                name, addr = email.utils.parseaddr(h.get("From", ""))
+                addr = (addr or h.get("From", "") or "알 수 없음").strip().lower()[:120]
+                name = re.sub(r"\s+", " ", (name or addr.split("@")[0])).strip()[:60]
+                rec = (addr, name, (h.get("Subject") or "")[:100], "STARRED" in (resp.get("labelIds") or []))
+                st["info"][rid] = rec
+                cache[rid] = list(rec)
+                st["done"] += 1
+
+            for k in range(0, len(todo), 60):             # 60개씩: 창을 닫으면 바로 멈춤
+                if st["cancel"]:
+                    break
+                part = todo[k:k + 60]
+                reqs = [(i, gmail.users().messages().get(userId="me", id=i, format="metadata",
+                                                         metadataHeaders=["From", "Subject"])) for i in part]
+                self._gmail_batch(gmail, reqs, cb, size=12, cost=self.GM_COST["get"])
+                if k and k % 300 == 0:
+                    self._sender_cache_save({i: cache[i] for i in ids if i in cache})
+            self._sender_cache_save({i: cache[i] for i in ids if i in cache})   # 지금 받은편지함에 있는 것만 남김
+        except Exception as e:
+            self._save_last_error(str(e))
+            self.q.put(lambda m=str(e)[:80]: self.say_text(f"보낸 사람을 세다가 문제가 생겼어요: {m}"))
+        finally:
+            st["finished"] = True
 
     def _mail_clean_more_card(self, label, lab, left_more):
         """정리하고도 같은 종류 메일이 남았을 때: [이어서 찾기] (다시 확인 창이 뜸)"""
@@ -27192,7 +27479,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         self.q.put(lambda it=items: self.open_trash_confirm(it))
         return f"{len(items)}개 메일에 대한 확인 창을 띄웠어요. 사용자가 확인하면 휴지통으로 옮겨져요."
 
-    def open_trash_confirm(self, items):
+    def open_trash_confirm(self, items, unselect=()):
         win = CardWin(self.root, self)
         win.title(f"{self.name} - 메일 휴지통으로 옮기기")
         win.attributes("-topmost", True)
@@ -27216,6 +27503,14 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             who = re.sub(r"\s*<[^>]+>", "", sender)[:24]
             lb.insert("end", f"{subject[:50]}  ·  {who}")
         lb.select_set(0, "end")
+        for k, it in enumerate(items):                   # 보안·로그인·결제 메일 등: 처음부터 선택 해제
+            if it[0] in unselect:
+                lb.select_clear(k)
+                lb.itemconfig(k, fg="#9aa0a6")
+        if unselect:
+            tk.Label(frame, text=f"🔒 보안·로그인·인증·결제·영수증 같은 메일 {len(unselect)}개는 처음부터 빼 두었어요 (회색). "
+                                 "정말 지우려면 직접 골라요.", font=("맑은 고딕", 8), fg="#b06000", anchor="w",
+                     justify="left", wraplength=520).pack(fill="x", pady=(4, 0))
 
         def refresh(e=None):
             title_lbl.config(text=f"메일 {len(items)}개 중 {len(lb.curselection())}개를 휴지통으로 옮길까요?")
@@ -27300,7 +27595,15 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             for rnd in range(self.MAIL_ROUNDS):
                 if self._mail_stop:
                     break
-                nxt = self._next_clean_ids(gmail, ctx["label"], skip | stars)
+                if ctx.get("query"):
+                    self._find_emails_core(ctx["query"], ctx.get("base"), self.MAIL_MAX, exclude=skip | stars | moved,
+                                           no_star=True)   # 방금 옮긴 것은 목록 단계에서 빼서 (검색 색인 늦음 대비)
+                    nxt = [i for i in (getattr(self, "_last_found_ids", []) or []) if i not in skip]
+                    safe = {i for i in nxt if self.MAIL_SAFE_RX.search((self._found_emails.get(i) or ("", ""))[1] or "")}
+                    skip |= safe                         # 보안·결제 메일은 반복 중에도 안 건드림
+                    nxt = [i for i in nxt if i not in safe]
+                else:
+                    nxt = self._next_clean_ids(gmail, ctx["label"], skip | stars)
                 if nxt and set(nxt) <= moved and getattr(self, "_bulk_trash_ok", True):
                     self._bulk_trash_ok = False          # 한꺼번에 옮기기가 실제론 안 먹힘 → 하나씩으로
                     moved -= set(nxt)
@@ -27342,7 +27645,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             msg += f" {fail}개는 옮기지 못했어요. 잠시 뒤 다시 부탁해 주세요."
         self.q.put(lambda m=msg: self.say_text(m))
         self._mail_clean_ctx = None
-        if ctx and not ctx.get("repeat") and done and not perm:    # 반복을 끈 경우: 남았으면 [이어서 찾기]
+        if ctx and not ctx.get("repeat") and done and not perm and ctx.get("label"):   # 반복을 끈 경우: 남았으면 [이어서 찾기]
             try:
                 kw = dict(userId="me", labelIds=[ctx["label"]], maxResults=10)
                 if ctx["label"] == "SPAM":
@@ -27476,6 +27779,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             if pending and getattr(self, "_bulk_trash_ok", True):   # 속도 제한으로 남은 것: 다음 차례에
                 for i in done:
                     self._found_emails.pop(i, None)
+                self._remember_trashed(done)
                 return done, perm, []
         # 1차: 20개씩 → 속도 제한 걸린 것만 10개씩(3초 쉬고) → 5개씩(8초) → 5개씩(15초)
         # 계량기가 한도 바로 아래로 보내므로 보통은 첫 차례에 끝남. 그래도 막히면 쉬었다 다시(안전장치)
@@ -27510,9 +27814,26 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             pending = retry
         for i in done:
             self._found_emails.pop(i, None)
+        self._remember_trashed(done)
         if last_err["text"]:
             self._save_last_error(last_err["text"])
         return done, perm, other
+
+    def _remember_trashed(self, ids):
+        """방금 휴지통으로 옮긴 메일 (1시간 기억): Gmail 검색이 몇 분 늦게 바뀌어서 또 나오는 것을 미리 뺌"""
+        now = time.time()
+        rec = getattr(self, "_trashed_recent", None)
+        if rec is None:
+            rec = self._trashed_recent = {}
+        for i in ids:
+            rec[i] = now
+        for i in [k for k, t in rec.items() if now - t > 3600]:
+            rec.pop(i, None)
+
+    def _recent_trashed(self):
+        rec = getattr(self, "_trashed_recent", None) or {}
+        now = time.time()
+        return {k for k, t in rec.items() if now - t <= 3600}
 
     # ---------- Gemini 붐빔(503) 대비: 재시도 → 예비 모델 ----------
     @staticmethod
