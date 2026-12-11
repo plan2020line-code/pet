@@ -27466,7 +27466,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             ids, token = [], None
             while len(ids) < self.MAIL_SCAN and not st["cancel"]:
                 self._gm_spend(self.GM_COST["list"])
-                r = gmail.users().messages().list(userId="me", labelIds=["INBOX", "CATEGORY_PERSONAL"],
+                # 기본 탭: CATEGORY_PERSONAL 꼬리표는 Gmail이 빠뜨리는 메일이 많아서 검색(category:primary)으로 찾음
+                r = gmail.users().messages().list(userId="me", labelIds=["INBOX"], q="category:primary",
                                                   maxResults=min(500, self.MAIL_SCAN - len(ids)),
                                                   pageToken=token).execute()
                 ids += [m["id"] for m in r.get("messages", [])]
