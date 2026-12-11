@@ -7906,7 +7906,7 @@ PageUp/PageDown 쪽 넘기기 · Ctrl+휠 확대 · Ctrl+F 찾기 · B 책갈피
 · 몰래 바뀌면 안 되는 설정: 방화벽 · 사용자 계정 컨트롤(UAC) · 프록시 · hosts 파일 · 원격 데스크톱.
   [알고 있어요]를 누르면 그 값이 다시 바뀔 때까지 조용히 있어요.
 · 브라우저(크롬·엣지·웨일·브레이브): 알림을 허용한 사이트나 확장 프로그램이 새로 생기면 알려 줘요 (읽기만 해요).
-· 지금 검사: 서포트 말풍선 → 안전 검사, 또는 ⚙ 설정 → 🛡 안전 지킴이. 결과를 한 장으로 보여 주고,
+· 지금 검사: 서포트 말풍선 → 안전 검사, 또는 우클릭 → 🛡 안전 지킴이. 결과를 한 장으로 보여 주고,
   [🔍 Windows 보안으로 빠른 검사]도 바로 누를 수 있어요.
 
 【스누피가 절대 하지 않는 일】
@@ -14085,7 +14085,7 @@ class PcHelperMixin:
             ok.append(name)
         self.conf["pc_remote_ok"] = ok
         save_conf(self.conf)
-        self.say_text("알겠어요. 이 프로그램은 다음부터 알리지 않을게요. (우클릭 → ⚙ 설정 → 안전 지킴이에서 되돌릴 수 있어요)")
+        self.say_text("알겠어요. 이 프로그램은 다음부터 알리지 않을게요. (우클릭 → 🛡 안전 지킴이에서 되돌릴 수 있어요)")
 
     def _pc_dl_dir(self):
         return os.path.join(os.path.expanduser("~"), "Downloads")
@@ -15411,7 +15411,7 @@ class PcHelperMixin:
         m.add_cascade(label="🖥 PC 사용법 따라 하기", menu=sub)
 
     def _pc_menu(self, m):
-        """⚙ 설정 안: PC가 서툰 분 도와주기 · 안전 지킴이"""
+        """⚙ 설정 안: PC가 서툰 분 도와주기 (안전 지킴이는 첫 메뉴로 옮김)"""
         sub = tk.Menu(m, tearoff=0)
         self._pc_nov_var = tk.BooleanVar(value=self._pc_novice())
         sub.add_checkbutton(label="PC가 아직 서툴러요 (늘 옆에서 도와주기)", variable=self._pc_nov_var,
@@ -15423,6 +15423,9 @@ class PcHelperMixin:
                                              save_conf(self.conf)))
         sub.add_command(label="처음처럼 다시 천천히 알려 주기", command=self.pc_reset_level)
         m.add_cascade(label="🖥 PC가 서툰 분 도와주기" + (" · 늘 도와줌" if self._pc_novice() else ""), menu=sub)
+
+    def _safety_menu(self, m):
+        """🛡 안전 지킴이 (첫 메뉴 · 책 읽기 밑)"""
         sf = tk.Menu(m, tearoff=0)
         self._pc_safe_var = tk.BooleanVar(value=self.conf.get("pc_safety", True))
         sf.add_checkbutton(label="안전 지킴이 켜기 (원격 프로그램·가짜 경고·가짜 사이트·받은 파일·설정·브라우저)", variable=self._pc_safe_var,
@@ -27110,7 +27113,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         "③ 고치기: 표에서 단계를 더블클릭하면 값(초·키·위치)을 바꿀 수 있어요.\n"
         "   ▲ ▼ 로 순서를 바꾸고, [빼기]로 단계를 지워요.\n"
         "④ 반복 횟수를 정하고 [저장] → [▶ 시험 실행]으로 한 번 돌려 보세요.\n\n"
-        "【실행하기】 스누피 우클릭 → 🚀 프로그램 열기·매크로 → 매크로 → 매크로 이름\n"
+        "【실행하기】 스누피 우클릭 → ⚙ 설정 → 🚀 프로그램 열기·매크로 → 매크로 → 매크로 이름\n"
         "   → 지금 실행(5초 뒤) / 몇 분 뒤 실행 / 시각 정해서 실행(예: 15:30)\n\n"
         "【멈추기】 Ctrl + Alt + S  또는  마우스를 화면 왼쪽 위 모서리로 휙\n\n"
         "【주의】 클릭 위치는 화면 좌표예요. 대상 창을 옮기거나 크기를 바꾸면 위치를 다시 찍어 주세요.\n"
@@ -27389,7 +27392,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             name_box.config(values=list(ms.keys()))
             self.build_menu()
             if not quiet:
-                say(f"'{nm}'을(를) 저장했어요. 실행: 스누피 우클릭 → 🚀 프로그램 열기·매크로 → 매크로", "#188038")
+                say(f"'{nm}'을(를) 저장했어요. 실행: 스누피 우클릭 → ⚙ 설정 → 🚀 프로그램 열기·매크로 → 매크로", "#188038")
             return nm
 
         def test_run():
@@ -30934,6 +30937,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         rec_on = bool(getattr(self, "_rec", None))
         m.add_cascade(label="🎙 녹음·받아쓰기" + (" · ● 녹음 중" if rec_on else ""), menu=rm)
         self._book_menu(m)                        # 📖 PDF 책 읽기 (보기 + 읽어 주기)
+        self._safety_menu(m)                      # 🛡 안전 지킴이 (설정에서 꺼내 책 읽기 밑으로)
         self._pc_task_menu(m)                     # 🖥 PC 사용법 따라 하기
         m.add_separator()
         # ── 메모·알람 / 날씨 / 프로그램 ──
@@ -30971,7 +30975,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         set_m = tk.Menu(m, tearoff=0)             # ⚙ 설정 (맨 아래 쪽에 붙임)
         self._sup_menu(set_m)                     # 서포트 모드 설정
         self._voice_menu(set_m)                   # 목소리·읽기
-        self._pc_menu(set_m)                      # PC가 서툰 분 · 안전 지킴이
+        self._pc_menu(set_m)                      # PC가 서툰 분 도와주기
         set_m.add_command(label=f"⚡ 스누피 더블클릭 기능: {self._quick_actions()[self._quick_key()][0]} (바꾸기)…",
                           command=self.quick_settings)
         self._alpha_menu(set_m)                   # 🌫 반투명
@@ -31106,7 +31110,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         conn = [PROVIDER_SHORT[k] for k in PROVIDERS if self._prov_ready(k)]
         # 성격·모습(성격, 이름, 그림)은 작업표시줄 트레이 아이콘 메뉴로 옮김
         # 프로그램 열기 / 매크로 / 화면 보호기 막기
-        pc_m = tk.Menu(m, tearoff=0)
+        pc_m = tk.Menu(set_m, tearoff=0)          # 🚀 프로그램 열기·매크로는 ⚙ 설정 안으로 (말로 '크롬 열어줘'가 더 편해서)
         prog_m = tk.Menu(pc_m, tearoff=0)
         custom = self.conf.get("custom_programs", {})
         for names, target in PROGRAMS:
@@ -31151,7 +31155,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         pc_m.add_checkbutton(label="화면 보호기·절전 막기", variable=self.awake_var, command=self.toggle_keep_awake)
         pc_m.add_command(label=f"흔들기 간격 바꾸기... (지금 {self.conf.get('awake_minutes', 4)}분)",
                          command=self.change_awake_minutes)
-        m.add_cascade(label="🚀 프로그램 열기·매크로", menu=pc_m)
+        set_m.add_separator()
+        set_m.add_cascade(label="🚀 프로그램 열기·매크로·화면 꺼짐 막기", menu=pc_m)
         m.add_separator()
         # ── AI 연결 · 학습 · 설정 (B안: 설정 바로 위에 따로) ──
         m.add_cascade(label="🔌 AI 연결하기   " + (f"✅ {', '.join(conn)} 연결됨" if conn else "⚠ 연결 안 됨"), menu=ai_m)
