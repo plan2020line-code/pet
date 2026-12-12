@@ -2121,6 +2121,72 @@ PARCEL_MAIL_Q = ('newer_than:30d (운송장 OR 송장번호 OR "배송이 시작
                  'OR "has shipped" OR "on its way" OR 배송중)')
 
 
+# ===== 💬 채팅창 꾸미기: 테마 3가지 (글자 대비 4.5:1 이상) + 직접 꾸미기 =====
+CHAT_THEMES = {
+    "light": {"name": "기본 밝게", "win": "#ffffff", "area": "#fafafa", "head": "#ffffff", "head_fg": "#202124", "sub": "#5f6368",
+              "sn_bg": "#f1f1f1", "sn_fg": "#2c2c2c", "me_bg": "#e6f1fb", "me_fg": "#0c447c", "meta": "#80868b",
+              "day_bg": "#efefef", "day_fg": "#5e5e5e", "act_bg": "#e1f5ee", "act_fg": "#085041",
+              "ent_bg": "#ffffff", "ent_fg": "#202124", "border": "#c8c8c8", "accent": "#378add", "chip_fg": "#5f6368",
+              "ava": "#faeeda", "ava_fg": "#854f0b", "sel": "#b5d4f4"},
+    "warm": {"name": "따뜻하게", "win": "#fbf7ef", "area": "#fbf7ef", "head": "#fffdf8", "head_fg": "#412402", "sub": "#854f0b",
+             "sn_bg": "#ffffff", "sn_fg": "#412402", "me_bg": "#faece7", "me_fg": "#712b13", "meta": "#8a6a3c",
+             "day_bg": "#faeeda", "day_fg": "#633806", "act_bg": "#eaf3de", "act_fg": "#27500a",
+             "ent_bg": "#ffffff", "ent_fg": "#412402", "border": "#d9c9a8", "accent": "#d85a30", "chip_fg": "#854f0b",
+             "ava": "#fac775", "ava_fg": "#633806", "sel": "#f5c4b3"},
+    "dark": {"name": "어둡게", "win": "#1e1e1e", "area": "#1e1e1e", "head": "#252525", "head_fg": "#efefef", "sub": "#b3b3b3",
+             "sn_bg": "#2c2c2c", "sn_fg": "#efefef", "me_bg": "#185fa5", "me_fg": "#ffffff", "meta": "#9a9a9a",
+             "day_bg": "#2c2c2c", "day_fg": "#d1d1d1", "act_bg": "#04342c", "act_fg": "#9fe1cb",
+             "ent_bg": "#2c2c2c", "ent_fg": "#efefef", "border": "#5e5e5e", "accent": "#378add", "chip_fg": "#d1d1d1",
+             "ava": "#444444", "ava_fg": "#fac775", "sel": "#0c447c"},
+}
+CHAT_FONT_SIZES = (("small", "작게", 9), ("normal", "보통", 10), ("large", "크게", 12), ("xlarge", "아주 크게", 14))
+CHAT_ALPHAS = (1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4)
+CHAT_TTS_MODES = (("off", "끄기 (글로만)"), ("voice", "말로 물었을 때만"), ("always", "항상"))
+VOICE_STOP = re.compile(r"^(이제\s*)?(그만|그만해|그만하자|끝|끝내자|대화\s*끝|됐어\s*그만|고마워\s*그만|그만\s*할게)[\s.!~]*$")
+
+
+def _hex_rgb(h):
+    h = h.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def color_lum(h):
+    def ch(c):
+        c /= 255
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = _hex_rgb(h)
+    return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+
+
+def color_contrast(a, b):
+    la, lb = color_lum(a), color_lum(b)
+    hi, lo = max(la, lb), min(la, lb)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def color_mix(a, b, t):
+    ra, rb = _hex_rgb(a), _hex_rgb(b)
+    return "#%02x%02x%02x" % tuple(round(x + (y - x) * t) for x, y in zip(ra, rb))
+
+
+def readable_fg(bg):
+    """바탕색에 더 잘 보이는 글자색 (검정 쪽 / 흰색)"""
+    return "#1f1f1f" if color_contrast(bg, "#1f1f1f") >= color_contrast(bg, "#ffffff") else "#ffffff"
+
+
+def fix_contrast(bg, need=4.5):
+    """글자가 잘 보이도록 바탕색을 조금씩 밝게(또는 어둡게) — 이미 괜찮으면 그대로"""
+    fg = readable_fg(bg)
+    if color_contrast(bg, fg) >= need:
+        return bg
+    to = "#ffffff" if fg == "#1f1f1f" else "#000000"
+    for i in range(1, 21):
+        c = color_mix(bg, to, i / 20)
+        if color_contrast(c, readable_fg(c)) >= need:
+            return c
+    return to
+
+
 # ===== 💭 마음 대화 (외로움·우울·지침을 들어 주기 · 5분쯤 들은 뒤 연락처 한 줄 · 위험한 말은 바로) =====
 HEART_FILE = os.path.join(CONF_DIR, "heart.json")      # 7일만 기억 · 기억 백업에 넣지 않음 · AI에게 보내지 않음
 HEART_KEEP_DAYS = 7
@@ -8012,6 +8078,15 @@ Enter 보내기 · Shift+Enter 줄바꿈 · Ctrl+Enter 이번만 깊게 묻기(A
 【PC 사용법 따라 하기】
 · 서포트 말풍선 → PC 사용법 따라 하기 → 파일·보기·인터넷·카톡·인쇄·연결·은행·공공·안전·기본 중에서 골라요.
 · 맨 위 '📋 전체 목록 보기'를 누르면 모든 도움이 한 장에 보여요.
+
+【💬 채팅창 꾸미기 · 🎙 음성 대화】
+· 말풍선: 스누피는 왼쪽, 내 말은 오른쪽. 드래그로 골라 Ctrl+C, 오른쪽 클릭 → 복사 · 이 말 복사 · 🔊 이 말 읽어 주기 · 전체 선택.
+· ⋯ → 🎨 채팅창 꾸미기: ① 기본 밝게 · ② 따뜻하게 · ③ 어둡게 · 직접 꾸미기(바탕·내 말풍선·스누피 말풍선 색), 글자 크기 4단계,
+  밤 9시~아침 7시 자동 어둡게. 글자가 잘 안 보이는 색을 고르면 알려 주고 [조금 진하게 맞추기]로 고쳐요.
+· ⋯ → 🫥 반투명: 100%~40%. 마우스를 올리거나(0.25초) 글을 쓰거나 음성 대화 중엔 진하게.
+· 🎙: 한 번 누르면 말이 끝날 때(1.5초 조용) 저절로 보내요. 길게 누르면 누르는 동안만 들어요. ⋯ → 🔁 계속 대화를 켜면 주고받기가 이어지고 "그만"이면 끝.
+· 🔊: 대답 읽어 주기 — 끄기 · 말로 물었을 때만(기본) · 항상. 읽는 중엔 Esc나 🔊로 멈춰요.
+· 말을 글로 바꾸는 건 이 PC에서만 해요 (받아쓰기 부품 · 인터넷 안 씀). 녹음은 파일로 남기지 않아요. 우클릭 → 🗣 말로 대화하기로 채팅창 없이도 돼요.
 
 【📦 택배 조회】
 · "CJ 1234567890 조회해줘" · "우체국 택배 6865… 어디쯤이야" → 그 택배사의 공식 조회 페이지를 번호를 넣어 열어요 (CJ·우체국·한진·롯데·로젠, 쿠팡은 주문목록 안내).
@@ -17276,7 +17351,7 @@ class PcHelperMixin:
         on = self._sup_on()
         # (지금 화면 도와줘·화면에서 말 찾기는 '물어보기'와 Ctrl+Shift+H로 · 메뉴가 넓어지지 않게 오른쪽 글은 짧게)
         m.add_command(label="스누피에게 물어보기", command=self.ask_ai)
-        m.add_command(label="스누피와 수다 (채팅창)", command=self.chat_window)
+        m.add_command(label=f"{josa(self._my_names()[1], '과와')} 수다 (채팅창)", command=self.chat_window)
         m.add_separator()
         self._rec_menu_items(m, short=True)                  # 🎙 녹음 시작/끝내기 · 녹음 파일을 글로
         b = getattr(self, "_book", None)
@@ -17742,6 +17817,413 @@ def _book_tidy(s, m):
     return s[a:b], m[a:b]
 
 
+# ---------- 📖 스캔 책·사진 글자 읽기 (OCR) ----------
+# 쪽 그림 → 두 쪽 나누기 → 그림자 펴기 → 방향·기울기 맞춤 → (사다리꼴은 더 잘 읽힐 때만) → Windows 글자 인식(내 PC 안에서만)
+# 영상 처리는 Pillow만 씀 (exe에 numpy가 없음). 좌표는 3×3 행렬로 '처리한 그림 → 원래 쪽 그림'을 따라가 형광펜 자리를 찾음.
+BOOK_OCR_VER = 4
+BOOK_IMG_EXT = (".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff")
+
+
+def bo_mat_mul(A, B):
+    return [[sum(A[i][k] * B[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+
+
+def bo_mat_apply(M, x, y):
+    w = M[2][0] * x + M[2][1] * y + M[2][2]
+    w = w if abs(w) > 1e-9 else 1e-9
+    return (M[0][0] * x + M[0][1] * y + M[0][2]) / w, (M[1][0] * x + M[1][1] * y + M[1][2]) / w
+
+
+def bo_mat_shift(dx, dy):
+    """새 그림 = 옛 그림을 (dx, dy)에서 자른 것 → 새 좌표 → 옛 좌표"""
+    return [[1, 0, dx], [0, 1, dy], [0, 0, 1]]
+
+
+def bo_mat_scale(s):
+    """새 그림 = 옛 그림 × s"""
+    return [[1 / s, 0, 0], [0, 1 / s, 0], [0, 0, 1]]
+
+
+def bo_mat_rot(a, w, h):
+    """Pillow rotate(a) (반시계, 크기 그대로): 새 좌표 → 옛 좌표"""
+    r = math.radians(a)
+    c, s = math.cos(r), math.sin(r)
+    cx, cy = w / 2, h / 2
+    return [[c, -s, cx - c * cx + s * cy], [s, c, cy - s * cx - c * cy], [0, 0, 1]]
+
+
+def bo_mat_rot90(k, w, h):
+    """새 그림 = 옛 그림을 반시계 90°×k 돌린 것 (Image.transpose) → 새 좌표 → 옛 좌표"""
+    k %= 4
+    if k == 0:
+        return [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+    if k == 1:                                         # ROTATE_90: 옛 (x, y) → 새 (y, w-1-x)
+        return [[0, -1, w - 1], [1, 0, 0], [0, 0, 1]]
+    if k == 2:
+        return [[-1, 0, w - 1], [0, -1, h - 1], [0, 0, 1]]
+    return [[0, 1, 0], [-1, 0, h - 1], [0, 0, 1]]       # ROTATE_270
+
+
+def bo_solve(A, b):
+    """작은 연립방정식 (가우스 소거)"""
+    n = len(b)
+    M = [row[:] + [b[i]] for i, row in enumerate(A)]
+    for c in range(n):
+        p = max(range(c, n), key=lambda r: abs(M[r][c]))
+        if abs(M[p][c]) < 1e-12:
+            return None
+        M[c], M[p] = M[p], M[c]
+        for r in range(n):
+            if r != c:
+                f = M[r][c] / M[c][c]
+                for k in range(c, n + 1):
+                    M[r][k] -= f * M[c][k]
+    return [M[i][n] / M[i][i] for i in range(n)]
+
+
+def bo_persp_coeffs(dst, src):
+    """새 그림의 네 점 dst → 옛 그림의 네 점 src 로 가는 원근 변환 계수 8개 (Pillow PERSPECTIVE용)"""
+    A, B = [], []
+    for (x, y), (u, v) in zip(dst, src):
+        A.append([x, y, 1, 0, 0, 0, -u * x, -u * y])
+        B.append(u)
+        A.append([0, 0, 0, x, y, 1, -v * x, -v * y])
+        B.append(v)
+    return bo_solve(A, B)
+
+
+def bo_prep(g):
+    """그림자·누런 종이·어두운 사진을 고르게: 바탕(글자를 지운 밝기)을 빼고 대비를 늘림"""
+    from PIL import ImageFilter, ImageChops, ImageOps
+    w, h = g.size
+    sm = g.resize((max(8, w // 8), max(8, h // 8)))
+    bg = sm.filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.MaxFilter(5)).filter(ImageFilter.BoxBlur(3))
+    bg = bg.resize((w, h))
+    dark = ImageChops.subtract(bg, g)                   # 글자가 바탕보다 얼마나 어두운지
+    out = ImageOps.invert(dark)
+    return ImageOps.autocontrast(out, cutoff=(0.5, 0.2))
+
+
+def bo_ink(g, small=None):
+    """글자 자리만 흰색(255)인 흑백 그림"""
+    from PIL import ImageFilter, ImageChops
+    if small:
+        g = g.resize((max(8, int(g.width * small)), max(8, int(g.height * small))))
+    bl = g.filter(ImageFilter.BoxBlur(12))
+    d = ImageChops.subtract(bl, g)
+    return d.point(lambda v: 255 if v > 18 else 0)
+
+
+def _bo_rows(b):
+    """행마다 글자 양(0~255 평균)"""
+    from PIL import Image
+    return list(b.resize((1, b.height), Image.BOX).getdata())
+
+
+def _bo_cols(b):
+    from PIL import Image
+    return list(b.resize((b.width, 1), Image.BOX).getdata())
+
+
+def bo_skew(g, lim=12.0):
+    """글자 줄이 가장 또렷하게 나뉘는 각도 (줄 높이 분산이 가장 큰 각도). 쪽 그림 기준 반시계 +"""
+    from PIL import Image
+    sc = min(1.0, 700.0 / max(g.size))
+    b = bo_ink(g, sc)
+    if sum(_bo_rows(b)) < b.height * 2:
+        return 0.0
+
+    def var(a):
+        r = _bo_rows(b.rotate(a, resample=Image.BILINEAR))
+        m = sum(r) / len(r)
+        return sum((v - m) ** 2 for v in r)
+    best = max(((var(a / 2.0), a / 2.0) for a in range(int(-lim * 2), int(lim * 2) + 1)))
+    a0 = best[1]
+    fine = max(((var(a0 + d / 8.0), a0 + d / 8.0) for d in range(-4, 5)))
+    return fine[1]
+
+
+def bo_split(g):
+    """펼친 두 쪽: 가운데 글자 없는 띠의 x (없으면 None)"""
+    if g.width < g.height * 1.15:
+        return None
+    b = bo_ink(g, min(1.0, 900.0 / g.width))
+    col = _bo_cols(b)
+    k = max(3, len(col) // 60)
+    sm = [sum(col[max(0, i - k):i + k + 1]) / len(col[max(0, i - k):i + k + 1]) for i in range(len(col))]
+    lo, hi = int(len(sm) * 0.35), int(len(sm) * 0.65)
+    x = min(range(lo, hi), key=lambda i: sm[i])
+    srt = sorted(sm)
+    med = srt[len(srt) // 2]
+    if med <= 0 or sm[x] > 0.25 * med:
+        return None
+    left = sum(sm[:x]) / max(1, x)
+    right = sum(sm[x:]) / max(1, len(sm) - x)
+    if min(left, right) < 0.25 * max(left, right):       # 한쪽이 거의 비면 한 쪽짜리
+        return None
+    return int(x / (b.width / g.width))
+
+
+def bo_trim(g, pad=12):
+    """글자 있는 곳만 남김 → (그림, x0, y0)"""
+    from PIL import ImageFilter
+    sc = min(1.0, 900.0 / max(g.size))
+    b = bo_ink(g, sc).filter(ImageFilter.MinFilter(3)).filter(ImageFilter.MaxFilter(9))
+    bb = b.getbbox()
+    if not bb:
+        return g, 0, 0
+    x0 = max(0, int(bb[0] / sc) - pad)
+    y0 = max(0, int(bb[1] / sc) - pad)
+    x1 = min(g.width, int(bb[2] / sc) + pad)
+    y1 = min(g.height, int(bb[3] / sc) + pad)
+    if x1 - x0 < 40 or y1 - y0 < 40:
+        return g, 0, 0
+    return g.crop((x0, y0, x1, y1)), x0, y0
+
+
+def _bo_fit(ys, xs, side):
+    """줄 끝 자리들에 직선 맞추기 (들여쓰기·짧은 끝줄은 빼고)"""
+    keep = list(range(len(ys)))
+    a = b = 0.0
+    for _ in range(4):
+        if len(keep) < 6:
+            return None
+        n = len(keep)
+        my = sum(ys[i] for i in keep) / n
+        mx = sum(xs[i] for i in keep) / n
+        sy = sum((ys[i] - my) ** 2 for i in keep)
+        if sy <= 0:
+            return None
+        a = sum((ys[i] - my) * (xs[i] - mx) for i in keep) / sy
+        b = mx - a * my
+        res = [xs[i] - (a * ys[i] + b) for i in range(len(ys))]
+        sd = (sum(res[i] ** 2 for i in keep) / n) ** 0.5
+        thr = max(4.0, 2 * sd)
+        keep = [i for i in range(len(ys)) if (res[i] < thr if side == "L" else res[i] > -thr) and abs(res[i]) < 4 * thr]
+    return a, b
+
+
+def bo_keystone(g):
+    """위아래 폭이 다른 글 덩어리(비스듬히 찍은 사진) → (편 그림, 새→옛 행렬) · 아니면 None"""
+    from PIL import Image, ImageFilter
+    sc = min(1.0, 900.0 / max(g.size))
+    b = bo_ink(g, sc).filter(ImageFilter.MinFilter(3))
+    ys, L, R = [], [], []
+    for y in range(0, b.height - 2, 3):
+        bb = b.crop((0, y, b.width, y + 3)).getbbox()
+        if bb and bb[2] - bb[0] > b.width * 0.25:
+            ys.append(y + 1.5)
+            L.append(bb[0])
+            R.append(bb[2])
+    if len(ys) < 20:
+        return None
+    fl, fr = _bo_fit(ys, L, "L"), _bo_fit(ys, R, "R")
+    if not fl or not fr or abs(fl[0] - fr[0]) < 0.015:
+        return None                                      # 좌우 끝이 나란함 → 사다리꼴 아님
+    y0, y1 = min(ys), max(ys)
+    q = [(fl[0] * y0 + fl[1], y0), (fr[0] * y0 + fr[1], y0), (fr[0] * y1 + fr[1], y1), (fl[0] * y1 + fl[1], y1)]
+    q = [(x / sc, y / sc) for x, y in q]
+    W = int(max(q[1][0] - q[0][0], q[2][0] - q[3][0]))
+    H = int(q[2][1] - q[1][1])
+    if W < 100 or H < 100 or W > g.width * 1.6:
+        return None
+    m = 24
+    dst = [(m, m), (W + m, m), (W + m, H + m), (m, H + m)]
+    co = bo_persp_coeffs(dst, q)
+    if not co:
+        return None
+    out = g.transform((W + 2 * m, H + 2 * m), Image.PERSPECTIVE, co, Image.BICUBIC, fillcolor=255)
+    M = [[co[0], co[1], co[2]], [co[3], co[4], co[5]], [co[6], co[7], 1.0]]
+    return out, M
+
+
+def bo_fit_size(g, mx=2560):
+    """Windows 글자 인식은 한 변 2600픽셀까지 · 너무 작은 글자는 키움 → (그림, 배율)"""
+    from PIL import Image
+    s = min(2.0, mx / max(g.size))
+    if g.height * s < 600:
+        s = min(mx / max(g.size), 600.0 / g.height)
+    if abs(s - 1) < 0.02:
+        return g, 1.0
+    return g.resize((max(1, int(g.width * s)), max(1, int(g.height * s))), Image.LANCZOS), s
+
+
+def bo_score(lines):
+    """읽힌 정도 점수: 한글이 많은 낱말의 글자 수 − 엉뚱한 기호 낱말"""
+    sc = 0
+    for ln in lines:
+        for w in ln.get("words") or []:
+            t = w.get("t") or ""
+            hg = len(re.findall(r"[가-힣]", t))
+            if hg and hg >= 0.6 * len(re.sub(r"[\s\W\d_]", "", t) or t):
+                sc += hg
+            elif len(t) >= 2 and not re.search(r"[가-힣A-Za-z]", t):
+                sc -= 3
+    return sc
+
+
+def _bo_join_singles(words):
+    """'다 녀 오 십 시 오' 처럼 한 글자씩 끊긴 줄은 가까운 글자끼리 한 낱말로 붙임 (자리도 합침)"""
+    out = []
+    for w in words:
+        if out and re.fullmatch(r"[가-힣]+", w["t"]) and re.fullmatch(r"[가-힣]+", out[-1]["t"]) \
+                and (len(w["t"]) == 1 or len(out[-1]["t"]) == 1) \
+                and w["x"] - (out[-1]["x"] + out[-1]["w"]) < 0.25 * max(1, w["h"], out[-1]["h"]):
+            p = out[-1]
+            x0, y0 = min(p["x"], w["x"]), min(p["y"], w["y"])
+            x1, y1 = max(p["x"] + p["w"], w["x"] + w["w"]), max(p["y"] + p["h"], w["y"] + w["h"])
+            out[-1] = {"t": p["t"] + w["t"], "x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0}
+        else:
+            out.append(dict(w))
+    return out
+
+
+BO_END_SP = set("는은을를에의고서며면도로와과가이야게지요죠니데나만께듯던한할된인랑며여")   # 줄 끝이 이 글자면 낱말이 끝난 것 (띄어 잇기)
+
+
+def _bo_p5(img, w):
+    """낱말 자리에서 가장 진한 쪽 밝기 (뒷장이 비친 흐린 글자 가리기용)"""
+    try:
+        cr = img.crop((int(w["x"]), int(w["y"]), int(w["x"] + w["w"]) + 1, int(w["y"] + w["h"]) + 1))
+        h = cr.convert("L").histogram()
+        n, acc = sum(h), 0
+        for v, c in enumerate(h):
+            acc += c
+            if acc >= n * 0.05:
+                return v
+    except Exception:
+        pass
+    return 0
+
+
+def bo_assemble(lines, M, to_pt, img=None):
+    """한 쪽(또는 반쪽)에서 읽은 줄들 → (글, 글자별 자리[(왼, 아래, 오른, 위) PDF 단위 또는 None])
+    · 바깥 여백의 엉뚱한 숫자·기호, 위아래 머리글·쪽 번호는 뺌 · 들여쓴 줄에서 문단을 나눔"""
+    L = []
+    for ln in lines:
+        ws = [w for w in (ln.get("words") or []) if (w.get("t") or "").strip()]
+        if not ws:
+            continue
+        x0 = min(w["x"] for w in ws)
+        x1 = max(w["x"] + w["w"] for w in ws)
+        y0 = min(w["y"] for w in ws)
+        y1 = max(w["y"] + w["h"] for w in ws)
+        hs = sorted(w["h"] for w in ws)
+        L.append({"ws": ws, "x0": x0, "x1": x1, "y0": y0, "y1": y1, "h": hs[len(hs) // 2]})
+    if img is not None and L:                            # 뒷장이 비쳐 흐리게 보이는 글자는 뺌
+        allw = [(r, w, _bo_p5(img, w)) for r in L for w in r["ws"]]
+        ps = sorted(v for _r, _w, v in allw)
+        med = ps[len(ps) // 2] if ps else 0
+        lim = med + 0.45 * (255 - med)
+        for r in L:
+            r["ws"] = [w for w in r["ws"] if _bo_p5(img, w) <= lim]
+        L = [r for r in L if r["ws"]]
+    if not L:
+        return "", []
+    L.sort(key=lambda r: (r["y0"] + r["y1"]) / 2)
+    hs = sorted(r["h"] for r in L)
+    mh = max(4, hs[len(hs) // 2])
+    x0s = sorted(r["x0"] for r in L)
+    cl = x0s[int(len(x0s) * 0.2)]                        # 들여쓰지 않은 줄의 왼쪽 끝
+    wide = sorted(L, key=lambda r: r["x1"] - r["x0"], reverse=True)[:max(3, len(L) // 2)]
+    cr = sorted(r["x1"] for r in wide)[len(wide) // 2]
+    for r in L:                                          # 글 덩어리 바깥(여백)으로 삐져나온 조각 (숫자·기호, 또는 아주 멀리 떨어진 글자)
+        r["ws"] = [w for w in r["ws"] if not (
+            (re.fullmatch(r"[\W\d_]+", w["t"]) and (w["x"] + w["w"] < cl - 0.6 * mh or w["x"] > cr + 0.6 * mh)) or
+            (w["x"] + w["w"] < cl - 1.2 * mh or w["x"] > cr + 1.2 * mh))]
+        r["ws"] = _bo_join_singles(r["ws"])
+        r["t"] = " ".join(w["t"] for w in r["ws"])
+    L = [r for r in L if r["t"] and re.search(r"[가-힣A-Za-z]", r["t"])]   # 숫자·기호뿐인 줄(쪽 번호·얼룩)
+
+    def junk(r):                                         # 얼룩·비친 글자로 생긴 엉뚱한 줄 ('안기 갈 | ) 어느 1.')
+        if "|" in r["t"]:
+            return True
+        tk_ = [re.sub(r"\W", "", w["t"]) for w in r["ws"]]
+        tk_ = [t for t in tk_ if t]
+        return (len(tk_) >= 3 and len(re.findall(r"[가-힣]", r["t"])) < 6 and
+                sum(1 for t in tk_ if len(t) <= 1) >= 0.7 * len(tk_))
+    L = [r for r in L if not junk(r)]
+    if not L:
+        return "", []
+    gaps = sorted(L[i + 1]["y0"] - L[i]["y1"] for i in range(len(L) - 1)) or [mh]
+    mg = max(2, gaps[len(gaps) // 2])
+    for end in (0, -1):                                  # 머리글·바닥글: 숫자가 붙은 짧은 줄이 본문과 멀리 떨어짐
+        if len(L) < 3:
+            break
+        r = L[end]
+        nb = L[1] if end == 0 else L[-2]
+        gap = (nb["y0"] - r["y1"]) if end == 0 else (r["y0"] - nb["y1"])
+        short = len(r["t"]) <= 40
+        num = re.match(r"^\s*\d{1,4}\b", r["t"]) or re.search(r"\b\d{1,4}\s*$", r["t"])
+        small = r["h"] < 0.8 * mh
+        tiny = len(re.sub(r"\W", "", r["t"])) <= 4 and not re.search(r"[.!?…\"”’]$", r["t"])
+        if short and gap > 1.6 * mg + 0.5 * mh and (num or small or tiny):
+            L.pop(end)
+    text, boxes = [], []
+
+    def add(s, bx=None):
+        text.append(s)
+        boxes.extend([bx] * len(s) if not isinstance(bx, list) else bx)
+    for i, r in enumerate(L):
+        if i:
+            prev = L[i - 1]
+            near = [L[j]["x0"] for j in range(max(0, i - 5), min(len(L), i + 6))]
+            indent = r["x0"] > min(near) + 0.45 * mh and r["x0"] > cl - mh  # 근처 줄보다 들여씀 (휘어진 사진도)
+            short_prev = prev["x1"] < cr - 2.0 * mh
+            far = r["y0"] - prev["y1"] > 2.2 * mg + 0.6 * mh
+            add("\n")
+            if indent or short_prev or far:
+                add("\n")                                # 문단 나눔
+        first = True
+        for w in r["ws"]:
+            if not first:
+                add(" ")
+            first = False
+            t = w["t"]
+            n = max(1, len(t))
+            cw = w["w"] / n
+            bl = []
+            for k in range(len(t)):
+                xa, xb = w["x"] + cw * k, w["x"] + cw * (k + 1)
+                pts = [bo_mat_apply(M, xa, w["y"]), bo_mat_apply(M, xb, w["y"]),
+                       bo_mat_apply(M, xb, w["y"] + w["h"]), bo_mat_apply(M, xa, w["y"] + w["h"])]
+                pp = [to_pt(x, y) for x, y in pts]
+                bl.append((round(min(p[0] for p in pp), 1), round(min(p[1] for p in pp), 1),
+                           round(max(p[0] for p in pp), 1), round(max(p[1] for p in pp), 1)))
+            add(t, bl)
+        if not re.search(r"[가-힣]$", r["t"]) or r["t"][-1] in BO_END_SP:
+            add(" ")                                     # 줄 끝이 문장부호·영어·조사면 띄어서 잇기 (낱말 중간에서 끊긴 줄은 붙여 잇기)
+    return "".join(text), boxes
+
+
+def bo_pages_from_images(paths, out_pdf):
+    """사진(JPG·PNG…) 여러 장 → 스누피 폴더 안의 PDF 하나 (원본 사진은 그대로)"""
+    from PIL import Image, ImageOps
+    ims = []
+    for p in paths:
+        im = Image.open(p)
+        im = ImageOps.exif_transpose(im)
+        if im.mode not in ("RGB", "L"):
+            bg = Image.new("RGB", im.size, (255, 255, 255))
+            try:
+                bg.paste(im, mask=im.convert("RGBA").split()[-1])
+            except Exception:
+                bg.paste(im.convert("RGB"))
+            im = bg
+        im = im.convert("RGB")
+        if max(im.size) > 3200:
+            s = 3200.0 / max(im.size)
+            im = im.resize((int(im.width * s), int(im.height * s)), Image.LANCZOS)
+        ims.append(im)
+    if not ims:
+        raise ValueError("no images")
+    os.makedirs(os.path.dirname(out_pdf), exist_ok=True)
+    tmp = out_pdf + ".tmp"
+    ims[0].save(tmp, "PDF", resolution=110.0, save_all=True, append_images=ims[1:], quality=90)
+    os.replace(tmp, out_pdf)
+    return out_pdf
+
+
 def book_clean_page(raw, hf=(), page=0):
     """한 쪽 글 → ([(문단 글, 글자별 (쪽, 원래 번호))], 다음 쪽으로 이어지나, 마지막 줄이 띄어쓰기로 끝났나)
     · 위아래 2줄의 머리글·바닥글·쪽 번호를 뺌
@@ -18110,12 +18592,468 @@ def write_ai_wav(path, pcm, sr, title, album="스누피 소리 파일"):
 
 class BookReaderMixin:
     # ---------- 열기 ----------
+    # ----- 📷 스캔 책·사진 글자 읽기 -----
+    def _book_ocr_ok(self):
+        """글자 읽기를 쓸 수 있나: Windows(내장 글자 인식) · 그 밖에는 tesseract가 깔려 있을 때만"""
+        if os.name == "nt":
+            return True
+        return bool(shutil.which("tesseract"))
+
+    def _book_ocr_engine(self, imgs):
+        """그림 여러 장 → 그림마다 [줄 {"words": [{"t","x","y","w","h"}]}] · (결과, 설치된 언어, 오류)"""
+        d = os.path.join(CONF_DIR, "book_tmp")
+        os.makedirs(d, exist_ok=True)
+        tag = f"{os.getpid()}_{threading.get_ident()}_{int(time.time() * 1000)}"
+        pngs = [os.path.join(d, f"o_{tag}_{i}.png") for i in range(len(imgs))]
+        out = os.path.join(d, f"o_{tag}.json")
+        res = [[] for _ in imgs]
+        try:
+            for im, pth in zip(imgs, pngs):
+                im.save(pth)
+            if os.name == "nt":
+                subprocess.run(sup_ps_command(SUP_OCR_PS, img="|".join(pngs), out=out, langs="ko"),
+                               creationflags=0x08000000, timeout=180, capture_output=True)
+                with open(out, encoding="utf-8-sig") as f:
+                    data = json.load(f)
+                if data.get("error"):
+                    return res, [], str(data["error"])[:150]
+                avail = data.get("avail") or []
+                avail = [avail] if isinstance(avail, str) else avail
+                rs = data.get("results") or []
+                rs = [rs] if isinstance(rs, dict) else rs
+                for r in rs:
+                    ti = int(r.get("tile") or 0)
+                    lines = r.get("lines") or []
+                    lines = [lines] if isinstance(lines, dict) else lines
+                    for ln in lines:
+                        ws = ln.get("words") or []
+                        ws = [ws] if isinstance(ws, dict) else ws
+                        ln["words"] = [{"t": str(w.get("t") or ""), "x": float(w.get("x") or 0), "y": float(w.get("y") or 0),
+                                        "w": float(w.get("w") or 0), "h": float(w.get("h") or 0)} for w in ws]
+                    if 0 <= ti < len(res):
+                        res[ti] = lines
+                langs = [a.split("-")[0].lower() for a in avail]
+                return res, langs, ("" if "ko" in langs else "no_ko")
+            for i, pth in enumerate(pngs):                  # (Windows가 아닐 때) tesseract
+                r = subprocess.run(["tesseract", pth, "-", "-l", "kor", "--psm", "4", "tsv"],
+                                   capture_output=True, text=True, timeout=120)
+                groups = {}
+                for row in r.stdout.splitlines()[1:]:
+                    f_ = row.split("\t")
+                    if len(f_) < 12 or not f_[11].strip() or float(f_[10]) < 0:
+                        continue
+                    k = (f_[2], f_[3], f_[4])
+                    groups.setdefault(k, []).append({"t": f_[11].strip(), "x": float(f_[6]), "y": float(f_[7]),
+                                                     "w": float(f_[8]), "h": float(f_[9])})
+                res[i] = [{"words": v} for v in groups.values()]
+            return res, ["ko"], ""
+        except Exception as e:
+            return res, [], f"{str(e)[:150]}"
+        finally:
+            for pth in pngs + [out]:                        # 스누피가 만든 임시 그림만 지움
+                try:
+                    os.remove(pth)
+                except Exception:
+                    pass
+
+    def _book_ocr_dir(self, b):
+        return os.path.join(CONF_DIR, "book_ocr", self._book_key(b["path"]))
+
+    def _book_ocr_adj(self, b):
+        """직접 맞춘 각도 {"all": 각도, "p": {쪽: 각도}}"""
+        return (self.conf.get("book_ocr_adj") or {}).get(self._book_key(b["path"])) or {}
+
+    def _book_ocr_disk(self, b, p, data=None):
+        """한 번 읽은 쪽은 이 PC(스누피 폴더)에 저장 → 다음엔 바로"""
+        fp = os.path.join(self._book_ocr_dir(b), f"p{p}.json")
+        if data is None:
+            try:
+                with open(fp, encoding="utf-8") as f:
+                    d = json.load(f)
+                if d.get("v") == BOOK_OCR_VER and d.get("adj") == self._book_ocr_adj(b).get("p", {}).get(str(p), self._book_ocr_adj(b).get("all")) \
+                        and d.get("fix") == bool(self.conf.get("book_ocr_fix", True)):
+                    return d
+            except Exception:
+                pass
+            return None
+        try:
+            os.makedirs(os.path.dirname(fp), exist_ok=True)
+            with open(fp + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False)
+            os.replace(fp + ".tmp", fp)
+            self._book_ocr_prune()
+        except Exception as e:
+            self._log_error(e)
+
+    def _book_ocr_prune(self):
+        """저장해 둔 글자 결과는 최근 책 30권까지만 (스누피가 만든 것만 지움)"""
+        root = os.path.join(CONF_DIR, "book_ocr")
+        try:
+            ds = [os.path.join(root, x) for x in os.listdir(root)]
+            ds = [x for x in ds if os.path.isdir(x)]
+            if len(ds) > 30:
+                ds.sort(key=lambda x: os.path.getmtime(x))
+                for x in ds[:len(ds) - 30]:
+                    shutil.rmtree(x, ignore_errors=True)
+        except Exception:
+            pass
+
+    def _book_ocr_page(self, b, p, wait=True):
+        """p쪽 글자 읽기 결과 {"raw", "boxes", "weak"} · wait=False면 아직 없을 때 None (뒤에서 읽기 시작)"""
+        st = b.setdefault("ocr_st", {"done": {}, "busy": set(), "cv": threading.Condition()})
+        cv = st["cv"]
+        with cv:
+            if p in st["done"]:
+                return st["done"][p]
+        d = self._book_ocr_disk(b, p)
+        if d is not None:
+            with cv:
+                st["done"][p] = d
+            return d
+        if not wait:
+            self._book_ocr_bg(b, [p])
+            return None
+        with cv:
+            while p in st["busy"] and not b.get("closed"):
+                cv.wait(0.3)
+            if p in st["done"]:
+                return st["done"][p]
+            st["busy"].add(p)
+        try:
+            d = self._book_ocr_run(b, p)
+        except Exception as e:
+            self._log_error(e)
+            d = {"v": BOOK_OCR_VER, "raw": "", "boxes": [], "weak": True, "err": str(e)[:120]}
+        with cv:
+            st["busy"].discard(p)
+            st["done"][p] = d
+            cv.notify_all()
+        if d.get("err") == "no_ko":
+            b["ocr_noko"] = True
+        elif not d.get("err"):
+            self._book_ocr_disk(b, p, d)
+        return d
+
+    def _book_ocr_bg(self, b, pages):
+        """뒤에서 미리 읽기 (한 번에 하나씩 · 다 되면 화면 새로 그림)"""
+        st = b.setdefault("ocr_st", {"done": {}, "busy": set(), "cv": threading.Condition()})
+        q = b.setdefault("ocr_q", [])
+        for p in pages:
+            if 0 <= p < b.get("n", 0) and p not in q and p not in st["done"]:
+                q.append(p)
+        if b.get("ocr_thr") and b["ocr_thr"].is_alive():
+            return
+
+        def run():
+            while q and not b.get("closed") and b is getattr(self, "_book", None):
+                p = q.pop(0)
+                had = p in st["done"]
+                self._book_ocr_page(b, p)
+                if not had:
+                    for k in (p, p - 1):
+                        b["units"].pop(k, None)
+                        b["clean"].pop(k, None)
+                        b.setdefault("ptext", {}).pop(k, None)
+                    self.q.put(self._book_refresh)
+        b["ocr_thr"] = threading.Thread(target=run, daemon=True)
+        b["ocr_thr"].start()
+
+    def _book_ocr_run(self, b, p):
+        """한 쪽: 그리기 → 방향 → 기울기 → 두 쪽 나누기 → 반쪽마다 후보(고른 그림·원래 그림·사다리꼴 편 그림) 읽고 가장 잘 읽힌 것"""
+        from PIL import Image
+        fix = bool(self.conf.get("book_ocr_fix", True))
+        adj = self._book_ocr_adj(b)
+        man = adj.get("p", {}).get(str(p), adj.get("all"))
+        with b["lock"]:
+            if b.get("closed"):
+                raise RuntimeError("closed")
+            pg = b["pdf"][p]
+            pw, ph = pg.get_size()
+            rs = max(0.5, min(5.0, 2560.0 / ph, 5000.0 / pw))
+            bm = pg.render(scale=rs)
+            im = bm.to_pil().convert("L")
+            bm.close()
+            pg.close()
+        to_pt = lambda x, y: (x / rs, ph - y / rs)
+        M = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]              # 지금 그림 좌표 → 처음 그린 쪽 좌표
+        info = {}
+        rot = b.get("ocr_rot", 0) if man is None else 0
+        if man is not None:
+            k90 = int(round(float(man) / 90.0)) % 4
+            fine = float(man) - 90 * round(float(man) / 90.0)
+            if k90:
+                M = bo_mat_mul(M, bo_mat_rot90(k90, im.width, im.height))
+                im = im.transpose([None, Image.ROTATE_90, Image.ROTATE_180, Image.ROTATE_270][k90])
+            if abs(fine) > 0.05:
+                M = bo_mat_mul(M, bo_mat_rot(fine, im.width, im.height))
+                im = im.rotate(fine, resample=Image.BICUBIC, fillcolor=255)
+        elif rot:
+            M = bo_mat_mul(M, bo_mat_rot90(rot // 90, im.width, im.height))
+            im = im.transpose([None, Image.ROTATE_90, Image.ROTATE_180, Image.ROTATE_270][rot // 90])
+        pr = bo_prep(im)
+        if fix and man is None:
+            a = bo_skew(pr)
+            info["skew"] = a
+            if abs(a) > 0.3:
+                M = bo_mat_mul(M, bo_mat_rot(a, im.width, im.height))
+                im = im.rotate(a, resample=Image.BICUBIC, fillcolor=255)
+                pr = pr.rotate(a, resample=Image.BICUBIC, fillcolor=255)
+        x = bo_split(pr)
+        halves = [(0, pr.width)] if x is None else [(0, x), (x, pr.width)]
+        info["split"] = x
+        cands = []                                         # (반쪽 번호, 그림, 행렬)
+        for hi, (xa, xb) in enumerate(halves):
+            g = pr.crop((xa, 0, xb, pr.height))
+            o = im.crop((xa, 0, xb, im.height))
+            Mh = bo_mat_mul(M, bo_mat_shift(xa, 0))
+            if fix and man is None and x is not None:
+                a2 = bo_skew(g, 4.0)
+                if abs(a2) > 0.3:
+                    Mh = bo_mat_mul(Mh, bo_mat_rot(a2, g.width, g.height))
+                    g = g.rotate(a2, resample=Image.BICUBIC, fillcolor=255)
+                    o = o.rotate(a2, resample=Image.BICUBIC, fillcolor=255)
+            g2, tx, ty = bo_trim(g)
+            o2 = o.crop((tx, ty, tx + g2.width, ty + g2.height))
+            Mt = bo_mat_mul(Mh, bo_mat_shift(tx, ty))
+            opts = [(g2, Mt), (o2, Mt)]
+            if fix:
+                ks = bo_keystone(g2)
+                if ks:
+                    opts.append((ks[0], bo_mat_mul(Mt, ks[1])))
+            for img_, Mc in opts:
+                fi, s_ = bo_fit_size(img_)
+                cands.append((hi, fi, bo_mat_mul(Mc, bo_mat_scale(s_))))
+        res, langs, err = self._book_ocr_engine([c[1] for c in cands])
+        if err == "no_ko" or (err and not any(res)):
+            return {"v": BOOK_OCR_VER, "raw": "", "boxes": [], "weak": True, "err": err or "fail"}
+        best = {}
+        for (hi, im_, Mc), lines in zip(cands, res):
+            sc = bo_score(lines)
+            if hi not in best or sc > best[hi][0]:
+                best[hi] = (sc, lines, Mc, im_)
+        total = sum(v[0] for v in best.values())
+        ink = sum(_bo_rows(bo_ink(pr, min(1.0, 500.0 / max(pr.size))))) > 50
+        if fix and man is None and ink and not b.get("ocr_rot_tried"):
+            b["ocr_rot_tried"] = True                       # 책의 첫 쪽에서만: 네 방향을 같은 크기로 읽어 비교 (옆으로 눕거나 거꾸로 찍힌 사진)
+            small = bo_fit_size(pr, 1600)[0]
+            alt = [small] + [small.transpose(t) for t in (Image.ROTATE_90, Image.ROTATE_180, Image.ROTATE_270)]
+            r2, _l, _e = self._book_ocr_engine(alt)
+            scs = [bo_score(x_) for x_ in r2] + [0] * 4
+            k = max(range(1, 4), key=lambda i: scs[i])
+            if scs[k] > max(40, scs[0] * 1.5):
+                b["ocr_rot"] = (b.get("ocr_rot", 0) + 90 * k) % 360
+                return self._book_ocr_run(b, p)
+        raw, boxes = [], []
+        for hi in sorted(best):
+            t_, bx = bo_assemble(best[hi][1], best[hi][2], to_pt, best[hi][3])
+            if raw and t_:
+                raw.append("\n")
+                boxes.append(None)
+            raw.append(t_)
+            boxes.extend(bx)
+        raw = "".join(raw)
+        weak = ink and len(re.findall(r"[가-힣]", raw)) < 25
+        return {"v": BOOK_OCR_VER, "raw": raw, "boxes": boxes, "weak": bool(weak),
+                "adj": man, "fix": fix, "info": {k: (round(v, 2) if isinstance(v, float) else v) for k, v in info.items()}}
+
+    def _book_ocr_hit(self, b, page, x_pt, y_pt):
+        """사진 쪽 위 한 점 → 가장 가까운 글자 번호"""
+        d = (b.get("ocr_st") or {}).get("done", {}).get(page)
+        if not d:
+            return None
+        best = None
+        for k, bx in enumerate(d.get("boxes") or []):
+            if not bx:
+                continue
+            l, bt, r, t = bx
+            dx = max(l - x_pt, 0, x_pt - r)
+            dy = max(bt - y_pt, 0, y_pt - t)
+            dd = dx * dx + dy * dy
+            if best is None or dd < best[0]:
+                best = (dd, k)
+        return best[1] if best and best[0] < 400 else None
+
+    def book_ocr_redo(self):
+        """이 쪽 글자 다시 읽기 (저장해 둔 결과를 버리고)"""
+        b = getattr(self, "_book", None)
+        if not b or not b.get("ocr"):
+            return
+        p = b.get("view", b["page"])
+        try:
+            os.remove(os.path.join(self._book_ocr_dir(b), f"p{p}.json"))
+        except Exception:
+            pass
+        st = b.get("ocr_st")
+        if st:
+            with st["cv"]:
+                st["done"].pop(p, None)
+        for k in (p, p - 1):
+            b["units"].pop(k, None)
+            b["clean"].pop(k, None)
+            b["raw"].pop(k, None)
+            b.setdefault("ptext", {}).pop(k, None)
+        b["msg"] = f"{p + 1}쪽 글자를 다시 읽는 중…"
+        self._book_refresh()
+        self._book_ocr_bg(b, [p])
+
+    def _book_ocr_lang_help(self):
+        self.show_notice_card("한국어 글자 읽기 설치 방법",
+                              "스캔한 책·사진 읽기는 Windows에 들어 있는 글자 읽기(OCR)를 써요. 인터넷으로 보내지 않고 이 PC 안에서만 읽어요.\n\n"
+                              "1. 시작 → 설정 → 시간 및 언어 → 언어 및 지역\n"
+                              "2. '한국어' 옆 [⋯] → 언어 옵션 (한국어가 없으면 [언어 추가] → 한국어)\n"
+                              "3. '광학 문자 인식(OCR)'이 없으면 [다운로드]\n"
+                              "4. 설치가 끝나면 책을 다시 열어요\n\n"
+                              "· 잘 읽히는 사진: 밝은 곳에서 책을 눌러 펴고, 위에서 똑바로, 글자가 크게 나오게 찍어요.\n"
+                              "· 손글씨·세로쓰기·아주 흐린 사진은 잘 못 읽어요.")
+
+    def book_ocr_toggle_fix(self):
+        self.conf["book_ocr_fix"] = not self.conf.get("book_ocr_fix", True)
+        save_conf(self.conf)
+        b = getattr(self, "_book", None)
+        on = self.conf["book_ocr_fix"]
+        if b and b.get("ocr"):
+            b["msg"] = ("자동 맞춤을 켰어요. 기울어진 쪽은 바로잡고 읽어요." if on else
+                        "자동 맞춤을 껐어요. 사진을 돌리지 않고 그대로 읽어요.") + " (앞으로 읽는 쪽부터)"
+            self._book_refresh()
+
+    def book_ocr_adjust(self):
+        """자동으로 잘 안 읽힐 때만: 이 쪽을 직접 돌려 맞추기 (90° 돌리기 + 미세 조정)"""
+        b = getattr(self, "_book", None)
+        if not b or not b.get("ocr"):
+            return
+        from PIL import Image, ImageTk, ImageDraw
+        p = b.get("view", b["page"])
+        try:
+            with b["lock"]:
+                pg = b["pdf"][p]
+                pw, ph = pg.get_size()
+                s = min(520.0 / pw, 520.0 / ph)
+                bm = pg.render(scale=s)
+                base = bm.to_pil().convert("RGB")
+                bm.close()
+                pg.close()
+        except Exception as e:
+            self._log_error(e)
+            return
+        adj = self._book_ocr_adj(b)
+        cur = adj.get("p", {}).get(str(p), adj.get("all", 0)) or 0
+        win = CardWin(self.root, self)
+        win.title("스캔 쪽 맞추기")
+        fr = tk.Frame(win, bg="#ffffff", padx=8, pady=6)
+        fr.pack(fill="both", expand=True)
+        F = ("맑은 고딕", 9)
+        tk.Label(fr, text=f"📐 {p + 1}쪽 맞추기 — 글자 줄이 파란 안내선과 나란해지게 돌려 주세요", font=("맑은 고딕", 10, "bold"),
+                 bg="#ffffff", anchor="w").pack(fill="x")
+        cvs = tk.Canvas(fr, width=540, height=540, bg="#f1f3f4", highlightthickness=0)
+        cvs.pack(pady=6)
+        ang = tk.DoubleVar(value=float(cur))
+
+        def draw(*_):
+            a = ang.get()
+            im = base.rotate(a, resample=Image.BICUBIC, expand=True, fillcolor=(241, 243, 244))
+            im.thumbnail((540, 540))
+            dr = ImageDraw.Draw(im)
+            for y in range(20, im.height, 36):
+                dr.line((0, y, im.width, y), fill=(66, 133, 244), width=1)
+            win._img = ImageTk.PhotoImage(im)
+            cvs.delete("all")
+            cvs.create_image(270, 270, image=win._img)
+            lab.configure(text=f"{a:+.1f}°")
+        row = tk.Frame(fr, bg="#ffffff")
+        row.pack(fill="x")
+        tk.Button(row, text="⟲ 90°", font=F, command=lambda: (ang.set(ang.get() + 90), draw())).pack(side="left")
+        tk.Button(row, text="⟳ 90°", font=F, command=lambda: (ang.set(ang.get() - 90), draw())).pack(side="left", padx=4)
+        tk.Label(row, text="  미세 조정", font=F, bg="#ffffff").pack(side="left")
+
+        def fine(v):
+            base90 = 90 * round(ang.get() / 90.0)
+            ang.set(base90 + float(v))
+            draw()
+        sc = tk.Scale(row, from_=-15, to=15, resolution=0.5, orient="horizontal", length=200, showvalue=False,
+                      command=fine, bg="#ffffff", highlightthickness=0)
+        sc.set(float(cur) - 90 * round(float(cur) / 90.0))
+        sc.pack(side="left")
+        lab = tk.Label(row, text="", font=F, bg="#ffffff", width=7)
+        lab.pack(side="left")
+
+        def save(all_pages):
+            allm = self.conf.setdefault("book_ocr_adj", {})
+            k = self._book_key(b["path"])
+            e = allm.setdefault(k, {})
+            a = round(ang.get(), 2)
+            if all_pages:
+                e["all"] = a
+                e["p"] = {}
+            else:
+                e.setdefault("p", {})[str(p)] = a
+            if len(allm) > 50:
+                for kk in list(allm)[:len(allm) - 50]:
+                    allm.pop(kk, None)
+            save_conf(self.conf)
+            st = b.get("ocr_st")
+            if st:
+                with st["cv"]:
+                    if all_pages:
+                        st["done"].clear()
+                    else:
+                        st["done"].pop(p, None)
+            if all_pages:
+                b["units"].clear()
+                b["clean"].clear()
+                b["raw"].clear()
+                b.setdefault("ptext", {}).clear()
+            for kk in (p, p - 1):
+                b["units"].pop(kk, None)
+                b["clean"].pop(kk, None)
+                b["raw"].pop(kk, None)
+                b.setdefault("ptext", {}).pop(kk, None)
+            win.destroy()
+            b["msg"] = f"맞춘 대로 {'이 책 전체를' if all_pages else f'{p + 1}쪽을'} 다시 읽어요."
+            self._book_refresh()
+            self._book_ocr_bg(b, [p])
+
+        def auto():
+            allm = self.conf.get("book_ocr_adj") or {}
+            allm.pop(self._book_key(b["path"]), None)
+            save_conf(self.conf)
+            st = b.get("ocr_st")
+            if st:
+                with st["cv"]:
+                    st["done"].clear()
+            for c_ in ("units", "clean", "raw"):
+                b[c_].clear()
+            b.setdefault("ptext", {}).clear()
+            win.destroy()
+            b["msg"] = "자동 맞춤으로 다시 읽어요."
+            self._book_refresh()
+            self._book_ocr_bg(b, [p])
+        btn = tk.Frame(fr, bg="#ffffff")
+        btn.pack(fill="x", pady=(6, 0))
+        tk.Button(btn, text="이 쪽만 다시 읽기", font=F, command=lambda: save(False)).pack(side="left")
+        tk.Button(btn, text="이 책 전체에 적용", font=F, command=lambda: save(True)).pack(side="left", padx=4)
+        tk.Button(btn, text="자동으로 되돌리기", font=F, command=auto).pack(side="left")
+        tk.Button(btn, text="닫기", font=F, command=win.destroy).pack(side="right")
+        draw()
+
     def book_open(self, path=None):
+        title = None
         if not path:
-            path = filedialog.askopenfilename(title="읽을 책 고르기",
-                                              filetypes=[("책 (PDF·TXT·EPUB)", "*.pdf *.txt *.epub"), ("PDF", "*.pdf"),
-                                                         ("글 파일 (TXT)", "*.txt"), ("전자책 (EPUB)", "*.epub"),
-                                                         ("모든 파일", "*.*")])
+            picks = filedialog.askopenfilenames(title="읽을 책 고르기 (사진은 여러 장 함께 골라도 돼요)",
+                                                filetypes=[("책·사진 (PDF·TXT·EPUB·JPG·PNG)",
+                                                            "*.pdf *.txt *.epub *.jpg *.jpeg *.png *.webp *.bmp *.tif *.tiff"),
+                                                           ("PDF", "*.pdf"), ("글 파일 (TXT)", "*.txt"), ("전자책 (EPUB)", "*.epub"),
+                                                           ("사진 (JPG·PNG)", "*.jpg *.jpeg *.png *.webp *.bmp *.tif *.tiff"),
+                                                           ("모든 파일", "*.*")])
+            picks = list(picks or [])
+            imgs = sorted([x for x in picks if os.path.splitext(x)[1].lower() in BOOK_IMG_EXT], key=lambda x: x.lower())
+            if imgs:
+                path, title = self._book_from_images(imgs)
+                if not path:
+                    return
+            else:
+                path = picks[0] if picks else None
+        elif os.path.splitext(path)[1].lower() in BOOK_IMG_EXT:
+            path, title = self._book_from_images([path])
         if not path:
             return
         ext = os.path.splitext(path)[1].lower()
@@ -18129,8 +19067,35 @@ class BookReaderMixin:
         self._book = {"path": path, "name": os.path.basename(path), "state": "load", "token": 0, "page": 0, "idx": 0,
                       "units": {}, "clean": {}, "raw": {}, "tp": {}, "n": 0, "msg": "책을 여는 중…", "follow": True,
                       "view": 0, "lock": threading.RLock(), "kind": kind, "ext": ext, "toc": []}
+        if title:
+            self._book["name"] = self._book["title"] = title
         self._book_view()
         threading.Thread(target=self._book_load, args=(self._book,), daemon=True).start()
+
+    def _book_from_images(self, imgs):
+        """고른 사진들 → 스누피 폴더 안 PDF 하나로 묶어 엶 (원본 사진은 건드리지 않음) → (PDF 경로, 보일 이름)"""
+        try:
+            sig = "|".join(f"{os.path.abspath(x).lower()}:{os.path.getsize(x)}" for x in imgs)
+            h = hashlib.sha1(sig.encode("utf-8")).hexdigest()[:16]
+            out = os.path.join(CONF_DIR, "book_images", f"img_{h}.pdf")
+            if not os.path.exists(out):
+                bo_pages_from_images(imgs, out)
+            root = os.path.dirname(out)                     # 사진 책 PDF는 최근 30개까지만 (스누피가 만든 것만)
+            fs = sorted((os.path.join(root, x) for x in os.listdir(root) if x.startswith("img_") and x.endswith(".pdf")),
+                        key=os.path.getmtime)
+            for x in fs[:max(0, len(fs) - 30)]:
+                if x != out:
+                    try:
+                        os.remove(x)
+                    except Exception:
+                        pass
+            os.utime(out)
+        except Exception as e:
+            self._log_error(e)
+            self._book_msg("사진을 열지 못했어요. (망가졌거나 지원하지 않는 그림일 수 있어요)")
+            return None, None
+        nm = os.path.basename(imgs[0])
+        return out, (nm if len(imgs) == 1 else f"{nm} 외 {len(imgs) - 1}장")
 
     def _book_key(self, path):
         try:
@@ -18168,7 +19133,30 @@ class BookReaderMixin:
             except Exception:
                 b["toc"] = []
             mark = (self.conf.get("book_marks") or {}).get(self._book_key(b["path"]))
-            if n and chars < 30 * len(sample):
+            if n and chars < 30 * len(sample) and self._book_ocr_ok() and self.conf.get("book_ocr", True):
+                b["ocr"], b["hf"], b["raw"], b["clean"], b["units"] = True, (), {}, {}, {}
+                start = mark["page"] if mark and 0 <= mark.get("page", 0) < n else 0
+                b["msg"] = f"사진으로 된 책이에요. {start + 1}쪽 글자를 읽는 중이에요… (처음 읽는 쪽은 몇 초 걸려요)"
+                b["page"] = b["view"] = start
+                self.q.put(self._book_refresh)
+                us = self._book_units(b, start)
+                if not us and not mark:
+                    for p in range(start + 1, min(n, start + 3)):
+                        if self._book_units(b, p):
+                            start = p
+                            break
+                b["page"], b["idx"] = start, (mark.get("idx", 0) if mark and mark.get("page") == start else 0)
+                d0 = self._book_ocr_page(b, start)
+                if b.get("ocr_noko"):
+                    b["scan"] = True
+                    b["msg"] = ("이 PC에는 Windows 한국어 글자 읽기(OCR)가 없어요. 책 메뉴 → '글자 읽기 언어 설치 방법'을 봐 주세요. "
+                                "지금은 볼 수만 있어요.")
+                elif d0.get("err"):
+                    b["msg"] = "글자를 읽지 못했어요. 책 메뉴 → '이 쪽 글자 다시 읽기'를 눌러 보세요."
+                else:
+                    b["msg"] = ("📷 사진 속 글자를 읽어서 읽어 줄게요. 틀린 글자가 있을 수 있어요."
+                                + (" 이 쪽은 잘 안 읽혀요 → 책 메뉴 → '이 쪽 직접 맞추기'" if d0.get("weak") else ""))
+            elif n and chars < 30 * len(sample):
                 b["scan"] = True
                 b["msg"] = ("이 PDF에는 글자가 거의 없어요. 종이를 찍은(스캔한) 책 같아요. "
                             "볼 수는 있지만 소리로 읽지는 못해요.")
@@ -18181,7 +19169,7 @@ class BookReaderMixin:
                     p += 1
                 b["page"], b["idx"] = (p if p < n else 0), 0
                 b["msg"] = ""
-            if not b.get("scan"):
+            if not b.get("scan") and not b.get("ocr"):
                 us = self._book_units(b, b["page"])
                 if b["idx"] >= len(us):
                     b["idx"] = 0
@@ -18302,6 +19290,11 @@ class BookReaderMixin:
 
     def _book_raw(self, b, p):
         """읽을 글: pypdf 글(줄 끝 띄어쓰기가 정확) + PDFium 글자 번호로 잇는 표. pypdf가 없거나 실패하면 PDFium 글"""
+        if b.get("ocr"):                                    # 사진 쪽: 글자 읽기 결과 (글자 번호 = 결과 안 자리)
+            if p not in b["raw"]:
+                d = self._book_ocr_page(b, p)
+                b["raw"][p] = ((d or {}).get("raw", ""), None)
+            return b["raw"][p][0]
         if p not in b["raw"]:
             ft = self._book_ftext(b, p)
             pt, mp = None, None
@@ -18352,6 +19345,13 @@ class BookReaderMixin:
             return b["units"][p]
         if not (0 <= p < b.get("n", 0)) or b.get("scan"):
             return []
+        if b.get("ocr"):
+            need = [k for k in (p - 1, p, p + 1) if 0 <= k < b["n"]]
+            if threading.current_thread() is threading.main_thread():
+                miss = [k for k in need if self._book_ocr_page(b, k, wait=False) is None]
+                if miss:                                    # 화면에서는 기다리지 않고 뒤에서 읽은 다음 다시 그림
+                    return []
+            self._book_ocr_bg(b, [p + 1, p + 2])           # 다음 쪽은 듣는 동안 미리 읽어 둠
         if b.get("kind") == "flow":                       # TXT·EPUB: 쪽 글 안의 자리(시작·끝)로
             text, starts = self._book_flow_text(b, p)
             units = []
@@ -18751,6 +19751,15 @@ class BookReaderMixin:
 
     def _book_hit(self, b, page, x_pt, y_pt):
         """쪽 위 한 점 → 그 자리 문장 (쪽, 번호). 못 찾으면 None"""
+        if b.get("ocr"):
+            ci = self._book_ocr_hit(b, page, x_pt, y_pt)
+            if ci is None:
+                return None
+            for p in (page, page - 1):
+                for i, u in enumerate(self._book_units(b, p) if p >= 0 else []):
+                    if (page, ci) in u["m"]:
+                        return p, i
+            return None
         try:
             with b["lock"]:
                 tp = self._book_tp(b, page)
@@ -18780,6 +19789,19 @@ class BookReaderMixin:
     def _book_boxes(self, b, page, unit):
         """문장 글자들의 자리 → 줄마다 하나로 합친 네모들 [(왼, 아래, 오른, 위)] (PDF 좌표)"""
         out = []
+        if b.get("ocr"):
+            d = (b.get("ocr_st") or {}).get("done", {}).get(page) or {}
+            bxs = d.get("boxes") or []
+            for pg, k in unit["m"]:
+                if pg != page or not (0 <= k < len(bxs)) or not bxs[k]:
+                    continue
+                l, bt, r, t = bxs[k]
+                if out and abs(out[-1][1] - bt) < (t - bt) * 0.5 and l >= out[-1][0] - 2:
+                    L, B, R, T = out[-1]
+                    out[-1] = (min(L, l), min(B, bt), max(R, r), max(T, t))
+                else:
+                    out.append((l, bt, r, t))
+            return out
         try:
             with b["lock"]:
                 tp = self._book_tp(b, page)
@@ -18835,6 +19857,17 @@ class BookReaderMixin:
             if w is not None and w.winfo_exists():
                 self._book_save_geom(w)
                 w.destroy()
+        except Exception:
+            pass
+        try:                                              # 창 그림(PhotoImage)은 여기(화면 쪽)에서 정리 — 뒤에서 도는 일이 치우다 멈추지 않게
+            if w is not None:
+                for k in ("_bv",):
+                    bv = getattr(w, k, None)
+                    if isinstance(bv, dict):
+                        for kk in ("img", "base"):
+                            bv[kk] = None
+            import gc
+            gc.collect()
         except Exception:
             pass
         try:
@@ -19335,6 +20368,14 @@ class BookReaderMixin:
         m.add_command(label="🎙 글을 소리 파일로 (MP3·WAV)…", command=self.tts_file_dialog)
         m.add_command(label="책에서 찾기…", accelerator="Ctrl+F", command=self.book_search_dialog)
         m.add_command(label="지금 자리에 책갈피", accelerator="B", command=self.book_add_mark)
+        if b and (b.get("ocr") or b.get("ocr_noko")):
+            m.add_separator()
+            if b.get("ocr"):
+                fx = self.conf.get("book_ocr_fix", True)
+                m.add_command(label="📷 이 쪽 글자 다시 읽기", command=self.book_ocr_redo)
+                m.add_command(label="📐 이 쪽 직접 맞추기 (잘 안 읽힐 때)…", command=self.book_ocr_adjust)
+                m.add_command(label=("✓ " if fx else "    ") + "사진 자동 맞춤 (기울기·방향·사다리꼴)", command=self.book_ocr_toggle_fix)
+            m.add_command(label="글자 읽기 언어 설치 방법", command=self._book_ocr_lang_help)
         m.add_separator()
         m.add_command(label="발음 사전…", command=self.book_pron_dialog)
         en = self.conf.get("book_en", True)
@@ -20766,7 +21807,7 @@ class BookReaderMixin:
                 sub.add_command(label="책 읽기 멈춤", command=self.book_pause)
             sub.add_command(label="다른 책 열기…", command=self.book_open)
         else:
-            sub.add_command(label="책 열기 (PDF·TXT·EPUB)…", command=self.book_open)
+            sub.add_command(label="책 열기 (PDF·TXT·EPUB·사진)…", command=self.book_open)
             last = self.book_last()
             if last:
                 sub.add_command(label=f"이어 읽기: {last['name'][:24]} ({last['page'] + 1}쪽)",
@@ -25329,7 +26370,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
     }
     _EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F]+")
     _NO_TAIL = re.compile(r"고마|감사|사랑|최고|착하|귀여|귀엽|똑똑|잘했|칭찬|응원|안녕|반가|하이|굿모닝|잘\s*자|다녀|왔어|미안|축하|생일|"
-                          r"불렀|여기\s*있|보고\s*싶|이름|어서\s*와|잘\s*다녀|오랜만")
+                          r"불렀|여기\s*있|보고\s*싶|이름|어서\s*와|잘\s*다녀|오랜만|또\s*불러|언제든|그만")
     _HAPPY = re.compile(r"좋아|좋다|행복|합격|승진|축하|신나|최고|사랑|귀엽|고마|생일|월급|퇴근|놀자|노래|춤|ㅋㅋ|웃|반가|멋져|대박")
     _SAD = re.compile(r"털어놔|상처|기분\s*안\s*좋|살\s*쪘|살쪘|다이어트|싸웠|ㅠ|ㅜ|토닥|싫|짜증|스트레스|멘붕|화나|혼났|망|감기|다쳤|병원|열나|빨리|큰일|어떡|힘들|힘든|우울|속상|아파|아프|조심|걱정|슬프|미안|망했|울고|외로|고생|위로|괜찮아|피곤|지친|떨려|무서|불안")
 
@@ -25603,8 +26644,10 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         t = (text or "").strip()
         num, intl = self._parcel_num_of(t)
         asked = bool(PARCEL_ASK.search(t))
-        if not asked and not (num and re.search(r"택배|송장|운송장|배송|조회|추적|어디|확인", t)):
-            return False
+        car0 = self._parcel_carrier_of(t)
+        if not asked and not (num and (re.search(r"택배|송장|운송장|배송|조회|추적|어디|확인", t) or
+                                       (car0 and car0 != "intl" and len(t) <= 30) or (intl and len(t) <= 30))):
+            return False                                  # 'cj 844872405241'처럼 택배사+번호만 써도 조회
         if re.search(r"통관", t) and not num:
             self._log_route("택배 조회 (통관)")
             webbrowser.open(UNIPASS_URL)
@@ -25658,6 +26701,41 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         fr = tk.Frame(win, bg="#ffffff", padx=12, pady=10)
         fr.pack(fill="both", expand=True)
         tk.Label(fr, text="📦 택배 조회", font=("맑은 고딕", 12, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        # 번호 넣고 택배사 누르기 (국내·해외 모두)
+        inp = tk.Frame(fr, bg="#ffffff")
+        inp.pack(fill="x", pady=(6, 2))
+        tk.Label(inp, text="운송장 번호", font=("맑은 고딕", 9), bg="#ffffff").pack(side="left")
+        nv = tk.StringVar()
+        ne = tk.Entry(inp, textvariable=nv, font=("맑은 고딕", 11), width=22)
+        ne.pack(side="left", fill="x", expand=True, padx=(6, 0), ipady=2)
+        try:
+            clip = self.root.clipboard_get()
+            n0, _i = self._parcel_num_of(clip)
+            if n0 and len(clip) < 40:
+                nv.set(n0)                                   # 복사해 둔 번호가 있으면 미리 넣어 둠
+        except tk.TclError:
+            pass
+        hint = tk.Label(fr, text="번호를 넣고 택배사를 누르세요. 모르면 '해외·모름'이 알아서 찾아봐요.", font=("맑은 고딕", 8),
+                        fg="#5f6368", bg="#ffffff", anchor="w")
+        hint.pack(fill="x")
+        grid = tk.Frame(fr, bg="#ffffff")
+        grid.pack(fill="x", pady=(2, 6))
+
+        def go_car(k):
+            n, _i = self._parcel_num_of(nv.get())
+            if not n:
+                hint.configure(text="⚠ 운송장 번호를 먼저 넣어 주세요 (숫자 10~14자리 또는 해외 번호).", fg="#c5221f")
+                ne.focus_set()
+                return
+            win._close()
+            self.parcel_open(k, n)
+        for i, k in enumerate(PARCEL_DOMESTIC + ("intl",)):
+            lab = "해외·모름" if k == "intl" else PARCEL_CARRIERS[k][0].replace("택배", "").replace(" 로켓배송", "")
+            tk.Button(grid, text=lab, font=("맑은 고딕", 9), relief="flat", padx=6, pady=2, bg="#e8f0fe", fg="#1a73e8",
+                      cursor="hand2", command=lambda kk=k: go_car(kk)).grid(row=0, column=i, sticky="ew", padx=1)
+            grid.columnconfigure(i, weight=1)
+        ne.bind("<Return>", lambda e: (lambda n: (win._close(), self.parcel_pick_card(n)) if n else None)(
+            self._parcel_num_of(nv.get())[0]))
         rows = list(found or [])
         seen = {r["n"] for r in rows}
         for p in reversed(self._parcel_recent()):
@@ -25683,8 +26761,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             for p in rows[:8]:
                 row(p)
         else:
-            tk.Label(fr, text="최근 조회한 택배가 없어요.\n'CJ 1234567890 조회해줘'처럼 택배사와 번호를 말해 주세요.",
-                     font=("맑은 고딕", 9), fg="#5f6368", bg="#ffffff", justify="left", anchor="w").pack(fill="x", pady=4)
+            tk.Label(fr, text="최근 조회한 택배는 아직 없어요. 다음부터 여기서 다시 열 수 있어요.",
+                     font=("맑은 고딕", 8), fg="#80868b", bg="#ffffff", justify="left", anchor="w").pack(fill="x", pady=2)
         bot = tk.Frame(fr, bg="#ffffff")
         bot.pack(fill="x", pady=(8, 0))
         gm = bool(self.get_google_creds(interactive=False)) if hasattr(self, "get_google_creds") else False
@@ -29181,6 +30259,14 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
     def _chat_log(self, who, text, kind="talk"):
         """대화 한 줄 기록 (who: me / snoopy / act). 창이 열려 있으면 바로 보여 줌"""
         text = (text or "").strip()
+        if who == "snoopy" and text:
+            try:
+                self._chat_tts_maybe(text)                  # 🔊 대답 읽어 주기 · 🔁 계속 대화
+            except Exception as e:
+                self._log_error(e)
+        if who == "me" and text and time.time() - getattr(self, "_voice_mark", 0) < 3 and not text.endswith("🎙"):
+            text += " 🎙"                                   # 말로 한 말 표시
+            self._voice_mark = 0
         if not text or self.conf.get("chat_log_off"):
             return
         now = datetime.datetime.now()
@@ -29245,48 +30331,154 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         end = len(out) - skip
         return out[max(0, end - count):max(0, end)], more
 
-    def chat_window(self):
-        """💬 스누피와 수다: 아래 칸에 쓰면 물어보기와 똑같이 처리 (명령도 그대로 실행) + 대화가 쌓여 보임"""
+    # ---------- 💬 채팅창 (말풍선 · 테마 · 반투명 · 드래그 복사 · 🎙 음성 대화) ----------
+    def _chat_theme(self):
+        key = self.conf.get("chat_theme", "light")
+        h = datetime.datetime.now().hour
+        if self.conf.get("chat_night_auto") and (h >= 21 or h < 7):
+            key = "dark"
+        if key == "custom":
+            th = dict(CHAT_THEMES["light"])
+            cu = self.conf.get("chat_custom") or {}
+            area = cu.get("area") or th["area"]
+            th.update(win=area, area=area, head=color_mix(area, readable_fg(area), 0.04))
+            th["head_fg"] = readable_fg(th["head"])
+            th["sub"] = color_mix(th["head_fg"], th["head"], 0.35)
+            for k in ("me", "sn"):
+                bg = cu.get(k + "_bg") or th[k + "_bg"]
+                th[k + "_bg"], th[k + "_fg"] = bg, readable_fg(bg)
+            af = readable_fg(area)
+            th["meta"] = color_mix(af, area, 0.45)
+            th["day_bg"] = color_mix(area, af, 0.08)
+            th["day_fg"] = color_mix(af, area, 0.3)
+            th["chip_fg"] = th["sub"]
+            th["ent_bg"] = "#ffffff" if af == "#1f1f1f" else color_mix(area, "#ffffff", 0.08)
+            th["ent_fg"] = readable_fg(th["ent_bg"])
+            th["border"] = color_mix(area, af, 0.25)
+            th["name"] = "직접 꾸미기"
+            return th
+        return CHAT_THEMES.get(key, CHAT_THEMES["light"])
+
+    def _chat_fsize(self):
+        k = self.conf.get("chat_font", "normal")
+        return next((s for kk, _l, s in CHAT_FONT_SIZES if kk == k), 10)
+
+    def _chat_with(self):
+        """'멍이랑' · '보름이랑' · '코코랑' (받침 있으면 '이랑')"""
+        n = self._my_names()[1]
+        return n + ("이랑" if josa(n, "이가").endswith("이") else "랑")
+
+    def _chat_name_refresh(self):
+        """캐릭터·이름·넣은 그림을 바꾸면 열려 있는 채팅창의 이름·얼굴도 바로 바꿈"""
+        if getattr(self, "_chat_win", None) is not None:
+            try:
+                if self._chat_win.winfo_exists():
+                    self.chat_window(rebuild=True)
+            except Exception as e:
+                self._log_error(e)
+
+    def _chat_avatar(self):
+        if self._has_user_images():
+            return "🖼"
+        return "🐱" if char_def(self.conf.get("character", DEFAULT_CHARACTER)).get("kind") == "cat" else "🐶"
+
+    def _round_btn(self, parent, bg, text, fill, fg, outline=None, size=32, tip=None):
+        c = tk.Canvas(parent, width=size, height=size, bg=bg, highlightthickness=0, cursor="hand2")
+        c._o = c.create_oval(1, 1, size - 1, size - 1, fill=fill, outline=outline or fill)
+        c._t = c.create_text(size // 2, size // 2, text=text, fill=fg, font=("Segoe UI Emoji", int(size * 0.38)))
+        c._fill, c._outline = fill, outline or fill
+
+        def setlook(text=None, fill=None, fg=None, outline=None):
+            if text is not None:
+                c.itemconfigure(c._t, text=text)
+            if fg is not None:
+                c.itemconfigure(c._t, fill=fg)
+            if fill is not None or outline is not None:
+                c.itemconfigure(c._o, fill=fill or c._fill, outline=outline or fill or c._outline)
+        c.setlook = setlook
+        return c
+
+    def chat_window(self, rebuild=False):
+        """💬 스누피와 수다: 아래 칸에 쓰면 물어보기와 똑같이 처리 (명령도 그대로 실행) + 대화가 말풍선으로 쌓여 보임"""
         old = getattr(self, "_chat_win", None)
         try:
             if old is not None and old.winfo_exists():
-                old.deiconify()
-                old.lift()
-                old._entry.focus_set()
-                return
+                if not rebuild:
+                    old.deiconify()
+                    old.lift()
+                    old._entry.focus_set()
+                    return
+                self.conf["chat_geom"] = old.geometry()
+                old.destroy()
         except tk.TclError:
             pass
-        win = tk.Toplevel(self.root)
+        th = self._chat_theme()
+        fs = self._chat_fsize()
+        import tkinter.font as tkfont
+        win = tk.Toplevel(self.root, bg=th["win"])
         self._chat_win = win
-        win.title(f"💬 {self.name}와 수다")
+        win._th = th
+        win.title(f"💬 {josa(self._my_names()[1], '과와')} 수다")
         geo = self.conf.get("chat_geom")
         if geo and re.match(r"^\d+x\d+[+-]-?\d+[+-]-?\d+$", geo):
             win.geometry(geo)
         else:
-            win.geometry("440x600")
+            win.geometry("440x620")
             self._place_clear_of_pet(win)
-        win.minsize(320, 360)
-        top_var = tk.BooleanVar(value=self.conf.get("chat_top", True))
-        win.attributes("-topmost", top_var.get())
-        # 맨 위: AI 상태 / smart한 대화 안내
-        banner = tk.Frame(win, bg="#f3e8fd", padx=10, pady=6)
-        banner.pack(fill="x")
+        win.minsize(340, 380)
+        win.attributes("-topmost", self.conf.get("chat_top", True))
+        win._font = tkfont.Font(family="맑은 고딕", size=fs)
+        # ── 위: 이름표 ──
+        head = tk.Frame(win, bg=th["head"], padx=10, pady=7)
+        head.pack(fill="x")
+        ava = tk.Canvas(head, width=34, height=34, bg=th["head"], highlightthickness=0)
+        ava.create_oval(1, 1, 33, 33, fill=th["ava"], outline=th["ava"])
+        ava.create_text(17, 17, text=self._chat_avatar(), font=("Segoe UI Emoji", 14), fill=th["ava_fg"])
+        ava.pack(side="left")
+        nm = tk.Frame(head, bg=th["head"])
+        nm.pack(side="left", fill="x", expand=True, padx=(8, 0))
+        tk.Label(nm, text=self._my_names()[1], font=("맑은 고딕", 11, "bold"), bg=th["head"], fg=th["head_fg"],
+                 anchor="w").pack(fill="x")
+        win._status = tk.Label(nm, text="", font=("맑은 고딕", 8), bg=th["head"], fg=th["sub"], anchor="w")
+        win._status.pack(fill="x")
+        right = tk.Frame(head, bg=th["head"])
+        right.pack(side="right")
+        mb = tk.Menubutton(right, text="⋯", relief="flat", font=("맑은 고딕", 12, "bold"), cursor="hand2", bg=th["head"],
+                           fg=th["head_fg"], activebackground=th["head"])
+        mb.pack(side="right", padx=(4, 0))
+        pin = tk.Label(right, text="📌", font=("Segoe UI Emoji", 11), bg=th["head"], cursor="hand2",
+                       fg=th["head_fg"] if self.conf.get("chat_top", True) else th["border"])
+        pin.pack(side="right", padx=(4, 0))
+
+        def toggle_pin(e=None):
+            on = not self.conf.get("chat_top", True)
+            self.conf["chat_top"] = on
+            save_conf(self.conf)
+            win.attributes("-topmost", on)
+            pin.configure(fg=th["head_fg"] if on else th["border"])
+            self.say_text("채팅창을 늘 위에 둘게요." if on else "채팅창을 다른 창 뒤로도 갈 수 있게 했어요.")
+        pin.bind("<Button-1>", toggle_pin)
+        banner = tk.Frame(right, bg=th["head"])
+        banner.pack(side="right")
         win._banner = banner
-        self._chat_banner(win)
-        # 기록 · 더 보기
-        bar = tk.Frame(win, padx=8, pady=2)
-        bar.pack(fill="x")
-        more_btn = tk.Button(bar, text="⬆ 이전 기록 더 보기", relief="flat", font=("맑은 고딕", 8), fg="#1a73e8",
-                             cursor="hand2", command=lambda: self._chat_more())
-        more_btn.pack(side="left")
-        win._more = more_btn
-        tk.Checkbutton(bar, text="📌 늘 위에", variable=top_var, font=("맑은 고딕", 8),
-                       command=lambda: (self.conf.__setitem__("chat_top", top_var.get()), save_conf(self.conf),
-                                        win.attributes("-topmost", top_var.get()))).pack(side="right")
-        mb = tk.Menubutton(bar, text="⋯", relief="flat", font=("맑은 고딕", 10, "bold"), cursor="hand2")
-        mb.pack(side="right", padx=4)
         mm = tk.Menu(mb, tearoff=0)
         mb.configure(menu=mm)
+        mm.add_command(label="🎨 채팅창 꾸미기…", command=self.chat_style_dialog)
+        am = tk.Menu(mm, tearoff=0)
+        av = tk.DoubleVar(value=self.conf.get("chat_alpha", 1.0))
+        for a in CHAT_ALPHAS:
+            am.add_radiobutton(label=("진하게 (100%)" if a >= 1 else f"{int(a * 100)}%"), value=a, variable=av,
+                               command=lambda a=a: self._chat_set_alpha(a))
+        mm.add_cascade(label="🫥 반투명 (마우스를 올리면 진하게)", menu=am)
+        tm = tk.Menu(mm, tearoff=0)
+        tv = tk.StringVar(value=self.conf.get("chat_tts", "voice"))
+        for k, lab in CHAT_TTS_MODES:
+            tm.add_radiobutton(label=lab, value=k, variable=tv, command=lambda k=k: self._chat_set_tts(k))
+        mm.add_cascade(label="🔊 대답 읽어 주기", menu=tm)
+        cv = tk.BooleanVar(value=self.conf.get("voice_cont", False))
+        mm.add_checkbutton(label="🔁 계속 대화 (🎙로 말하면 주고받기가 이어짐)", variable=cv,
+                           command=lambda: (self.conf.__setitem__("voice_cont", cv.get()), save_conf(self.conf)))
+        mm.add_separator()
         keep_var = tk.StringVar(value=self._chat_keep()[0])
         km = tk.Menu(mm, tearoff=0)
         for k, lab, _d in self.CHAT_KEEP:
@@ -29298,48 +30490,92 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         mm.add_command(label="📂 대화 기록 폴더 열기", command=self._chat_open_folder)
         mm.add_separator()
         mm.add_command(label="🗑 대화 기록 모두 지우기…", command=self._chat_clear)
-        # 대화
-        mid = tk.Frame(win)
-        tx = tk.Text(mid, wrap="word", font=("맑은 고딕", 10), relief="flat", bg="#ffffff", padx=8, pady=6, height=8,
-                     spacing1=2, spacing3=4, cursor="arrow", highlightthickness=0)
+        tk.Frame(win, height=1, bg=th["border"]).pack(fill="x")
+        # ── 가운데: 말풍선 ──
+        mid = tk.Frame(win, bg=th["area"])
+        more_btn = tk.Label(mid, text="⬆ 이전 기록 더 보기", font=("맑은 고딕", 8), fg=th["accent"], bg=th["area"], cursor="hand2")
+        more_btn.pack(fill="x", pady=(2, 0))
+        more_btn.bind("<Button-1>", lambda e: self._chat_more() if str(more_btn.cget("state")) != "disabled" else None)
+        win._more = more_btn
+        tx = tk.Text(mid, wrap="word", font=win._font, relief="flat", bg=th["area"], fg=th["sn_fg"], padx=10, pady=6,
+                     height=8, cursor="xterm", highlightthickness=0, selectbackground=th["sel"], selectforeground=th["sn_fg"],
+                     insertwidth=0, inactiveselectbackground=th["sel"], exportselection=True)
         sb = tk.Scrollbar(mid, command=tx.yview)
         tx.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
         tx.pack(side="left", fill="both", expand=True)
-        tx.tag_configure("day", justify="center", foreground="#9aa0a6", font=("맑은 고딕", 8), spacing1=10, spacing3=6)
-        tx.tag_configure("me_h", justify="right", foreground="#9aa0a6", font=("맑은 고딕", 8))
-        tx.tag_configure("me", justify="right", lmargin1=70, lmargin2=70, rmargin=4, background="#e8f0fe",
-                         foreground="#174ea6")
-        tx.tag_configure("sn_h", foreground="#9aa0a6", font=("맑은 고딕", 8))
-        tx.tag_configure("sn", lmargin1=4, lmargin2=4, rmargin=70, background="#f1f3f4", foreground="#202124")
-        tx.tag_configure("act", lmargin1=16, lmargin2=16, rmargin=16, foreground="#5f6368", font=("맑은 고딕", 9),
-                         background="#fef7e0")
-        tx.configure(state="disabled")
+        small = ("맑은 고딕", max(8, fs - 2))
+        tx.tag_configure("day", justify="center", background=th["day_bg"], foreground=th["day_fg"], font=small,
+                         spacing1=10, spacing3=6)
+        tx.tag_configure("meta_l", foreground=th["meta"], font=small, lmargin1=8, lmargin2=8, spacing1=8)
+        tx.tag_configure("meta_r", foreground=th["meta"], font=small, justify="right", rmargin=8, spacing3=8)
+        tx.tag_configure("sn", background=th["sn_bg"], foreground=th["sn_fg"], lmargin1=8, lmargin2=8, spacing1=3, spacing3=3)
+        tx.tag_configure("me", background=th["me_bg"], foreground=th["me_fg"], rmargin=8, spacing1=8, spacing3=3)
+        tx.tag_configure("act", justify="center", background=th["act_bg"], foreground=th["act_fg"], font=small,
+                         spacing1=6, spacing3=6)
+        tx.tag_configure("speaking", borderwidth=1, relief="solid")
+        for t_ in ("day", "sn", "me", "act"):                 # 여백 쪽은 바탕색 그대로 (말풍선만 색칠)
+            try:
+                tx.tag_configure(t_, lmargincolor=th["area"], rmargincolor=th["area"])
+            except tk.TclError:
+                pass
+        tx.tag_raise("sel")
         win._tx = tx
+        win._msgs = []
         win._shown = 0
         win._last_day = None
         win._first_day = None
-        # 쓰기 칸
-        tip = tk.Label(win, text="명령도 그대로 돼요 (예: 5분 뒤에 알려줘 · 메모: 우유 · 광고 메일 지워줘) · ↑ 이전에 쓴 말",
-                       font=("맑은 고딕", 8), fg="#9aa0a6")
-        tip.pack(side="bottom", fill="x", pady=(0, 6))
-        bot = tk.Frame(win, padx=8, pady=8)
-        bot.pack(side="bottom", fill="x")                # 쓰기 칸은 언제나 보이게 (대화 칸보다 먼저 자리 잡기)
-        mid.pack(fill="both", expand=True, padx=6)
-        chips = self._frequent_asks()                    # 📚 자주 하는 부탁 바로가기
-        if chips:
-            cf = tk.Frame(win, padx=8)
-            cf.pack(side="bottom", fill="x", before=bot)
-            tk.Label(cf, text="자주:", font=("맑은 고딕", 8), fg="#9aa0a6").pack(side="left")
-            for c in chips:
-                tk.Button(cf, text=c if len(c) <= 12 else c[:11] + "…", font=("맑은 고딕", 8), relief="groove", padx=4,
-                          cursor="hand2", command=lambda c=c: self._rerun_ask(c, "fast")).pack(side="left", padx=2)
-        ent = tk.Entry(bot, font=("맑은 고딕", 11))
-        ent.pack(side="left", fill="x", expand=True, ipady=4)
+        win._n = 0
+        self._chat_readonly(tx)
+        tx.bind("<Configure>", lambda e: self._chat_reflow(win))
+        # ── 아래: 자주 쓰는 말 · 쓰기 칸 ──
+        bot = tk.Frame(win, bg=th["win"], padx=10, pady=8)
+        bot.pack(side="bottom", fill="x")
+        chips = self._frequent_asks() or ["오늘 날씨", "택배 조회", "웃긴 얘기 해줘"]
+        cf = tk.Frame(win, bg=th["win"], padx=10)
+        cf.pack(side="bottom", fill="x")
+        tk.Frame(win, height=1, bg=th["border"]).pack(side="bottom", fill="x")
+        for c in chips[:5]:
+            b = tk.Label(cf, text=c if len(c) <= 12 else c[:11] + "…", font=("맑은 고딕", 8), fg=th["chip_fg"], bg=th["win"],
+                         padx=8, pady=1, cursor="hand2", highlightthickness=1, highlightbackground=th["border"])
+            b.pack(side="left", padx=(0, 5), pady=(6, 0))
+            b.bind("<Button-1>", lambda e, c=c: self._rerun_ask(c, "fast"))
+        mid.pack(fill="both", expand=True)
+        box = tk.Frame(bot, bg=th["ent_bg"], highlightthickness=1, highlightbackground=th["border"], highlightcolor=th["accent"])
+        box.pack(side="left", fill="x", expand=True)
+        ent = tk.Entry(box, font=("맑은 고딕", fs + 1), relief="flat", bg=th["ent_bg"], fg=th["ent_fg"],
+                       insertbackground=th["ent_fg"], highlightthickness=0)
+        ent.pack(fill="x", padx=10, ipady=6)
         win._entry = ent
+        ph = f"{self._my_names()[1]}에게 말하기…"
+
+        def ph_show(e=None):
+            if not ent.get():
+                ent.insert(0, ph)
+                ent.configure(fg=th["meta"])
+                win._ph = True
+
+        def ph_hide(e=None):
+            if getattr(win, "_ph", False):
+                ent.delete(0, "end")
+                ent.configure(fg=th["ent_fg"])
+                win._ph = False
+        ent.bind("<FocusIn>", ph_hide, add="+")
+        ent.bind("<FocusOut>", ph_show, add="+")
+        ent.bind("<Key>", lambda e: ph_hide() if getattr(win, "_ph", False) and e.keysym not in ("Up", "Down") else None, add="+")
+        mic = self._round_btn(bot, th["win"], "🎙", th["ent_bg"], th["head_fg"], outline=th["border"])
+        mic.pack(side="left", padx=(6, 0))
+        win._mic = mic
+        spk = self._round_btn(bot, th["win"], "🔊", th["ent_bg"], th["head_fg"], outline=th["border"])
+        spk.pack(side="left", padx=(5, 0))
+        win._spk = spk
+        snd = self._round_btn(bot, th["win"], "➤", th["accent"], "#ffffff")
+        snd.pack(side="left", padx=(5, 0))
         hist = []
 
         def send(e=None):
+            if getattr(win, "_ph", False):
+                return "break"
             t = ent.get().strip()
             if not t:
                 return "break"
@@ -29352,16 +30588,21 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         def recall(step):
             if not hist:
                 return "break"
+            ph_hide()
             win._hpos = max(0, min(len(hist), getattr(win, "_hpos", len(hist)) + step))
             ent.delete(0, "end")
             if win._hpos < len(hist):
                 ent.insert(0, hist[win._hpos])
             return "break"
-
+        win._send = send
         ent.bind("<Return>", send)
         ent.bind("<Up>", lambda e: recall(-1))
         ent.bind("<Down>", lambda e: recall(1))
-        tk.Button(bot, text="보내기", command=send, bg="#1a73e8", fg="white", relief="flat", padx=12).pack(side="right", padx=(6, 0))
+        snd.bind("<Button-1>", send)
+        mic.bind("<ButtonPress-1>", lambda e: self._voice_press())
+        mic.bind("<ButtonRelease-1>", lambda e: self._voice_release())
+        spk.bind("<Button-1>", lambda e: self._chat_cycle_tts())
+        self._chat_spk_look()
 
         def close():
             try:
@@ -29369,37 +30610,159 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                 save_conf(self.conf)
             except Exception:
                 pass
+            self._voice_stop(quiet=True)
             self._chat_win = None
             win.destroy()
 
+        def esc(e=None):
+            if self._chat_speaking():
+                self._tts_stop()
+                self._chat_speak_end()
+            elif getattr(self, "_voice", {}).get("on"):
+                self._voice_stop()
+            else:
+                close()
         win.protocol("WM_DELETE_WINDOW", close)
-        win.bind("<Escape>", lambda e: close())
+        win.bind("<Escape>", esc)
+        self._chat_banner(win)
+        self._chat_status()
         self._chat_more()
         if not win._shown:
             self._chat_draw([{"day": datetime.date.today().isoformat(), "time": datetime.datetime.now().strftime("%H:%M"),
-                              "who": "snoopy", "text": f"안녕! 여기서 {self.name}랑 수다 떨어요. 명령도 그대로 돼요 🐾"}],
+                              "who": "snoopy", "text": f"안녕! 여기서 {self._chat_with()} 수다 떨어요. 명령도 그대로 돼요 🐾"}],
                             at_end=True, keep=False)
-        ent.focus_set()
+        win._alpha_on = False
+        self._chat_alpha_tick()
+        if not rebuild:
+            ent.focus_set()
+        else:
+            ph_show()
+
+    # 읽기 전용이지만 드래그로 고르기·Ctrl+C·Ctrl+A·오른쪽 클릭 복사는 되게
+    def _chat_readonly(self, tx):
+        def key(e):
+            ctrl = e.state & 0x4
+            if ctrl and e.keysym.lower() in ("c", "a", "insert"):
+                return None
+            if e.keysym in ("Left", "Right", "Up", "Down", "Home", "End", "Prior", "Next", "Shift_L", "Shift_R",
+                            "Control_L", "Control_R"):
+                return None
+            return "break"
+        tx.bind("<Key>", key)
+        for ev in ("<<Paste>>", "<<Cut>>", "<<Clear>>", "<Button-2>", "<<PasteSelection>>"):
+            tx.bind(ev, lambda e: "break")
+        tx.bind("<Control-a>", lambda e: (tx.tag_add("sel", "1.0", "end-1c"), "break")[1])
+        tx.bind("<Control-A>", lambda e: (tx.tag_add("sel", "1.0", "end-1c"), "break")[1])
+        tx.bind("<Button-1>", lambda e: tx.focus_set(), add="+")
+
+        def copy_sel(e=None):
+            try:
+                s = tx.get("sel.first", "sel.last")
+            except tk.TclError:
+                return "break"
+            self.root.clipboard_clear()
+            self.root.clipboard_append(s)
+            return "break"
+        tx.bind("<Control-c>", copy_sel)
+        tx.bind("<Control-C>", copy_sel)
+        tx.bind("<<Copy>>", copy_sel)
+
+        def msg_at(e):
+            idx = tx.index(f"@{e.x},{e.y}")
+            for t_ in tx.tag_names(idx):
+                if t_.startswith("m") and t_[1:].isdigit():
+                    r = tx.tag_ranges(t_)
+                    if r:
+                        return tx.get(r[0], r[1]).strip()
+            return ""
+
+        def menu(e):
+            m = tk.Menu(tx, tearoff=0)
+            has_sel = bool(tx.tag_ranges("sel"))
+            msg = msg_at(e)
+            m.add_command(label="복사", command=copy_sel, state="normal" if has_sel else "disabled")
+            m.add_command(label="이 말 복사", state="normal" if msg else "disabled",
+                          command=lambda: (self.root.clipboard_clear(), self.root.clipboard_append(msg)))
+            m.add_command(label="🔊 이 말 읽어 주기", state="normal" if msg else "disabled",
+                          command=lambda: self._chat_speak(msg, force=True))
+            m.add_separator()
+            m.add_command(label="전체 선택", command=lambda: tx.tag_add("sel", "1.0", "end-1c"))
+            try:
+                m.tk_popup(e.x_root, e.y_root)
+            finally:
+                m.grab_release()
+        tx.bind("<Button-3>", menu)
+
+    def _chat_bubble_margins(self, win, who, text):
+        tx = win._tx
+        W = max(200, tx.winfo_width() - 24) if tx.winfo_ismapped() else 380
+        pad = win._font.measure("  ") + 4
+        em = win._font.measure("가")
+        tw = max((win._font.measure(x) + len(self._EMOJI.findall(x)) * em for x in (text or " ").split("\n")),
+                 default=40) + pad                       # 이모지는 실제로 더 넓게 그려져서 한 글자만큼 더
+        maxw = int(W * 0.78)
+        bw = min(tw, maxw)
+        if who == "me":
+            return {"lmargin1": max(8, W - bw - 8), "lmargin2": max(8, W - bw - 8), "rmargin": 8}
+        if who == "snoopy":
+            return {"rmargin": max(8, W - bw - 8)}
+        m = max(8, int((W - bw) / 2))                         # 가운데 칩 (실행·날짜)
+        return {"lmargin1": m, "lmargin2": m, "rmargin": m}
+
+    def _chat_reflow(self, win):
+        if getattr(win, "_rf", None):
+            try:
+                win.after_cancel(win._rf)
+            except Exception:
+                pass
+
+        def go():
+            for tag, who, text in getattr(win, "_msgs", []):
+                try:
+                    win._tx.tag_configure(tag, **self._chat_bubble_margins(win, who, text))
+                except tk.TclError:
+                    pass
+        win._rf = win.after(80, go)
 
     def _chat_banner(self, win):
+        """이름표 오른쪽: 마음 대화 중이면 💙 · AI 없으면 '나만의 AI' (작게)"""
         b = win._banner
+        th = getattr(win, "_th", CHAT_THEMES["light"])
         for c in b.winfo_children():
             c.destroy()
-        if self._heart_active():                           # 💭 마음 대화 중: 광고 문구 대신 조용히 💙 버튼만
-            tk.Label(b, text="💭 천천히 얘기해요. 듣고 있어요", bg="#f3e8fd", fg="#4a148c",
-                     font=("맑은 고딕", 9)).pack(side="left")
-            tk.Button(b, text="💙 이야기 들어 주는 곳", bg="#e8f0fe", fg="#1a73e8", relief="flat", padx=8,
-                      font=("맑은 고딕", 9, "bold"), cursor="hand2", command=self.heart_places_card).pack(side="right")
+        if self._heart_active():
+            tk.Button(b, text="💙 이야기 들어 주는 곳", bg=th["head"], fg=th["accent"], relief="flat", padx=6,
+                      font=("맑은 고딕", 8, "bold"), cursor="hand2", command=self.heart_places_card).pack(side="right")
+        elif not (self._ai_on() and self._ai_connected()):
+            tk.Button(b, text="✨ 나만의 AI", bg=th["head"], fg="#7b1fa2" if th["head"] != "#252525" else "#cecbf6",
+                      relief="flat", padx=6, font=("맑은 고딕", 8), cursor="hand2",
+                      command=self.open_ollama_setup).pack(side="right")
+        self._chat_status()
+
+    def _chat_status(self, text=None, color=None):
+        win = getattr(self, "_chat_win", None)
+        if win is None:
             return
-        if self._ai_on() and self._ai_connected():
-            pname = PROVIDER_SHORT.get(self._provider(), "AI")
-            tk.Label(b, text=f"🤖 {pname} 연결됨 — 앞 대화를 기억하며 이야기해요", bg="#f3e8fd", fg="#4a148c",
-                     font=("맑은 고딕", 9)).pack(side="left")
-        else:
-            tk.Label(b, text="✨ smart한 대화를 원하시면", bg="#f3e8fd", fg="#4a148c",
-                     font=("맑은 고딕", 9, "bold")).pack(side="left")
-            tk.Button(b, text="나만의 AI 만들기 →", bg="#7b1fa2", fg="white", relief="flat", padx=8,
-                      font=("맑은 고딕", 9), cursor="hand2", command=self.open_ollama_setup).pack(side="right")
+        th = win._th
+        if text is None:
+            v = getattr(self, "_voice", {})
+            if self._chat_speaking():
+                text, color = "🔊 읽어 주는 중 · Esc 멈춤", th["accent"]
+            elif v.get("on") and v.get("phase") == "stt":
+                text, color = "글로 바꾸는 중…", th["accent"]
+            elif v.get("on"):
+                text, color = ("● 듣고 있어요 · 손을 떼면 보내요" if v.get("ptt") else
+                               "● 듣고 있어요 · 말이 끝나면 저절로 보내요" + (" · 계속 대화" if v.get("cont") else "")), "#d93025"
+            elif self._heart_active():
+                text = "💭 천천히 얘기해요. 듣고 있어요"
+            elif self._ai_on() and self._ai_connected():
+                text = f"🤖 {PROVIDER_SHORT.get(self._provider(), 'AI')} 연결됨 · 앞 대화를 기억해요"
+            else:
+                text = "곁에 있어요 · AI 없이 대화 중"
+        try:
+            win._status.configure(text=text, fg=color or th["sub"])
+        except tk.TclError:
+            pass
 
     def _chat_more(self):
         win = getattr(self, "_chat_win", None)
@@ -29414,17 +30777,23 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         except tk.TclError:
             pass
 
+    def _chat_day_text(self, d):
+        try:
+            dd = datetime.date.fromisoformat(d)
+            return f"  {dd.month}월 {dd.day}일 {self._CHAT_DAYS[dd.weekday()]}요일  "
+        except ValueError:
+            return f"  {d}  "
+
     def _chat_draw(self, ents, at_end=True, keep=True):
         """대화를 창에 그림. at_end=False면 맨 위에 (이전 기록)"""
         win = getattr(self, "_chat_win", None)
         if win is None:
             return
         tx = win._tx
-        tx.configure(state="normal")
         if at_end:
             for e in ents:
                 if e["day"] != win._last_day:
-                    tx.insert("end", f"── {e['day']} ({self._CHAT_DAYS[datetime.date.fromisoformat(e['day']).weekday()]}) ──\n", "day")
+                    self._chat_insert_day(tx, "end", e["day"])
                     win._last_day = e["day"]
                     win._first_day = win._first_day or e["day"]
                 self._chat_insert(tx, "end", e)
@@ -29439,14 +30808,13 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                     prev = e["day"]
                 chunk.append(("ent", e))
             if prev == win._first_day and win._first_day is not None:
-                # 이미 맨 위에 같은 날짜 줄이 있으면 지우고 새로 (날짜 줄이 두 번 나오지 않게)
-                tx.delete("1.0", "2.0")
+                r = tx.tag_nextrange("day", "1.0")
+                if r and tx.compare(r[0], "==", "1.0"):
+                    tx.delete("1.0", r[1])              # 맨 위 같은 날짜 칩은 지우고 새로 (두 번 나오지 않게)
             idx = "1.0"
             for kind, v in chunk:
                 if kind == "day":
-                    s_ = f"── {v} ({self._CHAT_DAYS[datetime.date.fromisoformat(v).weekday()]}) ──\n"
-                    tx.insert(idx, s_, "day")
-                    idx = tx.index(f"{idx} + {len(s_)} chars")
+                    idx = self._chat_insert_day(tx, idx, v)
                 else:
                     idx = self._chat_insert(tx, idx, v)
             if ents:
@@ -29458,19 +30826,503 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                 tx.yview_moveto(y[0])
         if keep:
             win._shown += len(ents)
-        tx.configure(state="disabled")
+
+    def _chat_insert_day(self, tx, idx, day):
+        win = self._chat_win
+        win._n += 1
+        tag = f"d{win._n}"
+        s_ = self._chat_day_text(day)
+        tx.insert(idx, s_, ("day", tag))
+        idx = tx.index(f"{idx} + {len(s_)} chars") if idx != "end" else "end"
+        tx.insert(idx, "\n")
+        idx = tx.index(f"{idx} + 1 chars") if idx != "end" else "end"
+        tx.tag_configure(tag, **self._chat_bubble_margins(win, "act", s_))
+        win._msgs.append((tag, "act", s_))
+        return idx
 
     def _chat_insert(self, tx, idx, e):
+        win = self._chat_win
+        win._n += 1
+        tag = f"m{win._n}"
+        text = e["text"]
         if e["who"] == "me":
-            parts = ((f"나 · {e['time']}\n", "me_h"), (f" {e['text']} \n", "me"))
+            parts = ((f" {text} \n", ("me", tag)), (f"{e['time']}\n", ("meta_r",)))
+            who = "me"
         elif e["who"] == "act":
-            parts = ((f" ⚡ {e['text']} \n", "act"),)
+            parts = ((f" ⚡ {text} \n", ("act", tag)),)
+            who = "act"
         else:
-            parts = ((f"🐶 {self.name} · {e['time']}\n", "sn_h"), (f" {e['text']} \n", "sn"))
-        for s_, tag in parts:
-            tx.insert(idx, s_, tag)
+            parts = ((f"{self._chat_avatar()} {self._my_names()[1]} · {e['time']}\n", ("meta_l",)), (f" {text} \n", ("sn", tag)))
+            who = "snoopy"
+        for s_, tags in parts:
+            tx.insert(idx, s_, tags)
             idx = tx.index(f"{idx} + {len(s_)} chars") if idx != "end" else "end"
+        mt = text if who != "act" else " ⚡ " + text
+        tx.tag_configure(tag, **self._chat_bubble_margins(win, who, mt))
+        win._msgs.append((tag, who, mt))
+        if who == "snoopy":
+            win._last_sn = tag
         return idx
+
+    # ---------- 🫥 채팅창 반투명 ----------
+    def _chat_set_alpha(self, a):
+        self.conf["chat_alpha"] = a
+        save_conf(self.conf)
+        self.say_text("채팅창을 진하게 둘게요." if a >= 1 else f"채팅창을 {int(a * 100)}%로 비치게 했어요. 마우스를 올리면 진해져요.")
+
+    def _chat_alpha_tick(self):
+        """마우스를 올리거나(0.25초 뒤) 글을 쓰거나 음성 대화 중이면 진하게, 아니면 고른 투명도"""
+        win = getattr(self, "_chat_win", None)
+        if win is None:
+            return
+        try:
+            if not win.winfo_exists():
+                return
+            a = float(self.conf.get("chat_alpha", 1.0))
+            px, py = win.winfo_pointerxy()
+            x0, y0 = win.winfo_rootx(), win.winfo_rooty()
+            inside = x0 <= px < x0 + win.winfo_width() and y0 - 30 <= py < y0 + win.winfo_height()
+            busy = (win.focus_get() is win._entry and not getattr(win, "_ph", False)) or getattr(self, "_voice", {}).get("on") \
+                or self._chat_speaking()
+            now = time.time()
+            if inside or busy:
+                win._in_t = getattr(win, "_in_t", 0) or now
+                want = 1.0 if (busy or now - win._in_t >= 0.25) else a
+            else:
+                win._in_t = 0
+                want = a
+            if abs(float(win.attributes("-alpha")) - want) > 0.01:
+                win.attributes("-alpha", want)
+            win.after(120 if a < 1 else 600, self._chat_alpha_tick)
+        except tk.TclError:
+            pass
+
+    # ---------- 🎨 채팅창 꾸미기 ----------
+    def chat_style_dialog(self):
+        old = getattr(self, "_chat_style_win", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.lift()
+                return
+        except tk.TclError:
+            pass
+        from tkinter import colorchooser
+        dlg = tk.Toplevel(self.root)
+        self._chat_style_win = dlg
+        dlg.title("🎨 채팅창 꾸미기")
+        dlg.attributes("-topmost", True)
+        dlg.resizable(False, False)
+        f = tk.Frame(dlg, padx=14, pady=12)
+        f.pack(fill="both", expand=True)
+        F = ("맑은 고딕", 9)
+        tk.Label(f, text="🎨 채팅창 꾸미기", font=("맑은 고딕", 11, "bold"), anchor="w").pack(fill="x")
+        tk.Label(f, text="고르면 채팅창에 바로 보여요. 글자가 잘 읽히는 색으로만 맞춰 둘게요.", font=("맑은 고딕", 8),
+                 fg="#5f6368", anchor="w").pack(fill="x", pady=(0, 8))
+        tv = tk.StringVar(value=self.conf.get("chat_theme", "light"))
+
+        def apply():
+            save_conf(self.conf)
+            if getattr(self, "_chat_win", None) is not None:
+                self.chat_window(rebuild=True)
+                try:
+                    dlg.lift()
+                except tk.TclError:
+                    pass
+        tf = tk.Frame(f)
+        tf.pack(fill="x")
+        tk.Label(tf, text="테마", font=("맑은 고딕", 9, "bold"), width=8, anchor="w").pack(side="left")
+        for k, lab in (("light", "① 기본 밝게"), ("warm", "② 따뜻하게"), ("dark", "③ 어둡게"), ("custom", "직접 꾸미기")):
+            tk.Radiobutton(tf, text=lab, value=k, variable=tv, font=F,
+                           command=lambda: (self.conf.__setitem__("chat_theme", tv.get()), apply())).pack(side="left")
+        cu = self.conf.setdefault("chat_custom", {})
+        warn = tk.Label(f, text="", font=("맑은 고딕", 8), fg="#b06000", anchor="w", justify="left", wraplength=420)
+        cf = tk.Frame(f)
+        cf.pack(fill="x", pady=(8, 0))
+        tk.Label(cf, text="직접 색", font=("맑은 고딕", 9, "bold"), width=8, anchor="w").pack(side="left")
+
+        def pick(key, lab, dflt):
+            cur = cu.get(key, dflt)
+            r = colorchooser.askcolor(color=cur, title=f"{lab} 색 고르기", parent=dlg)
+            if not r or not r[1]:
+                return
+            col = r[1].lower()
+            fg = readable_fg(col)
+            ratio = color_contrast(col, fg)
+            cu[key] = col
+            self.conf["chat_theme"] = "custom"
+            tv.set("custom")
+            if ratio < 4.5:
+                warn.configure(text=f"⚠ {lab} 색에서는 글자가 잘 안 보일 수 있어요 (대비 {ratio:.1f}:1). "
+                                    f"[조금 진하게 맞추기]를 누르면 읽기 좋게 바꿔 드려요.")
+                warn._key = key
+                fixb.pack(anchor="w")
+            else:
+                warn.configure(text="")
+                fixb.pack_forget()
+            apply()
+        for key, lab, dflt in (("area", "바탕", "#fafafa"), ("me_bg", "내 말풍선", "#e6f1fb"), ("sn_bg", f"{self._my_names()[1]} 말풍선", "#f1f1f1")):
+            col = cu.get(key, dflt)
+            tk.Button(cf, text=lab, font=F, relief="flat", bg=col, fg=readable_fg(col), padx=8, cursor="hand2",
+                      command=lambda key=key, lab=lab, dflt=dflt: pick(key, lab, dflt)).pack(side="left", padx=(0, 5))
+        warn.pack(fill="x", pady=(4, 0))
+
+        def fix():
+            k = getattr(warn, "_key", None)
+            if k and cu.get(k):
+                cu[k] = fix_contrast(cu[k])
+                warn.configure(text="✅ 읽기 좋게 맞췄어요.")
+                fixb.pack_forget()
+                apply()
+        fixb = tk.Button(f, text="조금 진하게 맞추기", font=F, relief="flat", bg="#fef7e0", command=fix)
+        sf = tk.Frame(f)
+        sf.pack(fill="x", pady=(8, 0))
+        tk.Label(sf, text="글자 크기", font=("맑은 고딕", 9, "bold"), width=8, anchor="w").pack(side="left")
+        fv = tk.StringVar(value=self.conf.get("chat_font", "normal"))
+        for k, lab, _s in CHAT_FONT_SIZES:
+            tk.Radiobutton(sf, text=lab, value=k, variable=fv, font=F,
+                           command=lambda: (self.conf.__setitem__("chat_font", fv.get()), apply())).pack(side="left")
+        af = tk.Frame(f)
+        af.pack(fill="x", pady=(8, 0))
+        tk.Label(af, text="반투명", font=("맑은 고딕", 9, "bold"), width=8, anchor="w").pack(side="left")
+        av = tk.DoubleVar(value=self.conf.get("chat_alpha", 1.0))
+        for a in CHAT_ALPHAS:
+            tk.Radiobutton(af, text=("100%" if a >= 1 else f"{int(a * 100)}%"), value=a, variable=av, font=F,
+                           command=lambda: (self.conf.__setitem__("chat_alpha", av.get()), save_conf(self.conf))).pack(side="left")
+        nv = tk.BooleanVar(value=self.conf.get("chat_night_auto", False))
+        tk.Checkbutton(f, text="밤 9시~아침 7시엔 ③ 어둡게 (낮엔 고른 테마)", variable=nv, font=F, anchor="w",
+                       command=lambda: (self.conf.__setitem__("chat_night_auto", nv.get()), apply())).pack(fill="x", pady=(8, 0))
+        bf = tk.Frame(f)
+        bf.pack(fill="x", pady=(10, 0))
+
+        def reset():
+            for k in ("chat_theme", "chat_custom", "chat_font", "chat_night_auto"):
+                self.conf.pop(k, None)
+            self.conf["chat_alpha"] = 1.0
+            dlg.destroy()
+            apply()
+        tk.Button(bf, text="처음대로", font=F, relief="flat", bg="#f1f3f4", command=reset).pack(side="left")
+        tk.Button(bf, text="닫기", font=F, relief="flat", bg="#1a73e8", fg="white", padx=12,
+                  command=dlg.destroy).pack(side="right")
+
+    # ---------- 🔊 대답 읽어 주기 ----------
+    def _chat_set_tts(self, k):
+        self.conf["chat_tts"] = k
+        save_conf(self.conf)
+        self._chat_spk_look()
+        self.say_text({"off": "대답은 글로만 보여 줄게요.", "voice": "말로 물으면 대답을 읽어 줄게요.",
+                       "always": "대답을 늘 읽어 줄게요."}[k])
+
+    def _chat_cycle_tts(self):
+        order = [k for k, _l in CHAT_TTS_MODES]
+        cur = self.conf.get("chat_tts", "voice")
+        if self._chat_speaking():                       # 읽는 중에 누르면 멈춤
+            self._tts_stop()
+            self._chat_speak_end()
+            return
+        self._chat_set_tts(order[(order.index(cur) + 1) % len(order)] if cur in order else "voice")
+
+    def _chat_spk_look(self):
+        win = getattr(self, "_chat_win", None)
+        if win is None:
+            return
+        th = win._th
+        k = self.conf.get("chat_tts", "voice")
+        try:
+            if k == "off":
+                win._spk.setlook(text="🔇", fill=th["ent_bg"], fg=th["meta"], outline=th["border"])
+            elif k == "voice":
+                win._spk.setlook(text="🔊", fill=th["ent_bg"], fg=th["accent"], outline=th["accent"])
+            else:
+                win._spk.setlook(text="🔊", fill=th["accent"], fg="#ffffff", outline=th["accent"])
+        except tk.TclError:
+            pass
+
+    def _chat_speaking(self):
+        return time.time() < getattr(self, "_speak_until", 0)
+
+    def _chat_speak(self, text, force=False):
+        t = self._EMOJI.sub("", text or "").strip()
+        if not t:
+            return
+        self._speak_until = time.time() + 1.0 + len(t) * 0.11 / max(0.6, sup_tts_mult(self.conf))
+        self._sup_speak(t)
+        win = getattr(self, "_chat_win", None)
+        if win is not None and getattr(win, "_last_sn", None):
+            try:
+                win._tx.tag_add("speaking", *win._tx.tag_ranges(win._last_sn)[:2])
+                win._tx.tag_configure("speaking", borderwidth=1, relief="solid")
+            except Exception:
+                pass
+        self._chat_status()
+        self.root.after(300, self._chat_speak_watch)
+
+    def _chat_tts_busy(self):
+        p = getattr(self, "_sup_tts_proc", None)
+        if p is not None and p.poll() is None:
+            return True
+        st = self.__dict__.get("_wst")
+        try:
+            return bool(st is not None and st.remaining() > 0.05)
+        except Exception:
+            return False
+
+    def _chat_speak_watch(self):
+        if not self._chat_speaking():
+            self._chat_speak_end()
+            return
+        if time.time() > getattr(self, "_speak_until", 0) - 0.3 and self._chat_tts_busy():
+            self._speak_until = time.time() + 0.5          # 아직 읽는 중이면 조금 더 기다림
+        self.root.after(250, self._chat_speak_watch)
+
+    def _chat_speak_end(self):
+        self._speak_until = 0
+        win = getattr(self, "_chat_win", None)
+        if win is not None:
+            try:
+                win._tx.tag_remove("speaking", "1.0", "end")
+            except tk.TclError:
+                pass
+        self._chat_status()
+        v = getattr(self, "_voice", {})
+        if v.get("resume"):
+            v["resume"] = False
+            self.root.after(500, lambda: self._voice_start(cont=True))
+
+    def _chat_tts_maybe(self, text):
+        """스누피 대답이 나오면: 읽어 주기 설정에 따라 소리로 · 계속 대화면 다시 듣기"""
+        mode = self.conf.get("chat_tts", "voice")
+        v = getattr(self, "_voice", {})
+        voice_turn = time.time() - getattr(self, "_voice_turn_t", 0) < 60
+        if v.get("wait_reply"):
+            v["wait_reply"] = False
+            if v.get("cont_session"):
+                v["resume"] = True
+        if mode == "always" or (mode == "voice" and voice_turn):
+            self._chat_speak(text)
+        elif v.get("resume"):
+            v["resume"] = False
+            self.root.after(700, lambda: self._voice_start(cont=True))
+
+    # ---------- 🎙 음성으로 대화하기 (받아쓰기 부품 · 인터넷 없이 PC에서) ----------
+    def _voice_press(self):
+        v = self.__dict__.setdefault("_voice", {})
+        if v.get("on"):
+            self._voice_stop()
+            v["press_stop"] = True
+            return
+        v["press_stop"] = False
+        v["press_t"] = time.time()
+        self._voice_start(cont=False)
+        self.root.after(400, self._voice_ptt_check)
+
+    def _voice_ptt_check(self):
+        v = getattr(self, "_voice", {})
+        if v.get("on") and v.get("press_t") and not v.get("released"):
+            v["ptt"] = True                                # 길게 누름: 떼면 보냄 (무전기처럼)
+            self._chat_status()
+
+    def _voice_release(self):
+        v = getattr(self, "_voice", {})
+        v["released"] = True
+        if v.get("ptt") and v.get("on"):
+            v["end_now"] = True
+
+    def voice_talk_menu(self):
+        """우클릭 → 🎙 말로 대화하기 (채팅창 없이 말풍선으로)"""
+        self._voice_start(cont=self.conf.get("voice_cont", False))
+
+    def _voice_start(self, cont=False):
+        if os.name != "nt":
+            self.say_text("음성 대화는 Windows에서만 돼요.")
+            return
+        if not self._stt_ready():
+            self.say_text("말을 글로 바꾸는 부품이 필요해요. 처음 한 번만 받으면 돼요.")
+            self.stt_download_dialog(then=lambda: self._voice_start(cont))
+            return
+        if getattr(self, "_rec", None):
+            self.say_text("녹음 중에는 음성 대화를 할 수 없어요. 녹음을 먼저 끝내 주세요.")
+            return
+        v = self.__dict__.setdefault("_voice", {})
+        if v.get("on"):
+            return
+        if self._chat_speaking():
+            self._tts_stop()
+            self._chat_speak_end()
+        if not self.conf.get("voice_hint_done"):
+            self.conf["voice_hint_done"] = True
+            save_conf(self.conf)
+            self.say_text("🎙 듣고 있어요! 말을 마치면 저절로 보내요. 대답을 소리로 들을지는 🔊에서 바꿔요.")
+        cont_session = cont or self.conf.get("voice_cont", False)
+        v.update(on=True, phase="listen", ptt=False, end_now=False, released=False, cont=cont_session,
+                 cont_session=cont_session, level=0.0, seq=v.get("seq", 0) + 1)
+        seq = v["seq"]
+        self._voice_ui()
+        threading.Thread(target=self._voice_listen, args=(seq,), daemon=True).start()
+
+    def _voice_stop(self, quiet=False):
+        v = getattr(self, "_voice", None)
+        if not v:
+            return
+        was = v.get("on")
+        v.update(on=False, cancel=True, resume=False, wait_reply=False, cont_session=False)
+        v["seq"] = v.get("seq", 0) + 1
+        self._voice_ui()
+        if was and not quiet:
+            self._chat_status()
+
+    def _voice_ui(self):
+        win = getattr(self, "_chat_win", None)
+        v = getattr(self, "_voice", {})
+        if win is not None:
+            th = win._th
+            try:
+                if v.get("on") and v.get("phase") == "listen":
+                    win._mic.setlook(text="■", fill="#e24b4a", fg="#ffffff", outline="#e24b4a")
+                elif v.get("on"):
+                    win._mic.setlook(text="…", fill=th["ent_bg"], fg=th["accent"], outline=th["accent"])
+                else:
+                    win._mic.setlook(text="🎙", fill=th["ent_bg"], fg=th["head_fg"], outline=th["border"])
+            except tk.TclError:
+                pass
+        self._chat_status()
+
+    def _voice_listen(self, seq):
+        """마이크 열기 → 말 시작·끝 찾기(소리 크기) → 받아쓰기 → 보내기. 녹음은 파일로 남기지 않음"""
+        import array
+        v = self._voice
+        rec = None
+        pcm = bytearray()
+        try:
+            rec = WaveInRecorder(dev=int(self.conf.get("voice_dev", 0xFFFFFFFF)))
+            t0 = time.time()
+            noise, nfr = 0.0, 0
+            speech = False
+            last_voice = t0
+            cont = v.get("cont")
+            while v.get("seq") == seq and v.get("on"):
+                b = rec.read()
+                if b:
+                    a = array.array("h", b[:len(b) - len(b) % 2])
+                    rms = (sum(x * x for x in a[::4]) / max(1, len(a[::4]))) ** 0.5
+                    now = time.time()
+                    if now - t0 < 0.35 and not speech:
+                        noise += rms
+                        nfr += 1
+                    thr = max(500.0, (noise / max(1, nfr)) * 3.0)
+                    v["level"] = min(1.0, rms / 6000.0)
+                    if rms > thr:
+                        if not speech:
+                            speech = True
+                            pcm += b                      # 시작 직전 조각도 함께
+                        last_voice = now
+                    if speech:
+                        pcm += b
+                    self.q.put(self._voice_meter)
+                now = time.time()
+                if v.get("ptt"):
+                    if v.get("end_now"):
+                        break
+                elif speech and now - last_voice >= 1.5:
+                    break
+                elif not speech and now - t0 >= (20 if cont else 7):
+                    self.q.put(lambda: self._voice_none(cont))
+                    return
+                if now - t0 >= 30 or len(pcm) > REC_SR * 2 * 25:
+                    break
+                time.sleep(0.05)
+        except Exception as e:
+            self._log_error(e)
+            self.q.put(lambda: (self._voice_stop(quiet=True), self.say_text("마이크를 열지 못했어요. 마이크가 연결돼 있는지 확인해 주세요.")))
+            return
+        finally:
+            if rec is not None:
+                try:
+                    rec.close()
+                except Exception:
+                    pass
+        if v.get("seq") != seq or not v.get("on"):
+            return
+        if len(pcm) < REC_SR * 2 * 0.3:
+            self.q.put(lambda: self._voice_none(v.get("cont")))
+            return
+        v["phase"] = "stt"
+        self.q.put(self._voice_ui)
+        text = ""
+        try:
+            a = array.array("h", bytes(pcm[:len(pcm) - len(pcm) % 2]))
+            smp = array.array("f", (x / 32768.0 for x in a))
+            with self.__dict__.setdefault("_voice_lock", threading.Lock()):
+                asr = getattr(self, "_voice_asr", None)
+                if asr is None:
+                    import sherpa_onnx as sh
+                    d = self._stt_dir() + os.sep
+                    asr = sh.OfflineRecognizer.from_transducer(
+                        encoder=d + "encoder.int8.onnx", decoder=d + "decoder.int8.onnx", joiner=d + "joiner.int8.onnx",
+                        tokens=d + "tokens.txt", num_threads=max(1, min(4, (os.cpu_count() or 2) - 1)),
+                        decoding_method="greedy_search")
+                    self._voice_asr = asr
+                st = asr.create_stream()
+                st.accept_waveform(REC_SR, smp)
+                asr.decode_stream(st)
+                text = st.result.text.strip()
+        except Exception as e:
+            self._log_error(e)
+        pcm = None
+        self.q.put(lambda: self._voice_got(seq, text))
+
+    def _voice_meter(self):
+        win = getattr(self, "_chat_win", None)
+        v = getattr(self, "_voice", {})
+        if win is None or not v.get("on") or v.get("phase") != "listen":
+            return
+        lv = v.get("level", 0)
+        bars = "▁▂▃▄▅▆▇█"
+        try:
+            win._status.configure(text=("● 듣고 있어요 " + bars[min(7, int(lv * 8))] * 3 +
+                                        (" · 손을 떼면 보내요" if v.get("ptt") else " · 말이 끝나면 저절로 보내요")), fg="#d93025")
+        except tk.TclError:
+            pass
+
+    def _voice_none(self, cont):
+        v = getattr(self, "_voice", {})
+        self._voice_stop(quiet=True)
+        if cont:
+            self._chat_log("act", "음성 대화를 마쳤어요 (한동안 말이 없어서)")
+        else:
+            self.say_text("잘 못 들었어요. 🎙를 누르고 다시 말해 주세요.")
+
+    def _voice_got(self, seq, text):
+        v = getattr(self, "_voice", {})
+        if v.get("seq") != seq:
+            return
+        cont = v.get("cont_session")
+        v.update(on=False, phase="idle")
+        self._voice_ui()
+        text = re.sub(r"\s+", " ", text or "").strip()
+        if not text:
+            self.say_text("잘 못 알아들었어요. 조금 천천히 다시 말해 줄래요?")
+            if cont:
+                v["cont_session"] = True
+                self.root.after(1500, lambda: self._voice_start(cont=True))
+            return
+        if VOICE_STOP.search(text):
+            self._chat_log("me", text + " 🎙")
+            self._voice_turn_t = time.time()
+            self._say_local(text, "언제든 또 불러요 🐾")
+            self._chat_log("act", "음성 대화를 마쳤어요")
+            v["cont_session"] = False
+            return
+        self._voice_turn_t = time.time()
+        v["wait_reply"] = True
+        v["cont_session"] = cont
+        self._voice_mark = time.time()
+        self._rerun_ask(text, "fast")
+        if cont:                                            # 대답이 안 나오는 명령(카드 등)이어도 다시 듣기
+            def fallback():
+                if v.get("wait_reply") and v.get("cont_session") and not v.get("on"):
+                    v["wait_reply"] = False
+                    self._voice_start(cont=True)
+            self.root.after(9000, fallback)
 
     def _chat_open_folder(self):
         os.makedirs(self._chat_dir(), exist_ok=True)
@@ -29495,9 +31347,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         self._chat_day = None
         self._chat_turn_t = 0                            # 아래 '지웠어요' 말이 다시 기록되지 않게
         if win is not None:
-            win._tx.configure(state="normal")
             win._tx.delete("1.0", "end")
-            win._tx.configure(state="disabled")
+            win._msgs = []
             win._shown, win._last_day, win._first_day = 0, None, None
         self.say_text("대화 기록을 모두 지웠어요.")
 
@@ -29510,7 +31361,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         book_fn = (self._book_view if b else (lambda: self.book_open(last["path"])) if last else self.book_open)
         return {
             "ask": ("💬 스누피에게 물어보기", self.ask_ai),
-            "chat": ("💬 스누피와 수다 (채팅창)", self.chat_window),
+            "chat": (f"💬 {josa(self._my_names()[1], '과와')} 수다 (채팅창)", self.chat_window),
             "memo": ("📝 메모 추가", self.add_memo_dialog),
             "alarm": ("⏰ 타이머·알람", self.add_alarm_dialog),
             "weather": ("☀ 날씨 보기", lambda: self._do_intent("weather", "")),
@@ -33408,6 +35259,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
 
     def reload_images(self, msg=None):
         warn = self.load_pet_images()
+        self.root.after(10, self._chat_name_refresh)
         if self.tray:
             try:
                 self.tray.icon = make_tray_image()          # 트레이 얼굴도 지금 캐릭터로
@@ -33751,7 +35603,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                 pass
         # ── 매일 쓰는 일 ──
         m.add_command(label=f"💬 {self.name}에게 물어보기" + (" (AI)" if self._ai_on() else ""), command=self.ask_ai)
-        m.add_command(label=f"🗨 {self.name}와 수다 (채팅창)…", command=self.chat_window)
+        m.add_command(label=f"🗨 {josa(self._my_names()[1], '과와')} 수다 (채팅창)…", command=self.chat_window)
         ll = getattr(self, "_last_local", None)
         if ll and time.time() - ll[1] < 600:     # 방금 스누피가 대화로 받은 말 → 판단 고치기
             m.add_command(label=f"↪ 방금 말 다르게 처리하기: “{ll[0][:16]}”",
@@ -33763,6 +35615,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         self._rec_menu_items(rm)
         rec_on = bool(getattr(self, "_rec", None))
         m.add_cascade(label="🎙 녹음·받아쓰기" + (" · ● 녹음 중" if rec_on else ""), menu=rm)
+        m.add_command(label="🗣 말로 대화하기 (🎙 말하면 스누피가 대답)", command=self.voice_talk_menu)
         self._book_menu(m)                        # 📖 PDF 책 읽기 (보기 + 읽어 주기)
         self._safety_menu(m)                      # 🛡 안전 지킴이 (설정에서 꺼내 책 읽기 밑으로)
         self._pc_task_menu(m)                     # 🖥 PC 사용법 따라 하기
@@ -34106,6 +35959,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             except Exception:
                 pass
             self.refresh_tray()
+        self._chat_name_refresh()
         self.msg, self.msg_t = f"이제 제 이름은 {iyeyo(self.name)}!", 120
         self.state = "cheer"
         if self.jump == 0:
@@ -34371,7 +36225,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             M(lambda item: f"{self.name} 보이기" if self.hidden else f"{self.name} 숨기기",
               post(self.toggle_hidden), default=True),
             M(f"{self.name}에게 물어보기", post(self.ask_ai)),
-            M(f"🗨 {self.name}와 수다 (채팅창)", post(self.chat_window)),
+            M(f"🗨 {josa(self._my_names()[1], '과와')} 수다 (채팅창)", post(self.chat_window)),
             M(lambda item: (f"⏹ 녹음 끝내고 저장 ({stt_hms(self._rec_sec())})" if getattr(self, "_rec", None) else "🎙 녹음기…"),
               post(lambda: self.rec_stop() if getattr(self, "_rec", None) else self.rec_window())),
             M("● 녹음 바로 시작", post(lambda: self.rec_window(start=True)),
