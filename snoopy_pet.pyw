@@ -294,7 +294,12 @@ SMALL_TALK = re.compile(
     r"긴장|설레|신나|신난|좋다|좋아$|싫다|싫어|귀찮|지쳤|지친|아파(?!트)|아프|잠이\s*안|퇴근했|출근했|출근하기|퇴근하고|"
     r"(왔어|했어|끝났어|먹었어|만났어|마셨어|봤어|붙었어|떨어졌어)[!~.ㅎㅋㅠㅜ\s]*$|생일이야|월급날|고마워|고맙|미안|"
     r"사랑해|보고\s*싶|혼났|잘했|망했|망쳤|속상|서운|울고\s*싶|ㅠㅠ|ㅜㅜ|ㅋㅋ|ㅎㅎ|멘붕|현타|스트레스|열받|빡치|빡쳐|"
-    r"미안|합격|승진|바보|멍청|귀엽|감기|몸살|추워|더워|비\s*맞|회의가|과제가|야근|늦잠|심심|외로")
+    r"미안|합격|승진|바보|멍청|귀엽|감기|몸살|추워|더워|비\s*맞|회의가|과제가|야근|늦잠|심심|외로|"
+    r"^(까꿍|깍꿍|헤이|헬로우?|야호|여보세요|하잉|ㅎㅇ|이리\s*와|이리\s*오렴|앉아|손|엎드려|빵야|기다려|산책\s*가자)[\s!~.?]*$")
+# 이름 뒤에 오는 다정한 말 ('멍이 보고 싶다' '멍이 사랑해' '멍이 잘 자') — 이름을 빼고 나에게 한 말로 알아들음
+PET_TENDER = re.compile(r"^(너무\s*|정말\s*|진짜\s*|많이\s*)?(보고\s*싶|사랑|좋아해|고마|미안|잘\s*자|잘\s*잤|잘\s*있|안녕|"
+                        r"귀여|귀엽|예뻐|이뻐|착하|착해|최고|힘내|굿\s*모닝|굿\s*나잇|일어나|이리\s*와|놀자|산책|까꿍|하이|헤이|"
+                        r"앉아|손|엎드려|기다려|빵야|배고프|졸려|졸리|피곤|심심|뭐\s*해|어디)")
 # 스누피 자신에게 묻는 안부 (기분이 어때? 뭐 해? 잘 지냈어?) → 스누피가 직접 대답
 SELF_TALK = re.compile(
     r"^(너|넌|너는|스누피|스누피야|스누피는)?\s*(오늘|요즘|지금)?\s*(기분\s*(이|은)?\s*(어때|어떄|좋아|괜찮아|어떠니)|"
@@ -320,7 +325,9 @@ TALK_REQUEST = re.compile(r"농담|웃긴\s*(얘기|이야기|거)|재밌는\s*(
 # '찾아줘·알아봐줘·검색해줘' → 무조건 검색 (AI 연결 안 됐으면 연결 안내) / '비교해줘' → 스누피가 대충 고르지 않고 AI에게
 SEARCH_ASK = re.compile(r"찾아\s*(줘|봐|주세요|볼래|줄래)|알아\s*봐\s*(줘|주세요|줄래)?|검색\s*(해|좀|해\s*줘|해\s*봐|부탁)|서치\s*(해|좀)|구글링")
 COMPARE_REQ = re.compile(r"비교\s*(해|좀|해\s*줘|해\s*봐|부탁|분석)|비교하면|차이\s*(비교|분석)|장단점")
-CRISIS_TALK = re.compile(r"죽고\s*싶|자살|사라지고\s*싶|자해|살기\s*싫|없어지고\s*싶")
+CRISIS_TALK = re.compile(r"죽고\s*싶|자살|사라지고\s*싶|자해|살기\s*싫|없어지고\s*싶|나\s*같은\s*(건|게|사람은?|애는?)\s*없어도|"
+                         r"더\s*(는|이상)?\s*못\s*버티|살아서\s*뭐|다\s*끝내고\s*싶|살\s*이유가\s*없|그만\s*살고\s*싶|죽어\s*버리고|"
+                         r"내가\s*없으면\s*(다들|모두)?\s*(편|나을)|태어나지\s*말았")
 REQUEST_MARK = re.compile(
     r"알려|찾아|검색|추천|어디|언제|얼마|몇\s*(시|개|도|번|명|원|분)|뭐가|뭐야|뭐\s*있|있어\?|어때\?|해\s*줘|줘\b|줘$|"
     r"방법|하는\s*법|어떻게|왜|이유|원인|병원|약국|증상|써\s*줘|정리|요약|번역|날씨|뭐\s*나왔|신메뉴|신제품|출시|시세|가격")
@@ -1098,6 +1105,26 @@ class ChatMemory:
 
 
 CHAT_MEMORY = ChatMemory()
+
+_BORROW_FILL = {"오늘", "오늘도", "너무", "진짜", "정말", "그냥", "요즘", "어떤", "무슨", "같아", "같은", "싶어", "싶다", "있어",
+                "없어", "했어", "하고", "해서", "그래서", "나도", "내가", "나는", "우리", "완전", "엄청", "계속", "갑자기", "이제",
+                "벌써", "아직", "약간", "조금", "많이", "자꾸", "다시", "그거", "이거", "저거", "뭔가", "어떻게", "왜", "언제"}
+
+
+def borrow_fits(text, q, sim):
+    """대화 데이터에서 빌린 대답이 내 말에 맞는지: 찾은 말에 내 말에 없는 낱말('입을 거 없다'의 '입을',
+    '인턴 됐어'의 '인턴')이 있으면 그 대답은 엉뚱하니 쓰지 않음"""
+    if not q:
+        return False
+    if sim >= 0.85:
+        return True
+    mine = re.sub(r"\s+", "", text or "")
+    for w in re.findall(r"[가-힣A-Za-z]+", q):
+        if len(w) < 2 or w in _BORROW_FILL:
+            continue
+        if w[:2] not in mine:
+            return False
+    return True
 
 # 설날(음력 1/1)·추석(음력 8/15)의 양력 날짜. 한국천문연구원 달력자료(2026~2028)와 대조, 이후는 음력 변환 계산값
 # ===================== 스누피를 더 똑똑하게: 입력 정리 · 날짜·단위 계산 (AI 없이, 무료) =====================
@@ -2001,6 +2028,184 @@ BACKUP_EXT = ".snoopy"
 BACKUP_AUTO_RX = re.compile(r"^스누피 기억 (\d{4}-\d{2}-\d{2})\.snoopy$")
 BACKUP_KEEP = 5                                   # 매일 자동 백업은 최근 5개만
 SECRET_CONF = re.compile(r"api_key|account_keys|token|secret|password|passwd|credential|naver_app_pw", re.I)
+# 일상 말 (150문장 점검에서 빠졌던 말) — '그렇구나. 더 얘기해 줘'나 AI 연결 창 대신 알맞게 대답
+EVERYDAY_LINES = (
+    (r"^(우리\s*)?(완전\s*|진짜\s*)?오랜만(이야|이네|이다|이에요|!)?[\s!~.]*$", ("오랜만이에요! 보고 싶었어요 🐾", "우와, 오랜만! 그동안 잘 지냈어요?")),
+    (r"^잘\s*(있었|지냈)(어|니|냐|어요)?\s*[?？]?$", ("그럼요! 당신 기다리면서 잘 있었어요 🐶", "네! 당신은요? 잘 지냈어요?")),
+    (r"^(나\s*)?(왔어|왔다|다녀왔어|다녀왔습니다|집에\s*왔어|집\s*도착)[\s!~.]*$", (
+        "어서 와요! 기다리고 있었어요 🐾", "왔어요? 꼬리 흔들며 기다렸어요 🐶", "다녀왔구나! 오늘 하루 어땠어요?")),
+    (r"^(나\s*)?(회사\s*)?출근(했어|했다|함|완료)[\s!~.]*$", ("출근 수고했어요! 오늘도 같이 힘내요 💪", "오늘도 출근 성공! 커피 한 잔 하고 시작해요 ☕")),
+    (r"^(나\s*)?(간다|갈게|가볼게|이따\s*봐|나중에\s*봐|또\s*봐|내일\s*봐|이따\s*올게)[\s!~.]*$|"
+     r"(먹고|갔다|나갔다|다녀|씻고|자고|일하고)\s*(올게|오겠|온다)", ("잘 다녀와요! 기다리고 있을게요 👋", "조심히 다녀와요!",
+                                                         "다녀와요~ 화면 지키고 있을게요 🐶")),
+    (r"^반가(워|워요|웠어)[\s!~.]*$", ("저도 반가워요! 🐾", "반가워요! 오늘 하루는 어땠어요?")),
+    (r"택배\s*(왔|도착|받았)", ("택배다! 뭐 샀어요? 🎁", "두근두근 언박싱 시간이네요! 📦")),
+    (r"장\s*(보러|봐야|봐\s*야|보고\s*올)", ("장 보러 가는구나! 살 거 메모해 줄까요? '메모: 우유'처럼 말해요 🛒", "잘 다녀와요! 무거운 건 조심해요 🛍️")),
+    (r"(드라마|넷플릭스|예능|영화)\s*(보는\s*중|보고\s*있|봐|본다|보는데)", ("뭐 봐요? 재밌어요? 📺", "볼 때 간식도 챙겨요 🍿")),
+    (r"(노래|음악)\s*(듣는\s*중|듣고\s*있|들어|듣는데|들을)", ("무슨 노래예요? 저도 같이 들을래요 🎵", "좋다~ 노래 들으면 기분이 말랑해져요 🎧")),
+    (r"유튜브\s*(보|봐)", ("뭐 보는데요? 재밌는 거면 알려 줘요 📱", "유튜브는 한 번 보면 멈출 수가 없죠 🐶")),
+    (r"책\s*(읽고|읽는|읽어|보는\s*중)", ("책 읽는 모습 멋져요! 무슨 책이에요? 📖", "책 읽을 땐 조용히 옆에 있을게요 🐾")),
+    (r"게임\s*(하고\s*싶|할래|할까|하는\s*중|하고\s*있|한\s*판)", ("게임 한 판 어때요! 너무 늦게까지만 말고요 🎮", "무슨 게임 해요? 이기면 알려 줘요! 🏆")),
+    (r"공부\s*(해야|하는\s*중|하고\s*있|하기\s*싫|중)", ("공부 파이팅! 25분 하고 5분 쉬기 어때요? 📚", "조금씩 하면 금방이에요. 응원할게요 📣")),
+    (r"시험\s*(끝났|끝|봤)", ("시험 끝! 정말 고생 많았어요 🎉 오늘은 푹 쉬어요.", "수고했어요! 결과보다 애쓴 게 더 대단해요 👏")),
+    (r"머리\s*(잘랐|했어|자르고|짧게)|파마\s*했|염색\s*했", ("오, 머리 했구나! 분명 잘 어울릴 거예요 ✂️", "새 머리 기분 좋겠다! 🐶")),
+    (r"(치킨|피자|족발|짜장|떡볶이|배달|음식)\s*(을|를)?\s*(시켰|시켜\s*먹|주문했)", ("오, 맛있겠다! 저도 한 입만요 🍗", "배달 기다리는 시간이 제일 설레요 😋")),
+    (r"(빨래|설거지|청소|분리수거)\s*(해야|할\s*거|하기\s*싫)", ("하나씩 해치워요! 끝나면 개운할 거예요 🧺", "음악 틀어 놓고 하면 금방이에요 🎵")),
+    (r"(빨래|설거지|청소|분리수거|집안일)\s*(했|끝)", ("오, 집안일 끝! 개운하겠다 ✨", "수고했어요! 이제 쉬어도 돼요 🛋️")),
+    (r"^(드디어\s*)?(일|업무|작업)\s*(다\s*)?(끝났|끝냈|끝)|^다\s*했다", ("수고했어요! 이제 좀 쉬어요 🎉", "끝냈다니 대단해요! 고생 많았어요.")),
+    (r"돈\s*(이\s*)?없|텅장|거지\s*됐", ("월급날까지 조금만 버텨요! 💪", "통장은 비어도 마음은 부자! 힘내요 🐾")),
+    (r"할\s*(거|게|것)\s*(가\s*)?없", ("그럼 저랑 놀아요! 노래 불러 줄까요? 🎵", "할 거 없을 땐 스트레칭 한 번 어때요? 🙆")),
+    (r"재미\s*(가\s*)?없|노잼", ("재미없는 날도 있죠. '웃긴 얘기 해줘'라고 해 볼래요? 🐶", "그럼 제가 화면에서 재롱 부려 볼게요 🐾")),
+    (r"설렌|설레", ("설레는 일 있구나! 저도 두근두근해요 💓", "좋은 일 생길 것 같은 기분! 무슨 일이에요?")),
+    (r"^(너무\s*|진짜\s*)?답답해", ("답답할 땐 창문 열고 바람 한 번 쐬어요 🌬️", "무슨 일 있었어요? 말하면 좀 풀릴 거예요.")),
+    (r"뿌듯", ("뿌듯할 만해요! 정말 잘했어요 👏", "그 기분 오래 간직해요! ✨")),
+    (r"^(아\s*)?(너무\s*|진짜\s*)?귀찮(아|다)", ("귀찮을 땐 딱 하나만 해요. 나머진 내일의 나에게! 🐾", "그럴 땐 5분만 하고 쉬어요.")),
+    (r"무서운\s*꿈|악몽", ("무서운 꿈 꿨구나… 이제 괜찮아요. 꿈일 뿐이에요 🐾", "놀랐겠다. 물 한 잔 마시고 숨 돌려요.")),
+    (r"꿈\s*(꿨|꾸었|을\s*꿨)", ("무슨 꿈이요? 좋은 꿈이었어요? ✨", "꿈 얘기 들려줘요! 🐶")),
+    (r"이사\s*(가야|가|해야|준비)", ("이사 준비 힘들죠! 하나씩 하면 돼요 📦", "새 집 기대되겠다! 🏠")),
+    (r"여행\s*(가고\s*싶|가고파|가자|갈까)", ("어디 가고 싶어요? 상상만 해도 설렌다 ✈️", "바다? 산? 저도 따라갈래요 🐶")),
+    (r"^(나|저)\s*어때\s*[?？]?$", ("최고예요! 제 눈엔 늘 멋져요 🐾", "오늘도 멋져요! 진짜로요 👍")),
+    (r"(너|넌|네)\s*(의\s*)?꿈(이|은)?\s*(뭐|머)", ("제 꿈은 당신이 매일 웃는 거예요 🐶", "세상에서 제일 큰 뼈다귀 갖기! …그리고 당신이랑 오래 있기요 🦴")),
+    (r"^(너\s*)?(진짜\s*|정말\s*)?착하(다|네|구나)", ("칭찬 들으니 꼬리가 절로 흔들려요 🐶", "당신한테 배웠어요 🐾")),
+    (r"(너\s*)?(진짜\s*|정말\s*)?똑똑(하다|하네|해)", ("당신이랑 얘기하면서 매일 배워요 📚", "칭찬 고마워요! 더 똑똑해질게요 🐾")),
+    (r"^(너\s*)?(진짜\s*|정말\s*)?최고(야|다|네|예요)?[\s!~.]*$", ("당신이 더 최고예요! 👍", "최고라니! 오늘 하루 신나겠다 🐶")),
+    (r"간식\s*(먹을래|줄까|먹자|먹어)", ("간식이요?! 당연하죠! 꼬리 프로펠러 가동 🦴", "간식은 언제나 환영이에요! 🐶")),
+    (r"^(몰라|모르겠어|몰라요|모르겠다)[\s!~.ㅠ]*$", ("괜찮아요, 몰라도 돼요 🐾", "그럴 땐 잠깐 쉬었다 생각해요.")),
+    (r"^왜\s*[?？]+$|^왜요\s*[?？]*$", ("그냥 그런 생각이 들었어요 🐾", "음… 당신이 궁금해할 것 같아서요? 🐶")),
+    (r"^(뭐|머|뭐라고)\s*[?？]+$", ("아무것도 아니에요~ 🐾", "그냥 불러 봤어요 🐶")),
+    (r"^글쎄(요)?[\s.…]*$", ("천천히 생각해도 돼요 🐾", "고민될 땐 내일의 나에게 맡겨요 🐶")),
+    (r"^아하[\s!~.]*$", ("그쵸? 🐶", "이제 알겠죠? 🐾")),
+    (r"^(흠+|음+)[\s.…]*$", ("무슨 생각해요? 🐾", "고민 있어요? 🐶")),
+    (r"^(그치|그렇지|그쵸|맞아|맞지)[\s!~.?]*$", ("그쵸! 🐶", "맞아요 맞아 🐾")),
+    (r"^그렇구나[\s!~.]*$", ("네, 그래요 🐾", "그렇더라고요 🐶")),
+    (r"^됐어[\s!~.]*$", ("알았어요! 🐾", "네, 그럼 그만할게요 🐶")),
+    (r"^(알았어|알겠어|오키|오케이|ok|okay)[\s!~.]*$", ("좋아요! 🐾", "네! 🐶")),
+    (r"^아\s*맞다[\s!~.]*$", ("뭐 생각났어요? 🐾", "잊은 거 있어요? 메모해 줄까요? 📝")),
+    (r"^그냥[\s.…]*$", ("그냥 그런 날도 있죠 🐾", "응, 그냥 같이 있어요 🐶")),
+    (r"회사\s*(그만두고|때려치우고|관두고)\s*싶", ("그만두고 싶을 만큼 힘들었구나… 무슨 일 있었어요?", "많이 지쳤구나. 오늘은 일단 푹 쉬고 내일 다시 생각해요 🐾")),
+    (r"비밀\s*(하나\s*)?(말해\s*줄까|알려\s*줄까|있어|얘기)", ("뭔데요?! 귀 쫑긋! 비밀은 꼭 지킬게요 🤫",)),
+    (r"너한테만\s*(말하는|하는|얘기)", ("응, 우리 둘만 아는 거예요. 말해 봐요 🤫",)),
+    (r"^(우리\s*)?(얘기|이야기)\s*좀\s*하자", ("좋아요! 무슨 얘기든 들을게요 🐾",)),
+    (r"아무\s*(말|얘기|이야기)(이나|나)?\s*(해\s*줘|해봐|해)", (
+        "오늘 하늘 봤어요? 저는 화면 구름만 봐요 ☁️", "강아지는 하루에 12시간 넘게 잔대요. 저는 당신 보느라 못 자요 🐶",
+        "따뜻한 물 한 잔 마셨어요? 지금 마시면 딱 좋아요 🍵", "오늘 제일 좋았던 일 하나만 말해 줄래요? 🐾")),
+    (r"(오늘\s*)?하루\s*어땠(냐|는지)?고?\s*물어", ("오늘 하루 어땠어요? 다 들을게요 🐾",)),
+)
+EVERYDAY_RX = re.compile("|".join("(?:" + p + ")" for p, _ in EVERYDAY_LINES))
+
+
+# ===== 📦 택배 조회: 공식 조회 페이지를 번호를 넣은 채 열기 (가입·키 없음) + Gmail에서 운송장 찾기 =====
+# 주소에 번호가 안 들어가도 되도록 번호는 늘 클립보드에 복사해 둠 → 조회 칸에 Ctrl+V
+PARCEL_CARRIERS = {
+    "cj": ("CJ대한통운", r"cj|씨제이|대한통운", "https://trace.cjlogistics.com/next/tracking.html?wblNo={n}"),
+    "epost": ("우체국택배", r"우체국|epost|우편", "https://service.epost.go.kr/trace.RetrieveDomRigiTraceList.comm?sid1={n}"),
+    "hanjin": ("한진택배", r"한진", "https://www.hanjin.com/kor/CMS/DeliveryMgr/WaybillResult.do?mCode=MN038&schLang=KR&wblnumText2={n}"),
+    "lotte": ("롯데택배", r"롯데", "https://www.lotteglogis.com/home/reservation/tracking/linkView?InvNo={n}"),
+    "logen": ("로젠택배", r"로젠|logen", "https://www.ilogen.com/web/personal/trace/{n}"),
+    "coupang": ("쿠팡 로켓배송", r"쿠팡|로켓\s*배송", "https://www.coupang.com/"),
+    "intl": ("해외 배송 (17TRACK)", r"해외|직구|17\s*track|알리|테무|아마존|아이허브|타오바오|국제|ems", "https://t.17track.net/ko#nums={n}"),
+    "cainiao": ("차이냐오 (알리익스프레스)", r"차이냐오|cainiao|菜鸟", "https://global.cainiao.com/newDetail.htm?mailNoList={n}"),
+    "ems": ("우체국 국제우편(EMS)", r"ems|국제\s*우편|국제\s*소포", "https://service.epost.go.kr/trace.RetrieveEmsRigiTraceList.comm?POST_CODE={n}"),
+}
+PARCEL_DOMESTIC = ("cj", "epost", "hanjin", "lotte", "logen", "coupang")
+UNIPASS_URL = "https://unipass.customs.go.kr/csp/index.do"     # 관세청 UNI-PASS (통관 진행 조회)
+PARCEL_KEEP_DAYS = 14
+PARCEL_ASK = re.compile(r"(택배|송장|운송장|배송|소포|직구|해외\s*배송|통관|ems).{0,10}(조회|어디|추적|확인|위치|언제|찾아|(도착|왔|와|오)\S*\s*[?？])|"
+                        r"(조회|추적)\s*(해\s*줘|해줘|좀|해\s*봐)|(택배|송장|운송장)\s*$", re.I)
+PARCEL_NUM_INTL = re.compile(r"\b([A-Z]{2}\d{9}[A-Z]{2}|LP\d{12,16}|(?:YT|UUS|AEX|SF|CNAQV|CAINIAO)[A-Z0-9]{8,20}|1Z[0-9A-Z]{16})\b")
+PARCEL_NUM_DOM = re.compile(r"(?<!\d)(\d[\d\- ]{8,26}\d)(?!\d)")
+# 메일에서 찾을 때: 운송장 번호 근처에 이런 말이 있을 때만 (주문번호·전화번호와 헷갈리지 않게)
+PARCEL_MAIL_NEAR = re.compile(r"운송장|송장\s*번호|송장|배송\s*조회|tracking\s*(number|no|#)?|track(ing)?\s*id|waybill|택배사|배송사|"
+                              r"courier|carrier|shipping\s*number|logistics\s*number", re.I)
+PARCEL_MAIL_Q = ('newer_than:30d (운송장 OR 송장번호 OR "배송이 시작" OR 발송완료 OR 출고 OR "tracking number" OR shipped '
+                 'OR "has shipped" OR "on its way" OR 배송중)')
+
+
+# ===== 💭 마음 대화 (외로움·우울·지침을 들어 주기 · 5분쯤 들은 뒤 연락처 한 줄 · 위험한 말은 바로) =====
+HEART_FILE = os.path.join(CONF_DIR, "heart.json")      # 7일만 기억 · 기억 백업에 넣지 않음 · AI에게 보내지 않음
+HEART_KEEP_DAYS = 7
+HEART_ACTIVE_SECS = 600                                  # 마지막 말에서 10분 동안 '마음 대화 중'
+HEART_RES_AFTER = 300                                    # 5분쯤 들어 준 뒤에 연락처 (또는 같은 단계 이야기 3번)
+HEART_CRISIS_CARD_GAP = 1800                             # 위험한 말: 안내 카드는 30분에 한 번, 그 사이엔 말풍선으로
+HEART_RX = (
+    ("ask_res", re.compile(r"(어디|어느\s*곳|어디에).{0,6}(전화|상담|연락)|상담\s*(받을|해\s*줄|해\s*주는)\s*(곳|데)|"
+                           r"상담\s*전화|도움\s*받을\s*(곳|데)|이야기\s*들어\s*주는\s*곳|들어\s*줄\s*(곳|사람)\s*(있|없)")),
+    ("forget", re.compile(r"(마음|힘든|외롭|우울|그|아까|그런)\s*(대화|얘기|이야기|말).{0,6}(잊어|지워|잊어버려)")),
+    ("quit", re.compile(r"(다|전부|모든\s*걸)\s*(그만두고|포기하고|때려치우고|놓아\s*버리고|놓고)\s*싶")),
+    ("listen", re.compile(r"(얘기|이야기|말)\s*(좀\s*)?(들어\s*(줘|줄래|줄\s*수|주라|줘요)|들어줘)|내\s*얘기\s*(좀\s*)?들어|하소연")),
+    ("comfort", re.compile(r"위로\s*(해\s*줘|해줘|좀|가\s*필요|받고\s*싶)|안아\s*(줘|주라)|토닥\s*(토닥)?\s*(해\s*줘)?|괜찮다고\s*(말해|해\s*줘)")),
+    ("worth", re.compile(r"쓸모\s*(가\s*)?없|나는\s*왜\s*이럴|내가\s*(너무\s*)?싫|자존감|못났|한심해|실패자|나만\s*(뒤처|못\s*해|안\s*돼)|"
+                         r"잘하는\s*게\s*(하나도\s*)?없")),
+    ("lonely", re.compile(r"외로|외롭|쓸쓸|혼자인\s*것\s*같|혼자\s*같|나\s*혼자|말할\s*(사람|데)\s*(이|가)?\s*없|"
+                          r"얘기할\s*(사람|데)\s*(이|가)?\s*없|아무도\s*(나한테|날|나를|내게|나)?\s*.{0,6}(관심|안\s*(찾|불러|연락|와)|없)|"
+                          r"아무랑도\s*(말|얘기|대화)|연락\s*(올|하는|할)\s*(사람|데)\s*(이|가)?\s*없|친구가\s*(하나도\s*)?없|"
+                          r"말\s*한\s*마디\s*(도\s*)?안\s*했|하루\s*종일\s*혼자|(말\s*거는|연락하는|챙겨\s*주는|나를\s*찾는)\s*사람\s*(이|도)?\s*없")),
+    ("down", re.compile(r"우울|무기력|아무것도\s*하기\s*싫|의욕이\s*(하나도\s*)?없|사는\s*게\s*재미(가|없)|기운이\s*없|"
+                        r"눈물이\s*(나|난|자꾸)|울고\s*싶|마음이\s*(무거|답답|공허|허전|텅)|공허|허무해|다\s*귀찮")),
+    ("tired", re.compile(r"지쳤|지친다|지쳐|번아웃|너무\s*힘들|많이\s*힘들|힘들어\s*죽|버거워|숨이\s*막|버티기\s*힘들|힘들다\s*진짜")),
+    ("sleep", re.compile(r"잠이\s*안\s*(와|오)|잠을\s*못\s*(자|잤)|못\s*자겠|불면|자꾸\s*깨|뒤척")),
+    ("anxious", re.compile(r"불안해|불안하|걱정이\s*(돼|많|너무)|초조|무서워|두려워|가슴이\s*(두근|답답|쿵)")),
+)
+# 이별·연애 상담은 넣지 않음 (그런 말이면 마음 대화로 받지 않고 평소 대화로)
+HEART_SKIP = re.compile(r"헤어졌|헤어지|이별|차였|짝사랑|썸\s*(타|남|녀)|연애|여자\s*친구|남자\s*친구|여친|남친|고백")
+HEART_BETTER = re.compile(r"고마워|고맙|나아졌|좀\s*낫|괜찮아졌|덕분에|웃었|힘이\s*(나|났|돼)|위로가\s*(돼|됐)|기분\s*(이\s*)?좋아졌")
+HEART_DECLINE = re.compile(r"(전화|상담)\s*(은|는)?\s*(싫|안\s*할|됐|괜찮|필요\s*없)|그런\s*거\s*말고|번호\s*(는|은)?\s*(됐|괜찮|필요\s*없)")
+HEART_TOPIC = {"lonely": "외롭다고", "down": "마음이 무겁다고", "worth": "스스로가 작게 느껴진다고", "tired": "많이 지쳤다고",
+               "sleep": "잠이 안 온다고", "anxious": "불안하다고", "crisis": "많이 힘들다고", "listen": "이야기를 들어 달라고",
+               "comfort": "위로가 필요하다고", "quit": "다 그만두고 싶다고"}
+HEART_TOPIC_KO = {"lonely": "외로움", "down": "마음이 무거움", "worth": "스스로가 작게 느껴짐", "tired": "지침", "sleep": "잠 못 듦",
+                  "anxious": "불안", "crisis": "힘든 날", "listen": "이야기", "comfort": "위로", "quit": "지침"}
+HEART_LINES = {
+    "lonely": ("외로운 마음, 말해 줘서 고마워요. 지금은 나랑 같이 있어요.", "혼자인 것 같은 날이 있죠… 나 여기 있어요. 어디 안 가요.",
+               "오늘 많이 쓸쓸했구나. 그럼 지금 나랑 얘기해요.", "하루 종일 조용했구나… 나한테는 아무 얘기나 해도 돼요.",
+               "외로울 땐 그 마음을 꺼내 놓는 것만으로도 조금 가벼워져요. 잘했어요."),
+    "down": ("마음이 많이 무거웠구나. 억지로 괜찮은 척 안 해도 돼요.", "그런 날이 있어요. 오늘은 아무것도 안 해도 괜찮아요.",
+             "말해 줘서 고마워요. 무거운 마음, 여기 잠깐 내려놓고 가요.", "기운이 없을 땐 숨 한 번 크게 쉬는 것도 충분히 잘한 거예요."),
+    "worth": ("그렇게 느껴질 만큼 힘들었구나. 그래도 당신은 쓸모없는 사람이 아니에요.", "오늘 하루를 버틴 것만으로도 충분히 잘했어요.",
+              "남이랑 비교하면 한없이 작아지죠… 나한테 당신은 소중한 사람이에요.", "잘하는 게 없는 사람은 없어요. 지금은 잠깐 안 보일 뿐이에요."),
+    "tired": ("정말 많이 지쳤구나. 오늘은 여기까지만 해도 돼요.", "그동안 너무 애썼어요. 잠깐 내려놓고 쉬어 가요.",
+              "버티느라 고생 많았어요. 따뜻한 물 한 잔 마시고 숨 돌려요.", "힘든 거 다 알아요. 지금은 쉬는 게 제일 중요한 일이에요."),
+    "sleep": ("잠이 안 오는구나… 억지로 자려고 하면 더 안 와요. 그냥 나랑 조금 얘기해요.", "눈 감고 숨을 천천히 네 번만 쉬어 볼래요? 나도 같이 할게요.",
+              "밤에는 생각이 많아지죠. 그 생각, 나한테 조금 덜어 놓아요.", "화면 불빛을 조금 낮추고 따뜻한 물 한 잔 어때요?"),
+    "anxious": ("불안한 마음이 크구나. 지금 여기는 괜찮아요. 천천히 숨 쉬어요.", "걱정이 많을 땐 하나만 꺼내서 말해 봐요. 같이 들어 줄게요.",
+                "가슴이 두근거릴 땐 발바닥에 힘을 주고 숨을 길게 내쉬어 봐요.", "무서운 마음, 말해 줘서 고마워요. 나 옆에 있어요."),
+    "listen": ("응, 듣고 있어요. 천천히, 하고 싶은 만큼만 말해요.", "그럼요. 오늘은 내가 들어 주는 쪽이에요. 말해 봐요.",
+               "귀 쫑긋하고 있어요. 어디서부터든 괜찮아요."),
+    "comfort": ("오늘 정말 수고 많았어요. 당신 잘못이 아니에요.", "토닥토닥… 여기까지 온 것만으로도 잘했어요.",
+                "괜찮아요, 정말 괜찮아요. 힘든 날도 지나가요. 나 옆에 있을게요.", "꼬옥 안아 줄게요. 오늘 많이 힘들었죠."),
+    "quit": ("다 그만두고 싶을 만큼 지쳤구나… 일 이야기예요, 아니면 마음이 많이 지친 거예요?",),
+}
+HEART_ASK = {
+    "lonely": ("오늘은 어떤 하루였어요?", "요즘 제일 생각나는 사람 있어요?", "오늘 뭐 먹었어요?"),
+    "down": ("요즘 언제부터 그랬어요?", "오늘 뭐가 제일 마음에 걸렸어요?"),
+    "worth": ("무슨 일이 있었어요?", "누가 그런 마음 들게 했어요?"),
+    "tired": ("요즘 뭐가 제일 버거웠어요?", "오늘 제대로 쉰 시간이 있었어요?"),
+    "sleep": ("무슨 생각이 제일 많이 나요?",),
+    "anxious": ("뭐가 제일 걱정돼요?",),
+    "comfort": ("무슨 일이 있었는지 말해 줄래요?",),
+}
+HEART_FOLLOW = ("응, 듣고 있어요.", "그랬구나… 그래서 마음이 더 무거웠겠다.", "말해 줘서 고마워요. 천천히 해도 돼요.",
+                "그럴 수 있어요. 당신 잘못 아니에요.", "그 마음 충분히 이해해요.", "많이 속상했겠다…", "응, 계속 말해요. 다 들을게요.",
+                "그런 일이 있었구나. 혼자 안고 있었으면 무거웠겠어요.")
+HEART_FOLLOW_ASK = ("조금 더 말해 줄래요?", "그때 마음이 어땠어요?", "지금은 좀 어때요?")
+HEART_BETTER_LINES = ("다행이다… 조금이라도 나아졌다니 나도 좋아요. 언제든 또 불러요.", "고마워요. 이야기해 줘서 나도 좋았어요. 또 와요.",
+                      "조금 가벼워졌다니 정말 다행이에요. 나는 늘 여기 있어요.")
+HEART_RES = {
+    "light": "오늘 얘기해 줘서 고마워요. 나도 계속 옆에 있을게요. 그래도 사람 목소리가 필요한 날엔, 이야기만 들어 주는 곳도 있어요. "
+             "서울이면 120 → 5번 '외로움안녕120'(24시간), 다른 지역이면 ☎ 1577-0199예요.",
+    "heavy": "요즘 마음이 계속 무거웠구나. 혼자 견디지 않아도 돼요. ☎ 1577-0199(정신건강 상담)는 24시간 이야기를 들어 줘요. "
+             "나도 여기 계속 있을게요.",
+}
+HEART_CRISIS_LINES = ("많이 힘들었구나. 말해 줘서 정말 고마워요. 지금 혼자 있어요?",
+                      "그런 마음이 들 만큼 힘들었구나… 나 여기 있어요. 지금 많이 힘들면 109에 전화해도 돼요. 24시간이에요.",
+                      "당신은 없어도 되는 사람이 아니에요. 지금 이 마음, 109에서도 들어 줄 수 있어요. 나도 계속 옆에 있을게요.",
+                      "혼자 견디지 않아도 돼요. 109에 전화하거나 '마들랜'으로 문자해도 돼요. 나도 여기서 계속 들을게요.")
+HEART_PLACES = (("💙 외로움안녕120 (서울)", "120에 전화 → 5번. 24시간, 상담은 무료(통화료만). 그냥 이야기만 해도 괜찮아요.\n"
+                                            "전화가 부담되면 카카오톡 '외로움챗봇'"),
+                ("💙 정신건강 위기상담 ☎ 1577-0199", "전국 어디서나 · 24시간"),
+                ("💙 자살예방상담 ☎ 109", "24시간 · 문자·채팅은 '마들랜' (129.go.kr/etc/madlan)"),
+                ("🚨 위급할 때 ☎ 119 / 112", ""))
+
 BACKUP_FILES = ("settings.json", "brain.json", "support_trans.json", "mail_senders.json", "talk_log.jsonl")
 IMG_EXTS = (".png", ".gif", ".webp", ".jpg", ".jpeg", ".bmp", ".ico")
 
@@ -7807,6 +8012,24 @@ Enter 보내기 · Shift+Enter 줄바꿈 · Ctrl+Enter 이번만 깊게 묻기(A
 【PC 사용법 따라 하기】
 · 서포트 말풍선 → PC 사용법 따라 하기 → 파일·보기·인터넷·카톡·인쇄·연결·은행·공공·안전·기본 중에서 골라요.
 · 맨 위 '📋 전체 목록 보기'를 누르면 모든 도움이 한 장에 보여요.
+
+【📦 택배 조회】
+· "CJ 1234567890 조회해줘" · "우체국 택배 6865… 어디쯤이야" → 그 택배사의 공식 조회 페이지를 번호를 넣어 열어요 (CJ·우체국·한진·롯데·로젠, 쿠팡은 주문목록 안내).
+  번호는 클립보드에 복사돼 있어서, 조회 칸이 비어 있으면 Ctrl+V만 하면 돼요.
+· 번호만 말하면 택배사를 골라요. RR123456789CN · LP… 같은 해외 번호는 17TRACK·차이냐오 조회를 열어요.
+· "택배 어디쯤?" → 최근 조회(14일)와, Google이 연결돼 있으면 [메일에서 운송장 찾기(최근 30일)]. "해외 택배 어디쯤?"은 바로 메일에서 찾아요.
+· "통관 조회" → 관세청 UNI-PASS. 우클릭 → 📦 택배 조회에서도 열 수 있어요.
+· 메일 속 링크는 누르지 않고, 스누피가 아는 공식 조회 페이지만 열어요 (가짜 배송 메일 조심). 가입·키 없이 무료예요.
+
+【💭 마음 대화】
+· "외로워" · "오늘 아무랑도 말 안 했어" · "요즘 우울해" · "지쳤어" · "잠이 안 와" · "그냥 얘기 좀 들어줘" · "위로해줘"처럼 말하면
+  스누피가 장난 없이 차분하게 들어 줘요. 10분 동안 이어서 들어요.
+· 5분쯤 들어 준 뒤에 이야기 들어 주는 곳을 말풍선 한 줄로 한 번 알려 줘요 (외로움: 외로움안녕120 · 무거운 마음: 1577-0199, 단계마다 하루 한 번).
+  "전화는 싫어"라고 하면 그날은 다시 말하지 않아요. "상담 받을 곳 있어?"라고 물으면 언제나 알려 줘요. 채팅창의 💙 버튼으로도 볼 수 있어요.
+· 위험한 말에는 바로 109를 함께 건네고, 대화를 끊지 않고 계속 들어요.
+· 마음 대화는 7일 동안만 숨겨 두고, 다시 마음 대화를 할 때만 이어서 들어요. 평소엔 먼저 꺼내지 않아요.
+  기억 백업에 넣지 않고 AI에게 보내지 않아요. "그 얘기 잊어줘" 또는 📚 배운 것에서 바로 지울 수 있어요.
+· 이별·연애 상담은 하지 않아요.
 
 【🩺 PC 점검】
 · PC 사용법 따라 하기 → 🩺 PC 점검, 또는 "인터넷이 안 돼" · "소리가 안 나" · "컴퓨터가 느려" · "용량 부족해" · "PC 점검해줘".
@@ -24364,6 +24587,13 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                                                 "매일 산책하며 잘 지내요. 보고 싶었어요 🐾")),
         (r"(밥|점심|저녁|아침|간식)\s*(은|는)?\s*먹었(니|냐|어요|어)?\s*[?？]|(밥|점심|저녁|아침|간식)\s*(은|는)?\s*먹었(니|냐)", (
             "저는 사료 한 그릇 뚝딱했어요! 당신은요? 🦴", "그럼요! 간식까지 먹었어요. 당신도 잘 챙겨 먹었어요?")),
+        (r"^\s*(안\s*)?(피곤해|피곤하|힘들어|힘들지)[가-힣]{0,3}\s*[?？]", (
+            "저는 쌩쌩해요! 오히려 당신이 피곤해 보여요. 잠깐 쉬어요 🐾", "조금요. 그래도 당신 옆에 있으면 괜찮아요 🐶")),
+        (r"^\s*(안\s*)?(졸려|졸리|졸립|자니|안\s*자|잠\s*안\s*(와|오|자))[가-힣]{0,3}\s*[?？]", (
+            "저는 당신이 잘 때까지 안 자요. 화면 지키는 중이에요 🐶", "조금 졸리긴 한데… 당신이 자면 저도 잘게요 😴",
+            "강아지는 틈틈이 낮잠을 자서 괜찮아요! 당신은 안 졸려요? 🐾")),
+        (r"^\s*(안\s*)?(심심해|심심하)[가-힣]{0,3}\s*[?？]", ("당신이랑 있으면 하나도 안 심심해요! 🐾", "조금요! 같이 놀아 줄래요? 🐶")),
+        (r"^\s*(안\s*)?(추워|추우|더워|더우)[가-힣]{0,3}\s*[?？]", ("저는 털이 있어서 괜찮아요! 당신은요? 🐾",)),
         (r"(네|너|니|스누피)\s*(말|생각)\s*(이|도)?\s*(맞|옳|일리)", ("그쵸? 통했어요! 🐶", "역시 우리 잘 맞아요 🐾", "인정해 줘서 고마워요. 꼬리 흔드는 중이에요!")),
         (r"^(너|넌|너는|너도|너의|네|스누피)(?![가-힣]).{0,8}(생일|태어났)", ("제 생일은 당신이 저를 처음 깨운 날이에요! 🎂",
                                                        "생일은 비밀이에요. 대신 생일 알려 주면 꼭 축하해 줄게요! 🎂")),
@@ -24378,7 +24608,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         (r"뭐\s*(해|하니|하고\s*있어|하는\s*중)", ("화면 순찰 중이에요! 🐶", "당신 옆에서 쉬는 중이에요 🐾",
                                                "다음엔 어디로 산책 갈지 고민 중이에요.", "간식 생각 중… 아, 아니에요! 일하는 중이에요 😅")),
         (r"몇\s*살|나이", ("나이는 비밀이에요. 강아지 나이는 계산이 복잡하거든요 😉", "마음만은 언제나 한 살이에요! 🐶")),
-        (r"(너|넌|스누피)\s*(는|은)?\s*누구|^누구야|이름이\s*뭐", ("저는 당신의 화면 친구예요! 🐶", "당신 화면에 사는 강아지예요. 잘 부탁해요 🐾")),
+        (r"(너|넌|스누피)\s*(는|은)?\s*누구|^누구야", ("저는 당신의 화면 친구예요! 🐶", "화면에 사는 강아지예요. 잘 부탁해요 🐾")),
         (r"강아지야|개야|무슨\s*개|강아지\s*맞", ("그럼요, 멍! 화면에 사는 강아지예요 🐶", "멍멍! 보면 몰라요? 헤헤 🐾")),
         (r"뭐\s*좋아해|좋아하는\s*(게|거|것|음식|색|노래|간식)", ("간식이랑 산책, 그리고 당신이요! 🦴", "뼈다귀 모양 간식을 제일 좋아해요 🦴",
                                                                    "낮잠이랑 노래요. 둘 다 최고예요 🎵")),
@@ -24410,8 +24640,20 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         (r"^(아니|아냐|아니야|ㄴㄴ|no|노노)[\s.!~]*$", ("앗, 아니었군요! 🐾", "그렇구나, 알겠어요!")),
         (r"^(헐+|대박|와+|우와+|오+|미쳤다|레전드|진짜|실화)([\s,.!~?]*(헐+|대박|와+|우와+|진짜|실화|ㅋ+))*[\s.!~?]*$", ("그쵸? 대박이죠! 🐶", "와, 저도 놀랐어요!")),
         (r"^(…+|\.\.+|\?+|🐶|🐾|🐕|[\U0001F300-\U0001FAFF]+)\s*$", ("🐾?", "멍?", "꼬리 살랑~ 🐶")),
+        # --- 부르기·놀이 ('까꿍' '헤이' '이리 와' '앉아' '손') ---
+        (r"^(까꿍|깍꿍)[\s!~.]*$", ("까꿍! 찾았다~ 🐶", "앗, 깜짝이야! 까꿍~ 🐾", "까꿍! 저도 숨어 있었는데 들켰네요 🐶")),
+        (r"^(헤이|헬로우?|하잉|ㅎㅇ|야호|여보세요)[\s!~.?]*$", ("여기 있어요! 무슨 일이에요? 🐾", "헤이! 반가워요 🐶",
+                                                     "불렀어요? 귀 쫑긋! 🐾")),
+        (r"^(이리\s*와|이리\s*오렴|와\s*봐|이리\s*와\s*봐)[\s!~.]*$", ("쪼르르~ 왔어요! 🐾", "알았어요, 달려가요! 🐶")),
+        (r"^앉아[\s!~.]*$", ("앉았어요! 착하죠? 🐶", "털썩! 앉았어요. 간식은요? 🦴")),
+        (r"^손[\s!~.]*$", ("여기요, 손! 🐾", "손! 반대쪽 손도 줄까요? 🐾")),
+        (r"^엎드려[\s!~.]*$", ("엎드렸어요~ 배 만져 줄 거죠? 🐶",)),
+        (r"^빵야[\s!~.]*$", ("으앙~ 쓰러졌어요… (실눈) 🐶", "털썩! …간식 주면 일어날게요 🦴")),
+        (r"^산책\s*(가자|갈까|할까)[\s!~.?]*$", ("산책 좋아요! 꼬리가 벌써 신났어요 🐕", "좋아요! 화면 위를 같이 걸어요 🐾")),
+        (r"^(너무\s*|정말\s*|진짜\s*)?보고\s*싶(어|다|었어|었다|당|네|어요)[\s!~.ㅠㅜ]*$", (
+            "나도 보고 싶었어요! 저 여기 있어요 🐾", "저 여기 있어요. 늘 옆에 있을게요 🐶", "보고 싶을 때 언제든 불러요. 바로 달려올게요 🐾")),
         # --- 인사 ---
-        (r"안녕|하이|^hi\b|hello|hey|반가|좋은\s*아침|굿모닝|다녀왔|나\s*왔|왔다", (
+        (r"안녕|하이|^hi\b|hello|hey|좋은\s*아침|굿모닝", (
             "안녕하세요! 오늘도 와 줘서 반가워요 🐾", "반가워요! 오늘 하루는 어땠어요?", "어서 와요! 기다리고 있었어요.",
             "안녕! 오늘도 같이 힘내 봐요 💪", "왔어요? 꼬리 흔들며 기다렸어요 🐶")),
         (r"잘\s*자|굿\s*나잇|자러\s*(갈게|간다)|good\s*night", ("잘 자요! 좋은 꿈 꿔요 🌙", "오늘도 수고 많았어요. 푹 자요!",
@@ -24441,7 +24683,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         (r"맛있었|맛있다|맛있어", ("좋았겠다! 맛있는 거 먹으면 힘이 나죠 😋", "와, 저도 한 입만요! 🐶")),
         (r"비\s*(온다|오네|와요|내린다|내려)(?!\s*[?？])", ("비 오는 날엔 우산 꼭 챙겨요 ☔", "창밖 보면서 따뜻한 차 한 잔 어때요? 🍵")),
         (r"눈\s*(온다|오네|와요|내린다|내려)(?!\s*[?？])", ("눈이다! ⛄ 길 미끄러우니 조심해요.", "하얀 눈 보면 꼬리가 절로 흔들려요 🐶❄️")),
-        (r"망쳤|망했|혼났|서운|울고\s*싶|떨어졌|실수했|깨졌", (
+        (r"망쳤|망했|혼났|(?<!무)서운|울고\s*싶|떨어졌|실수했|깨졌", (
             "속상했겠어요. 그래도 그게 다는 아니에요. 오늘은 나를 좀 토닥여 줘요.", "그럴 때도 있어요. 제가 편이 되어 줄게요 🐾",
             "실수는 누구나 해요. 다음엔 더 잘할 거예요.", "오늘 일이 내 전부를 말해 주진 않아요. 괜찮아요.")),
         (r"화나|화가\s*나|열받|빡치|빡쳐|짜증", ("으… 많이 화났군요. 크게 숨 한 번 쉬어요.", "화날 만해요. 잠깐 물 한 잔 마시고 와요.",
@@ -24492,7 +24734,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                    ("오, 그랬군요! 오늘도 수고했어요 😊", "잘했어요! 이야기해 줘서 고마워요.", "그랬구나~ 다음 일도 잘될 거예요!",
                     "오~ 멋진데요? 👍", "그 얘기 들으니 저도 기분 좋아요!"))
     CHAT_FALLBACK = ("그렇군요! 더 얘기해 줘요 😊", "음음, 듣고 있어요!", "그랬구나~ 이야기해 줘서 고마워요 🐾",
-                     "오호, 그래서요? 🐶", "스누피는 늘 당신 편이에요!")
+                     "응응, 그래서요? 🐶", "오, 그래요? 🐾", "그 얘기 좋다! 🐶")
 
     # ---------- 🧠 AI 없이 더 자연스럽게: ① 내 말 조각을 받아 대답 · ③ 스누피가 먼저 묻고 기억 ----------
     TALK_PEOPLE = (r"(팀장님|부장님|과장님|차장님|대리님|사장님|실장님|선생님|교수님|상사|선배|후배|동기|엄마|아빠|어머니|아버지|"
@@ -24966,8 +25208,16 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             if len(bag) > 1 and bag[-1] == last:
                 bag[0], bag[-1] = bag[-1], bag[0]
             bags[key] = bag
-        line = bag.pop()
+        recent = self.__dict__.setdefault("_recent_lines", [])
+        pick = next((x for x in reversed(bag) if x not in recent), None)
+        if pick is not None and len(bag) > 1:
+            bag.remove(pick)
+            line = pick
+        else:
+            line = bag.pop()
         self._chat_last = line
+        recent.append(line)
+        del recent[:-20]
         return line
 
     @staticmethod
@@ -24980,6 +25230,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             return True
         if TALK_REQUEST.search(t) and len(t) <= 20 and not KNOW_ASK.search(t):
             return True
+        if (EVERYDAY_RX.search(t) or re.search(r"오늘\s*(무슨|뭔)\s*날|(너|네|니)\s*이름이?\s*(뭐|머|뭔)", t)) and len(t) <= 30 and not re.search(r"\d|알람|메모|열어|켜\s*줘|타이머", t):
+            return True                          # '이따 봐' '드라마 보는 중' '몰라' 같은 일상 말
         if re.match(r"(너|넌|너는|너도|너의|네|스누피)(?![가-힣])", t) and len(t) <= 20 and not KNOW_ASK.search(t) \
                 and any(re.search(pat, t, re.IGNORECASE) for pat, ls in Pet.CHAT_LINES if ls):
             return True                         # '넌 언제 자?'처럼 스누피 자신에게 묻는 말은 '언제'가 있어도 대화
@@ -25002,6 +25254,18 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             if r:
                 self._say_local(text, r[0])
                 self._set_pend(r[1])
+                return
+        tq = text.strip()
+        if re.search(r"(너|네|니)?\s*이름이?\s*(뭐|머|뭔)", tq) and not re.search(r"(내|제|나의)\s*이름", tq):
+            self._say_local(text, f"제 이름은 {self._my_names()[1]}예요! 잘 부탁해요 🐾")
+            return
+        if re.search(r"오늘\s*(무슨|뭔)\s*날", tq):
+            nm_, sl_ = self._special_day()
+            self._say_local(text, sl_ if nm_ else "특별한 날은 아니지만, 당신이랑 얘기해서 좋은 날이에요 🐾")
+            return
+        for pat, lines in EVERYDAY_LINES:
+            if re.search(pat, tq, re.IGNORECASE):
+                self._say_local(text, self._pick_line(pat, lines))
                 return
         for pat, lines in self.CHAT_LINES:
             if re.search(pat, text, re.IGNORECASE):
@@ -25037,7 +25301,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         t = text.strip()
         sim, _q, ans = CHAT_MEMORY.query(t)
         isq = looks_question(t) or bool(KNOW_ASK.search(t))
-        if sim >= 0.55 and (sim >= 0.8 or not isq or getattr(self, "_chat_forced", False)):
+        if sim >= 0.55 and (sim >= 0.8 or not isq or getattr(self, "_chat_forced", False)) and borrow_fits(t, _q, sim):
             self._say_local(text, ans, borrowed=True)
             return
         if re.search(self.CHAT_REPORT[0], t):
@@ -25064,6 +25328,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         "lively": {"pre": ("오!", "와!", "헤헤,", "야호!", "", ""), "post": (" 🐶", " ✨", " 🐾", " 💨", "")},
     }
     _EMOJI = re.compile("[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F]+")
+    _NO_TAIL = re.compile(r"고마|감사|사랑|최고|착하|귀여|귀엽|똑똑|잘했|칭찬|응원|안녕|반가|하이|굿모닝|잘\s*자|다녀|왔어|미안|축하|생일|"
+                          r"불렀|여기\s*있|보고\s*싶|이름|어서\s*와|잘\s*다녀|오랜만")
     _HAPPY = re.compile(r"좋아|좋다|행복|합격|승진|축하|신나|최고|사랑|귀엽|고마|생일|월급|퇴근|놀자|노래|춤|ㅋㅋ|웃|반가|멋져|대박")
     _SAD = re.compile(r"털어놔|상처|기분\s*안\s*좋|살\s*쪘|살쪘|다이어트|싸웠|ㅠ|ㅜ|토닥|싫|짜증|스트레스|멘붕|화나|혼났|망|감기|다쳤|병원|열나|빨리|큰일|어떡|힘들|힘든|우울|속상|아파|아프|조심|걱정|슬프|미안|망했|울고|외로|고생|위로|괜찮아|피곤|지친|떨려|무서|불안")
 
@@ -25075,22 +25341,35 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         mood = self.conf.get("activity", "chic")
         st = self.PERSONA_STYLE.get(mood, self.PERSONA_STYLE["normal"])
         t = line.strip()
+        if getattr(self, "_heart_soft", False):            # 💭 마음 대화: 말투(반말·존댓말)만 맞추고 장난·꾸밈말은 빼기
+            if mood in ("chic", "lively"):
+                t = to_banmal(t)
+            return re.sub(r"\s{2,}", " ", t).strip()
         sad = bool(self._SAD.search(t) or self._SAD.search(heard or ""))
         if mood in ("chic", "lively"):
             t = to_banmal(t)
         if mood == "chic":
-            t = self._EMOJI.sub("", t).replace("!", ".").replace("~", "").strip()
+            t = self._EMOJI.sub("", t).replace("!", ".").strip()
+            t = re.sub(r"~+(?=\s+[가-힣A-Za-z])", ".", t).replace("~", "")      # '그랬구나~ 이야기해' → '그랬구나. 이야기해'
             t = re.sub(r"^(헤헤|우와|와|오오|야호)[,.!]?\s*", "", t)          # 시크는 호들갑 없이
             t = re.sub(r"\s*헤헤[.!]?", "", t).strip()
             t = re.sub(r"\.{2,}", "…", t)
+            t = re.sub(r"([?？])\.", r"\1", t)                  # '뭔데요?!' → '뭔데?' ('뭔데?.' 막기)
             parts = re.split(r"(?<=[.?])\s+", t)
             if borrowed and len(parts) > 1 and not re.search(r"[?]", parts[0]) and len(parts[0]) >= 6:
                 t = parts[0]                                   # 시크는 짧게: 첫 문장만
             if not re.search(r"[.?…]$", t):
                 t += "."
-            pre = random.choice(st["pre"]) if (borrowed or random.random() < 0.3) and not re.match(
+            notail = bool(self._NO_TAIL.search(heard or "") or self._NO_TAIL.search(t))
+            pre = random.choice(("뭐,", "음.")) if borrowed and not notail and random.random() < 0.15 and not re.match(
                 r"(음|흠|오호|그렇|네|좋|알겠|앗|왜|뭐|나\?|그럼|조금|힝|토닥)", t) else ""
-            post = random.choice(st["post"]) if not sad and not t.endswith("?") and random.random() < 0.35 else ""
+            # 'Cool하게 가자' 같은 꼬리말: 10번에 한 번 이하 · 인사·칭찬·고마움·부르기·슬픈 말엔 안 붙임
+            n_ = self.__dict__.get("_tail_gap", 99)
+            post = ""
+            if not sad and not notail and not t.endswith("?") and n_ >= 10 and random.random() < 0.3:
+                post = random.choice((" 뭐, 그런 거지.", " Cool하게 가자.", " …나쁘지 않네."))
+                n_ = 0
+            self._tail_gap = n_ + 1
             t = (pre + " " if pre else "") + t + post
         elif mood == "lively":
             t = re.sub(r"\.(?=\s|$)", "!", t)
@@ -25119,7 +25398,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
     @staticmethod
     def _day_part(h=None):
         h = datetime.datetime.now().hour if h is None else h
-        return "morning" if 5 <= h < 11 else "afternoon" if h < 17 else "evening" if 17 <= h < 22 else "night"
+        return "morning" if 5 <= h < 12 else "afternoon" if h < 17 else "evening" if 17 <= h < 22 else "night"
 
     def _special_day(self, day=None):
         """오늘이 특별한 날이면 (이름, 스누피 한마디) — 생일·새해·설·추석·크리스마스"""
@@ -25265,6 +25544,524 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         elif v:
             self.say_text(self._persona("날짜를 못 알아들었어요. '5월 3일'처럼 알려 줘요!"))
 
+    # ---------- 📦 택배 조회 ----------
+    def _parcel_recent(self):
+        cut = time.time() - PARCEL_KEEP_DAYS * 86400
+        lst = [p for p in self.conf.get("parcel_recent", []) if isinstance(p, dict) and p.get("t", 0) >= cut]
+        if len(lst) != len(self.conf.get("parcel_recent", [])):
+            self.conf["parcel_recent"] = lst
+            save_conf(self.conf)
+        return lst
+
+    def _parcel_remember(self, carrier, num, note=""):
+        lst = [p for p in self._parcel_recent() if p.get("n") != num]
+        lst.append({"c": carrier, "n": num, "t": time.time(), "note": note[:30]})
+        self.conf["parcel_recent"] = lst[-8:]
+        save_conf(self.conf)
+
+    @staticmethod
+    def _parcel_carrier_of(text):
+        t = text or ""
+        for k in ("cainiao", "ems", "cj", "epost", "hanjin", "lotte", "logen", "coupang", "intl"):
+            if re.search(PARCEL_CARRIERS[k][1], t, re.I):
+                return k
+        return None
+
+    @staticmethod
+    def _parcel_num_of(text):
+        t = (text or "").upper()
+        m = PARCEL_NUM_INTL.search(t)
+        if m:
+            return m.group(1), True
+        for m in PARCEL_NUM_DOM.finditer(t):
+            n = re.sub(r"[\s\-]", "", m.group(1))
+            if 10 <= len(n) <= 14 and not n.startswith("010"):
+                return n, False
+            if 15 <= len(n) <= 22:
+                return n, True                           # USPS·FedEx 같은 긴 해외 번호
+        return None, False
+
+    def parcel_open(self, carrier, num, remember=True):
+        """공식 조회 페이지 열기 + 번호를 클립보드에 (주소로 번호가 안 넘어가도 Ctrl+V로 바로)"""
+        name, _rx, url = PARCEL_CARRIERS[carrier]
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(num)
+        except tk.TclError:
+            pass
+        try:
+            webbrowser.open(url.format(n=urllib.parse.quote(num)))
+        except Exception as e:
+            self._log_error(e)
+        if remember:
+            self._parcel_remember(carrier, num)
+        extra = " 로켓배송은 쿠팡 '주문목록'에서 볼 수 있어요." if carrier == "coupang" else ""
+        self.say_text(f"{name} 조회 페이지를 열었어요 📦 번호는 복사해 뒀으니 칸이 비어 있으면 Ctrl+V 하세요.{extra}")
+
+    def _parcel_handle(self, text):
+        """'CJ 1234567890 조회해줘' · '택배 어디쯤이야?' · '해외 택배 어디쯤?' · '통관 조회' → True"""
+        t = (text or "").strip()
+        num, intl = self._parcel_num_of(t)
+        asked = bool(PARCEL_ASK.search(t))
+        if not asked and not (num and re.search(r"택배|송장|운송장|배송|조회|추적|어디|확인", t)):
+            return False
+        if re.search(r"통관", t) and not num:
+            self._log_route("택배 조회 (통관)")
+            webbrowser.open(UNIPASS_URL)
+            self.say_text("관세청 UNI-PASS를 열었어요. '화물진행정보'에서 화물관리번호나 B/L 번호로 통관 상황을 볼 수 있어요 🛃")
+            return True
+        car = self._parcel_carrier_of(t)
+        if num:
+            self._log_route("택배 조회")
+            if car and car != "intl":
+                self.parcel_open(car, num)
+            elif intl or car == "intl":
+                self.parcel_open("cainiao" if num.startswith("LP") and car != "intl" else "intl", num)
+            else:
+                self.parcel_pick_card(num)
+            return True
+        self._log_route("택배 조회 (목록)")
+        self.parcel_list_card(scan_mail=bool(re.search(r"해외|직구|메일|찾아", t)))
+        return True
+
+    def parcel_pick_card(self, num):
+        """번호만 있고 택배사를 모를 때: 택배사 고르기 (번호 모양만으로 맞히면 틀리기 쉬움)"""
+        win = CardWin(self.root, self)
+        win.title("택배사 고르기")
+        fr = tk.Frame(win, bg="#ffffff", padx=12, pady=10)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text=f"📦 {num} — 어느 택배사예요?", font=("맑은 고딕", 11, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        tk.Label(fr, text="문자나 주문 내역에 적힌 택배사를 골라 주세요. 모르면 '해외·모름 (17TRACK)'이 알아서 찾아봐요.",
+                 font=("맑은 고딕", 9), fg="#5f6368", bg="#ffffff", anchor="w", wraplength=420, justify="left").pack(fill="x", pady=(0, 6))
+        grid = tk.Frame(fr, bg="#ffffff")
+        grid.pack(fill="x")
+        for i, k in enumerate(PARCEL_DOMESTIC + ("intl",)):
+            lab = "해외·모름 (17TRACK)" if k == "intl" else PARCEL_CARRIERS[k][0]
+            tk.Button(grid, text=lab, font=("맑은 고딕", 9), relief="flat", padx=8, pady=3, bg="#e8f0fe", fg="#1a73e8",
+                      cursor="hand2", command=lambda kk=k: (win._close(), self.parcel_open(kk, num))
+                      ).grid(row=i // 3, column=i % 3, sticky="ew", padx=2, pady=2)
+        tk.Button(fr, text="닫기", relief="flat", padx=10, bg="#f1f3f4", command=win._close).pack(anchor="e", pady=(6, 0))
+        win.update_idletasks()
+        win.geometry(f"+{int(max(self.L + 8, (self.L + self.R - win.winfo_reqwidth()) / 2))}+{int(self.T + 80)}")
+
+    def parcel_list_card(self, scan_mail=False, found=None):
+        """최근 조회한 택배 + (Gmail 연결 시) 메일에서 찾은 운송장"""
+        old = getattr(self, "_parcel_win", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old._close()
+        except Exception:
+            pass
+        win = CardWin(self.root, self)
+        self._parcel_win = win
+        win.title("택배 조회")
+        fr = tk.Frame(win, bg="#ffffff", padx=12, pady=10)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text="📦 택배 조회", font=("맑은 고딕", 12, "bold"), bg="#ffffff", anchor="w").pack(fill="x")
+        rows = list(found or [])
+        seen = {r["n"] for r in rows}
+        for p in reversed(self._parcel_recent()):
+            if p["n"] not in seen:
+                rows.append(dict(p, src="recent"))
+                seen.add(p["n"])
+
+        def row(p):
+            r = tk.Frame(fr, bg="#f8f9fa", padx=8, pady=4)
+            r.pack(fill="x", pady=2)
+            name = PARCEL_CARRIERS.get(p.get("c"), ("택배",))[0]
+            when = ""
+            if p.get("t"):
+                d = (datetime.date.today() - datetime.date.fromtimestamp(p["t"])).days
+                when = "오늘" if d == 0 else f"{d}일 전"
+            src = "✉ 메일" if p.get("src") == "mail" else "🕘 최근 조회"
+            tk.Label(r, text=f"{name}  {p['n']}", font=("맑은 고딕", 10, "bold"), bg="#f8f9fa", anchor="w").pack(fill="x")
+            tk.Label(r, text=" · ".join(x for x in (src, p.get("note", ""), when) if x), font=("맑은 고딕", 8), fg="#5f6368",
+                     bg="#f8f9fa", anchor="w").pack(fill="x")
+            tk.Button(r, text="조회", font=("맑은 고딕", 9, "bold"), relief="flat", padx=10, bg="#1a73e8", fg="white", cursor="hand2",
+                      command=lambda: self.parcel_open(p.get("c") or "intl", p["n"])).place(relx=1.0, rely=0.5, anchor="e")
+        if rows:
+            for p in rows[:8]:
+                row(p)
+        else:
+            tk.Label(fr, text="최근 조회한 택배가 없어요.\n'CJ 1234567890 조회해줘'처럼 택배사와 번호를 말해 주세요.",
+                     font=("맑은 고딕", 9), fg="#5f6368", bg="#ffffff", justify="left", anchor="w").pack(fill="x", pady=4)
+        bot = tk.Frame(fr, bg="#ffffff")
+        bot.pack(fill="x", pady=(8, 0))
+        gm = bool(self.get_google_creds(interactive=False)) if hasattr(self, "get_google_creds") else False
+        if gm:
+            tk.Button(bot, text="✉ 메일에서 운송장 찾기 (최근 30일)", font=("맑은 고딕", 9), relief="flat", padx=8, bg="#e6f4ea",
+                      fg="#137333", cursor="hand2", command=lambda: (win._close(), self.parcel_scan_mail())).pack(side="left")
+        tk.Button(bot, text="🛃 통관 조회", font=("맑은 고딕", 9), relief="flat", padx=8, bg="#f1f3f4", cursor="hand2",
+                  command=lambda: webbrowser.open(UNIPASS_URL)).pack(side="left", padx=(6, 0))
+        tk.Button(bot, text="닫기", font=("맑은 고딕", 9), relief="flat", padx=10, bg="#f1f3f4", command=win._close).pack(side="right")
+        tk.Label(fr, text="공식 조회 페이지를 열어요. 메일 속 링크는 누르지 않아요 (가짜 배송 메일 조심).",
+                 font=("맑은 고딕", 8), fg="#80868b", bg="#ffffff", anchor="w").pack(fill="x", pady=(6, 0))
+        win.update_idletasks()
+        win.geometry(f"+{int(max(self.L + 8, (self.L + self.R - win.winfo_reqwidth()) / 2))}+{int(self.T + 60)}")
+        if scan_mail and gm and found is None:
+            self.root.after(300, lambda: (win._close(), self.parcel_scan_mail()))
+        elif not gm and found is None and not rows:
+            self.say_text("Google 계정을 연결하면 메일에서 운송장을 찾아 줄 수 있어요.")
+
+    @staticmethod
+    def _mail_text(payload):
+        """메일 본문(text/plain 우선, 없으면 html에서 글자만)"""
+        import base64
+        plain, html_ = [], []
+
+        def walk(p):
+            mt = p.get("mimeType", "")
+            data = (p.get("body") or {}).get("data")
+            if data and mt in ("text/plain", "text/html"):
+                try:
+                    s = base64.urlsafe_b64decode(data + "=" * (-len(data) % 4)).decode("utf-8", "replace")
+                except Exception:
+                    s = ""
+                (plain if mt == "text/plain" else html_).append(s)
+            for c in p.get("parts") or []:
+                walk(c)
+        walk(payload or {})
+        if plain:
+            return "\n".join(plain)
+        t = "\n".join(html_)
+        t = re.sub(r"(?is)<(script|style).*?</\1>", " ", t)
+        t = re.sub(r"<[^>]+>", " ", t)
+        return re.sub(r"&nbsp;|&#160;", " ", t)
+
+    def parcel_from_mail_text(self, subject, sender, body):
+        """메일 하나에서 운송장 찾기 → [(택배사, 번호)] (번호 근처에 '운송장·tracking' 같은 말이 있을 때만)"""
+        out = []
+        txt = f"{subject}\n{body}"
+        for m in PARCEL_MAIL_NEAR.finditer(txt):
+            win_ = txt[max(0, m.start() - 80): m.end() + 120]
+            num, intl = self._parcel_num_of(win_)
+            if not num:
+                continue
+            car = self._parcel_carrier_of(win_) or self._parcel_carrier_of(subject + " " + sender)
+            if intl:
+                car = "cainiao" if num.startswith("LP") else ("ems" if car == "ems" else "intl")
+            elif car in (None, "intl", "cainiao", "ems"):
+                car = "intl" if re.search(r"aliexpress|temu|amazon|iherb|taobao|알리|테무|아마존|아이허브|타오바오",
+                                          (subject + sender).lower()) else None
+            if car and (car, num) not in out:
+                out.append((car, num))
+        return out[:2]
+
+    def parcel_scan_mail(self):
+        """Gmail 최근 30일 배송 메일에서 운송장 찾기 (본문은 정보로만 읽음 · PC 조작 잠금 · 메일 속 링크는 안 씀)"""
+        if "parcel" in self.__dict__.setdefault("_pc_state", {}).setdefault("busy", set()):
+            return
+        self.say_text("메일에서 운송장을 찾아볼게요. 구글 서버가 조금 느려서 10초쯤 걸려요...")
+
+        def work():
+            found = []
+            self._untrusted_turn = True                   # 메일 내용을 읽는 동안 PC 조작 잠금
+            try:
+                creds = self.get_google_creds(interactive=False)
+                gmail = build("gmail", "v1", credentials=creds)
+                self._gm_spend(self.GM_COST["list"])
+                r = gmail.users().messages().list(userId="me", q=PARCEL_MAIL_Q, maxResults=25).execute()
+                for m in r.get("messages", [])[:25]:
+                    self._gm_spend(self.GM_COST.get("get", 20))
+                    msg = gmail.users().messages().get(userId="me", id=m["id"], format="full").execute()
+                    hd = {h["name"].lower(): h["value"] for h in msg.get("payload", {}).get("headers", [])}
+                    body = self._mail_text(msg.get("payload"))[:20000]
+                    for car, num in self.parcel_from_mail_text(hd.get("subject", ""), hd.get("from", ""), body):
+                        if all(f["n"] != num for f in found):
+                            snd = re.sub(r"\s*<.*?>", "", hd.get("from", "")).strip('" ')[:16]
+                            ts = int(msg.get("internalDate", "0")) / 1000 or time.time()
+                            found.append({"c": car, "n": num, "t": ts, "note": snd, "src": "mail"})
+                    if len(found) >= 8:
+                        break
+            except Exception as e:
+                self._log_error(e)
+            finally:
+                self._untrusted_turn = False
+            def show():
+                self.say_text(f"메일에서 운송장 {len(found)}개를 찾았어요 📦" if found else
+                              "최근 30일 메일에서 운송장을 못 찾았어요. 번호를 직접 말해 주세요.")
+                self.parcel_list_card(found=found)
+            self.q.put(show)
+        self._pc_bg("parcel", work)
+
+    # ---------- 💭 마음 대화 ----------
+    def _heart_load(self):
+        try:
+            with open(os.path.join(CONF_DIR, "heart.json"), encoding="utf-8") as f:
+                d = json.load(f)
+        except Exception:
+            d = []
+        cut = time.time() - HEART_KEEP_DAYS * 86400
+        return [e for e in d if isinstance(e, dict) and e.get("t", 0) >= cut]
+
+    def _heart_save(self, d):
+        try:
+            os.makedirs(CONF_DIR, exist_ok=True)
+            with open(os.path.join(CONF_DIR, "heart.json"), "w", encoding="utf-8") as f:
+                json.dump(d[-60:], f, ensure_ascii=False)
+        except Exception:
+            pass
+
+    def heart_forget(self):
+        try:
+            os.remove(os.path.join(CONF_DIR, "heart.json"))
+        except OSError:
+            pass
+        self._heart = None
+
+    def _heart_active(self):
+        h = getattr(self, "_heart", None)
+        return bool(h and time.time() - h.get("last", 0) < HEART_ACTIVE_SECS)
+
+    def _heart_cat(self, t):
+        if CRISIS_TALK.search(t):
+            return "crisis"
+        for k, rx in HEART_RX:
+            if rx.search(t):
+                if k in ("ask_res", "forget"):
+                    return k
+                if HEART_SKIP.search(t):
+                    return None                            # 이별·연애 이야기는 마음 대화로 받지 않음
+                return k
+        return None
+
+    def _heart_cmd_like(self, t):
+        """마음 대화 중이어도 명령·질문이면 평소처럼"""
+        return bool(self.pc_check_topic(t) or SEARCH_ASK.search(t) or KNOW_ASK.search(t) or REQUEST_MARK.search(t) or
+                    IDEA_ASK.search(t) or re.search(r"[?？]\s*$|추천|골라|알려\s*줘|해\s*줘|어디\s*가지|뭐\s*먹지", t) or
+                    re.search(r"열어|켜\s*줘|꺼\s*줘|알람|타이머|메모|날씨|몇\s*시|계산|번역|메일|일정|책\s*읽", t) or
+                    re.fullmatch(r"[\d\s+\-*/().=]+", t))
+
+    def _heart_when(self, ts):
+        d0 = datetime.date.fromtimestamp(ts)
+        h = datetime.datetime.fromtimestamp(ts).hour
+        slot = "새벽에" if h < 5 else "아침에" if h < 11 else "낮에" if h < 17 else "저녁에" if h < 22 else "밤에"
+        n = (datetime.date.today() - d0).days
+        return ("아까" if n == 0 else "어제 " + slot if n == 1 else "그저께 " + slot if n == 2 else f"{n}일 전에")
+
+    def _heart_handle(self, text):
+        """마음 대화로 받았으면 True. 위험한 말은 언제나 바로 안내"""
+        t = (text or "").strip()
+        if not t:
+            return False
+        cat = self._heart_cat(t)
+        active = self._heart_active()
+        h = getattr(self, "_heart", None) if active else None
+        if cat is None:
+            if not active or self._heart_cmd_like(t) or len(t) > 80:
+                return False
+            cat = "cont"
+        if cat == "ask_res":
+            self._heart_say(t, "이야기 들어 주는 곳을 띄워 둘게요. 나도 계속 여기 있어요.")
+            self.root.after(300, self.heart_places_card)
+            return True
+        if cat == "forget":
+            self.heart_forget()
+            self._heart_say(t, "마음 대화 기억을 모두 지웠어요. 그래도 언제든 다시 얘기해요.")
+            return True
+        now = time.time()
+        new = h is None
+        if new:
+            h = self._heart = {"start": now, "last": now, "turns": 0, "cnt": {}, "listen": False}
+        h["last"] = now
+        h["turns"] += 1
+        if cat not in ("cont",):
+            h["cnt"][cat] = h["cnt"].get(cat, 0) + 1
+        if cat == "listen":
+            h["listen"] = True
+        today = datetime.date.today().isoformat()
+        rs = self.conf.setdefault("heart_res", {})
+        if cat == "cont" and HEART_DECLINE.search(t):
+            rs["declined"] = today
+            save_conf(self.conf)
+            self._heart_say(t, "알았어요. 그런 얘기는 안 할게요. 그냥 나랑 얘기해요.")
+            return True
+        # 7일 기억: 이번 마음 대화를 기록 (위험한 말은 내용 없이 '힘든 날'로만)
+        mem = self._heart_load()
+        prev = [e for e in mem if e.get("t", 0) < h["start"] - 1800]
+        topic = "crisis" if cat == "crisis" else (cat if cat in HEART_TOPIC_KO else None)
+        cur = next((e for e in mem if abs(e.get("t", 0) - h["start"]) < 1), None)
+        if cur is None:
+            cur = {"t": h["start"], "topics": [], "said": []}
+            mem.append(cur)
+        if topic and topic not in cur["topics"]:
+            cur["topics"].append(topic)
+        if cat != "crisis" and topic and len(cur["said"]) < 3 and len(t) <= 40:
+            cur["said"].append(t)
+        self._heart_save(mem)
+        # 대답 만들기
+        if cat == "crisis":
+            last_card = h.get("card", 0)
+            if now - last_card >= HEART_CRISIS_CARD_GAP:
+                h["card"] = now
+                self._heart_say(t, HEART_CRISIS_LINES[0])
+                self.root.after(600, self.heart_places_card)
+            else:
+                self._heart_say(t, random.choice(HEART_CRISIS_LINES[1:]))
+            return True
+        if cat == "cont" and HEART_BETTER.search(t) and h["turns"] >= 2:
+            self._heart_say(t, random.choice(HEART_BETTER_LINES))
+            self._heart = None
+            return True
+        parts = []
+        if new and prev and cat in HEART_TOPIC and self.conf.get("heart_recall") != today:
+            last = prev[-1]
+            tps = [x for x in last.get("topics", []) if x in HEART_TOPIC]
+            tp = cat if cat in tps else next((x for x in tps if x != "crisis"), tps[0] if tps else None)
+            if tp:
+                self.conf["heart_recall"] = today               # 지난 이야기는 하루에 한 번만 이어서 꺼냄
+                save_conf(self.conf)
+                parts.append(f"{self._heart_when(last['t'])} {HEART_TOPIC[tp]} 했었죠. 오늘도 그런 날이구나…")
+        if cat == "cont":
+            parts.append(random.choice(HEART_FOLLOW))
+            if not h["listen"] and h["turns"] % 3 == 0:
+                parts.append(random.choice(HEART_FOLLOW_ASK))
+        else:
+            lines = HEART_LINES.get(cat) or HEART_FOLLOW
+            ln = random.choice(lines)
+            if parts and cat in ("lonely",) and ln.startswith("외로운 마음"):
+                ln = "나 여기 있어요."
+            parts.append(ln)
+            if not h["listen"] and cat in HEART_ASK and random.random() < 0.7 and not ln.rstrip().endswith("?"):
+                parts.append(random.choice(HEART_ASK[cat]))
+        # 5분쯤 들어 준 뒤 (또는 같은 단계 이야기 3번) 연락처 한 줄 — 단계마다 하루 한 번
+        tier = "heavy" if (h["cnt"].get("down", 0) + h["cnt"].get("worth", 0)) else \
+            ("light" if any(h["cnt"].get(k, 0) for k in ("lonely", "tired", "sleep", "anxious", "comfort", "quit")) else None)
+        tcount = (h["cnt"].get("down", 0) + h["cnt"].get("worth", 0)) if tier == "heavy" else sum(h["cnt"].values())
+        if tier and rs.get("declined") != today and rs.get(tier) != today and \
+                (now - h["start"] >= HEART_RES_AFTER or tcount >= 3):
+            rs[tier] = today
+            if tier == "heavy":
+                rs["light"] = today                       # 무거운 단계에서 알렸으면 가벼운 단계는 그날 다시 안 함
+            save_conf(self.conf)
+            parts = [p for p in parts if not p.rstrip().endswith("?")]
+            parts.append(HEART_RES[tier])
+        self._heart_say(t, " ".join(parts))
+        return True
+
+    def _heart_say(self, text, line):
+        self._heart_soft = True
+        try:
+            self._say_local(text, line)
+        finally:
+            self._heart_soft = False
+        cur = getattr(self, "_log_cur", None)
+        if cur is not None:
+            cur["q"], cur["reply"], cur["route"] = "(마음 대화)", "(마음 대화)", "마음 대화"   # 판단 기록엔 내용을 남기지 않음
+        win = getattr(self, "_chat_win", None)
+        if win is not None:
+            try:
+                self._chat_banner(win)
+            except Exception:
+                pass
+
+    def heart_places_card(self):
+        """💙 이야기 들어 주는 곳 (말풍선이 사라져도 언제든 다시 볼 수 있게)"""
+        old = getattr(self, "_heart_card", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old._close()
+        except Exception:
+            pass
+        win = CardWin(self.root, self)
+        self._heart_card = win
+        win.title("이야기 들어 주는 곳")
+        fr = tk.Frame(win, bg="#ffffff", padx=14, pady=10)
+        fr.pack(fill="both", expand=True)
+        tk.Label(fr, text="💙 이야기 들어 주는 곳", font=("맑은 고딕", 12, "bold"), fg="#1a73e8", bg="#ffffff",
+                 anchor="w").pack(fill="x")
+        tk.Label(fr, text="혼자 견디지 않아도 돼요. 심각한 일이 아니어도, 그냥 이야기만 해도 괜찮은 곳이에요.",
+                 font=("맑은 고딕", 9), fg="#5f6368", bg="#ffffff", anchor="w", wraplength=420, justify="left").pack(fill="x", pady=(0, 6))
+        for title, sub in HEART_PLACES:
+            box = tk.Frame(fr, bg="#f1f6fe", padx=8, pady=5)
+            box.pack(fill="x", pady=2)
+            tk.Label(box, text=title, font=("맑은 고딕", 10, "bold"), bg="#f1f6fe", anchor="w").pack(fill="x")
+            if sub:
+                tk.Label(box, text=sub, font=("맑은 고딕", 9), fg="#3c4043", bg="#f1f6fe", anchor="w",
+                         justify="left", wraplength=400).pack(fill="x")
+        tk.Label(fr, text=f"{self.name}도 여기 계속 있을게요 🐾", font=("맑은 고딕", 9), fg="#5f6368", bg="#ffffff",
+                 anchor="w").pack(fill="x", pady=(6, 0))
+        tk.Button(fr, text="닫기", relief="flat", padx=12, bg="#f1f3f4", command=win._close).pack(anchor="e", pady=(6, 0))
+        win.update_idletasks()
+        win.geometry(f"+{int(max(self.L + 8, (self.L + self.R - win.winfo_reqwidth()) / 2))}+{int(self.T + 80)}")
+
+    # ---------- 이름 부르기: 모습에서 고른 캐릭터 이름(멍이·보름·코코) · 내가 넣은 그림이면 '이름 바꾸기'로 정한 이름 ----------
+    @staticmethod
+    def _name_forms(n):
+        """'멍이' → 멍이·멍('멍아'), '보름' → 보름·보름이('보름아', '보름이야')"""
+        out = [n]
+        if len(n) > 1 and n.endswith("이") and has_batchim(n[:-1]):
+            out.append(n[:-1])
+        if has_batchim(n):
+            out.append(n + "이")
+        return out
+
+    def _my_names(self):
+        """(지금 부르면 대답할 이름들, 지금 캐릭터 이름) — 내가 넣은 그림을 쓰면 캐릭터 이름 대신 정한 이름"""
+        names = [self.name or DEFAULT_NAME]
+        if DEFAULT_NAME not in names:
+            names.append(DEFAULT_NAME)                     # 앱 이름 '스누피'는 늘 알아들음
+        cur = self.name or DEFAULT_NAME
+        if not self._has_user_images():
+            ch = char_def(self.conf.get("character", DEFAULT_CHARACTER))["label"].split(" (")[0]
+            if self.name in ("", None, DEFAULT_NAME):
+                cur = ch
+            names.insert(0, ch)
+        return names, cur
+
+    def _pet_call(self, text):
+        """내 이름을 불렀는지 보고 정리.
+        → None(부른 게 아님) · ("call", 지금 이름) · ("other", 부른 이름, 지금 이름) · ("text", 이름을 뺀 말)"""
+        t = (text or "").strip()
+        names, cur = self._my_names()
+        mine = []
+        for n in names:
+            mine += self._name_forms(n)
+        others = []
+        for k, cd_ in CHARACTERS.items():
+            on = cd_["label"].split(" (")[0]
+            if on not in names:
+                others += [(f, on) for f in self._name_forms(on)]
+        alts = sorted(set(mine) | {f for f, _ in others}, key=len, reverse=True)
+        m = re.match(r"^(" + "|".join(map(re.escape, alts)) + r")(이야|야|아|는|은|도|가)?(?![가-힣A-Za-z])\s*[,!~.…]*\s*(.*)$", t)
+        if not m:
+            return None
+        who, tail, rest = m.group(1), m.group(2) or "", m.group(3).strip()
+        if who not in mine:                                # 지금 나와 있지 않은 캐릭터 이름: 이름만 부르거나 보고 싶다고 할 때
+            if (not rest and tail in ("", "야", "아", "이야")) or (tail in ("", "도") and re.match(r"(너무\s*|정말\s*)?보고\s*싶", rest)):
+                return ("other", dict(others).get(who, who), cur)
+            return None
+        if not rest:
+            if tail in ("", "야", "아", "이야"):
+                return ("call", cur)
+            return None
+        if tail in ("야", "아", "이야"):
+            return ("text", rest)                          # '멍이야 날씨 어때?' → '날씨 어때?'
+        if tail in ("는", "은"):
+            return ("text", "너는 " + rest)                # '멍이는 안 졸려?' → '너는 안 졸려?'
+        if tail == "도":
+            return ("text", "너도 " + rest)
+        if tail == "가":
+            return ("text", "네가 " + rest)
+        if re.search(r"[?？]\s*$", rest):
+            return ("text", rest)                          # '코코 뭐해?' → '뭐해?'
+        if PET_TENDER.search(rest):
+            return ("text", rest)                          # '멍이 보고 싶다' · '멍이 사랑해' · '멍이 잘 자' → 나에게 한 말
+        return None                                        # '스누피 기억 백업'처럼 명령어 이름은 그대로
+
+    def _pet_call_reply(self, text, r):
+        if r[0] == "call":
+            n = r[1]
+            self._say_local(text, random.choice([f"네! 불렀어요? {n} 여기 있어요 🐶", "저 여기 있어요! 무슨 일이에요? 🐾",
+                                                 "부르는 소리 듣고 달려왔어요! 무슨 일이에요? 🐶"]))
+        elif re.search(r"보고\s*싶", text):
+            o = r[1]
+            self._say_local(text, f"{o}{'이' if has_batchim(o) else ''}도 보고 싶구나. 우클릭 → 모습 → 캐릭터 고르기에서 "
+                                  f"{o}{'으로' if has_batchim(o) and not o.endswith(('ㄹ',)) else '로'} 바꾸면 바로 나와요 🐾")
+        else:
+            self._say_local(text, f"지금은 {r[2]}{'이' if has_batchim(r[2]) else '가'} 나와 있어요. "
+                                  f"{r[1]}{'을' if has_batchim(r[1]) else '를'} 보고 싶으면 우클릭 → 모습 → 캐릭터 고르기에서 바꿔 줘요 🐾")
+
     def _say_local(self, text, line, borrowed=False):
         self._log_route("스누피 대화" + (" (대화 데이터)" if borrowed else ""))
         old = getattr(self, "_talk_ctx", None) or {}
@@ -25272,7 +26069,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                           "generic": 0, "depth": 0}
         """스누피가 직접 한 대답: 말풍선 + 기록 (외부 AI에 넘길 때 참고, 같은 말 반복 시 '다르게 해 줄까요?')"""
         h = datetime.datetime.now().hour
-        if 0 <= h < 4 and time.time() - getattr(self, "_late_said", 0) > 1800 and not re.search(r"자|밤|🌙", line):
+        soft = getattr(self, "_heart_soft", False)
+        if 0 <= h < 4 and not soft and time.time() - getattr(self, "_late_said", 0) > 1800 and not re.search(r"자|밤|🌙", line):
             self._late_said = time.time()
             core = re.sub(r"[\s\U0001F300-\U0001FAFF\u2600-\u27BF\ufe0f]+$", "", line)
             if core and re.match(r"[가-힣A-Za-z0-9)]", core[-1]):
@@ -25287,9 +26085,10 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         self.say_text(line)
         self._talk_ctx["said"] = getattr(self, "_last_said", (line, 0))[0]   # 그 뒤 다른 말을 했으면 이어 말하기 안 함
         now = time.time()
-        rec = [r for r in getattr(self, "_chat_recent", []) if now - r[2] < 600][-2:]
-        rec.append((text.strip()[:80], line[:80], now))
-        self._chat_recent = rec
+        if not soft:                                     # 마음 대화는 AI에게 참고로도 보내지 않음
+            rec = [r for r in getattr(self, "_chat_recent", []) if now - r[2] < 600][-2:]
+            rec.append((text.strip()[:80], line[:80], now))
+            self._chat_recent = rec
         self._last_local = (text.strip(), now)
 
     def _recent_chat_text(self):
@@ -25856,7 +26655,8 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
                  r"그림|피아노|기타|노래방|영화|드라마|요리|베이킹|사진|여행|산책|명상|뜨개질)")
     REQ_ACT = re.compile(r"지워|정리|알려|날씨|메모|타이머|알람|열어|켜\s*줘|읽어|녹음|번역|찾아|검색|보여|틀어|불러|골라|추천|계산|몇\s*시|일정")
     LEARN_SKIP = re.compile(r"병원|아파|아프|약\s*먹|수술|진단|우울|불안|공황|상담|월급|연봉|빚|대출|만\s*원|돈\b|비밀번호|카드|계좌|"
-                            r"주민|죽고|자살|자해|이혼|헤어졌|싸웠|혼났|울었|힘들|외로")
+                            r"주민|죽고|자살|자해|이혼|헤어졌|싸웠|혼났|울었|힘들|외로|외롭|쓸쓸|혼자|쓸모|아무도|버티|지쳤|지쳐|무기력|"
+                            r"잠이\s*안|못\s*자|위로|불면|두려|무서|걱정|살기|사라지|없어지|공허|허무|자존감")
     _WD = "월화수목금토일"
 
     def _parse_when(self, t):
@@ -26209,6 +27009,10 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
             items.append((f"자주 하는 부탁: {t}  (채팅창 바로가기)",
                           lambda t=t: (self.conf.__setitem__("chip_hide", (self.conf.get("chip_hide", []) + [t])[-50:]),
                                        save_conf(self.conf))))
+        hm = self._heart_load()
+        if hm:
+            items.append((f"💭 마음 대화 기억 {len(hm)}번 (내용은 숨겨 두고, 다시 마음 대화를 할 때만 이어서 들어요 · 7일 뒤 저절로 지워짐 · 백업에 안 들어감)",
+                          self.heart_forget))
         if not items:
             tk.Label(box, text="아직 배운 게 없어요. 채팅창이나 물어보기에서 이야기해 주세요!", font=("맑은 고딕", 9),
                      fg="#5f6368", anchor="w").pack(fill="x")
@@ -27248,11 +28052,21 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         self._chat_log("me", prompt)                # 💬 대화 기록 (채팅창·물어보기 모두)
         self._chat_turn_t = time.time()
         prompt = normalize_input(prompt)            # 오타·줄임말·붙여 쓴 말 정리 ('점심머먹지' → '점심 뭐 먹지')
+        pc_ = self._pet_call(prompt)                # 🐶 내 이름을 불렀는지 ('멍이야' · '코코 뭐해?' · '보름이는 안 졸려?')
+        if pc_ and pc_[0] == "text":
+            prompt = pc_[1]
         self._last_prompt = prompt.strip()
         if getattr(self, "_log_cur", None) is not None:
             self._log_cur["q"] = prompt.strip()
         kind_ = "talk" if ov else getattr(self, "_ask_kind", "talk")
         self._ask_kind = "talk"
+        if pc_ and pc_[0] in ("call", "other") and kind_ == "talk":
+            self._pet_call_reply(prompt, pc_)
+            return
+        if kind_ in ("talk", "shop") and not flags.get("force_ai") and self._parcel_handle(prompt):
+            return                                # 📦 택배 조회 (공식 조회 페이지 · 메일에서 운송장 찾기)
+        if kind_ == "talk" and not flags.get("force_ai") and self._heart_handle(prompt):
+            return                                # 💭 마음 대화 (외로움·우울·지침 · 위험한 말은 바로 안내)
         if kind_ == "pc":                          # 'PC 도움'을 고름: PC 사용법 따라 하기로
             ck = self.pc_check_topic(prompt)
             pk = None if ck else (self.pc_task_match(prompt) or self.pc_task_match(prompt + " 방법"))
@@ -28571,6 +29385,12 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         b = win._banner
         for c in b.winfo_children():
             c.destroy()
+        if self._heart_active():                           # 💭 마음 대화 중: 광고 문구 대신 조용히 💙 버튼만
+            tk.Label(b, text="💭 천천히 얘기해요. 듣고 있어요", bg="#f3e8fd", fg="#4a148c",
+                     font=("맑은 고딕", 9)).pack(side="left")
+            tk.Button(b, text="💙 이야기 들어 주는 곳", bg="#e8f0fe", fg="#1a73e8", relief="flat", padx=8,
+                      font=("맑은 고딕", 9, "bold"), cursor="hand2", command=self.heart_places_card).pack(side="right")
+            return
         if self._ai_on() and self._ai_connected():
             pname = PROVIDER_SHORT.get(self._provider(), "AI")
             tk.Label(b, text=f"🤖 {pname} 연결됨 — 앞 대화를 기억하며 이야기해요", bg="#f3e8fd", fg="#4a148c",
@@ -32946,6 +33766,7 @@ class Pet(SupportMixin, PcHelperMixin, BookReaderMixin, RecorderMixin):
         self._book_menu(m)                        # 📖 PDF 책 읽기 (보기 + 읽어 주기)
         self._safety_menu(m)                      # 🛡 안전 지킴이 (설정에서 꺼내 책 읽기 밑으로)
         self._pc_task_menu(m)                     # 🖥 PC 사용법 따라 하기
+        m.add_command(label="📦 택배 조회 (국내·해외)...", command=lambda: self.parcel_list_card())
         m.add_separator()
         # ── 메모·알람 / 날씨 / 프로그램 ──
         ma_m = tk.Menu(m, tearoff=0)
